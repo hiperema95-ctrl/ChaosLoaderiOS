@@ -653,7 +653,7 @@ struct InstalledModsScreen: View {
                     .padding(.vertical, 10)
             }
             .buttonStyle(.borderedProminent)
-            .tint(SA1Palette.electricBlue)
+            .tint(SA1Palette.royalBlue)
         }
 
         Button(role: .destructive) {
