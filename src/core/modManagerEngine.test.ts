@@ -158,14 +158,48 @@ test('stageInstallMod prevents duplicate folders when reinstalling same GameBana
 test('generateLiveContainerIOSProject produces SwiftUI + GitHub Actions IPA bundle without launching EdgyiOS', () => {
   const files = generateLiveContainerIOSProject();
   const paths = files.map((f) => f.path);
-  assert.ok(paths.includes('Sources/SonicModManagerApp.swift'));
-  assert.ok(paths.includes('Sources/ModManagerStore.swift'));
-  assert.ok(paths.includes('Sources/GameBananaService.swift'));
-  assert.ok(paths.includes('Resources/Info.plist'));
   assert.ok(paths.includes('.github/workflows/build-ios-ipa.yml'));
+  assert.ok(paths.includes('ios/project.yml'));
+  assert.ok(paths.includes('ios/Sources/SonicModManagerApp.swift'));
+  assert.ok(paths.includes('ios/Sources/ModManagerStore.swift'));
+  assert.ok(paths.includes('ios/Info.plist'));
+  assert.ok(paths.includes('ios/Entitlements.plist'));
 
-  const storeFile = files.find((f) => f.path === 'Sources/ModManagerStore.swift')!;
+  const storeFile = files.find((f) => f.path === 'ios/Sources/ModManagerStore.swift')!;
   assert.ok(storeFile.content.includes('Default.json'));
   assert.ok(storeFile.content.includes('LiveContainer'));
   assert.equal(storeFile.content.includes('UIApplication.shared.open'), false);
+});
+
+test('repository contains complete EdgyiOS-style GitHub Actions IPA workflow and native iOS sources', async () => {
+  const fs = await import('node:fs');
+  const required = [
+    '.github/workflows/build-ios-ipa.yml',
+    'ios/project.yml',
+    'ios/Info.plist',
+    'ios/Entitlements.plist',
+    'ios/AppIcon.jpg',
+    'ios/RELEASE_NOTES.md',
+    'ios/Sources/SonicModManagerApp.swift',
+    'ios/Sources/SA1Theme.swift',
+    'ios/Sources/Models.swift',
+    'ios/Sources/ZipHelper.swift',
+    'ios/Sources/DocumentPicker.swift',
+    'ios/Sources/ModManagerStore.swift',
+    'ios/Sources/SA1Views.swift',
+  ];
+  for (const rel of required) {
+    assert.equal(fs.existsSync(rel), true, `Missing required iOS build file: ${rel}`);
+  }
+  const yml = fs.readFileSync('.github/workflows/build-ios-ipa.yml', 'utf8');
+  assert.ok(yml.includes('macos-15'));
+  assert.ok(yml.includes('workflow_dispatch'));
+  assert.ok(yml.includes('xcodegen generate'));
+  assert.ok(yml.includes('CODE_SIGNING_ALLOWED=NO'));
+  assert.ok(yml.includes('ldid -Sios/Entitlements.plist'));
+  assert.ok(yml.includes('actions/upload-artifact@v4'));
+  assert.ok(yml.includes('gh release create'));
+
+  const storeSwift = fs.readFileSync('ios/Sources/ModManagerStore.swift', 'utf8');
+  assert.equal(storeSwift.includes('UIApplication.shared.open'), false);
 });

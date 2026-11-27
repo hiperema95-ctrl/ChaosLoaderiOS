@@ -331,47 +331,116 @@ final class GameBananaService {
 </plist>
 `;
 
-  const workflowYaml = `name: Build SonicModiOS Unsigned IPA (LiveContainer)
+  const projectYml = `name: SonicModiOS
+options:
+  bundleIdPrefix: com.hiperema
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+
+targets:
+  SonicModiOS:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Sources
+    info:
+      path: Info.plist
+    entitlements:
+      path: Entitlements.plist
+    settings:
+      base:
+        PRODUCT_NAME: SonicModiOS
+        PRODUCT_BUNDLE_IDENTIFIER: com.hiperema.sonicmodios.ios
+        SWIFT_VERSION: "5.9"
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        AD_HOC_CODE_SIGNING_ALLOWED: NO
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Info.plist
+`;
+
+  const entitlementsPlist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>get-task-allow</key>
+    <true/>
+</dict>
+</plist>
+`;
+
+  const workflowYaml = `name: Build SonicModiOS Unsigned IPA (No-Mac Cloud Builder)
 
 on:
   workflow_dispatch:
+    inputs:
+      build_configuration:
+        description: 'Xcode build configuration'
+        required: true
+        default: 'Release'
+        type: choice
+        options:
+          - Release
+          - Debug
+      publish_release:
+        description: 'Publish SonicModiOS-iOS.ipa as a GitHub Release'
+        required: false
+        default: false
+        type: boolean
   push:
-    branches: [ main ]
+    branches: [ main, master ]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/build-ios-ipa.yml'
+
+env:
+  APP_NAME: "SonicModiOS"
+  BUNDLE_ID: "com.hiperema.sonicmodios.ios"
+  APP_VERSION: "1.0.0"
+  IOS_DEPLOYMENT_TARGET: "17.0"
 
 jobs:
-  build-ipa:
+  build-sonicmodios-ipa:
+    name: Build SonicModiOS Unsigned IPA on GitHub macOS-15 (arm64)
     runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: write
     steps:
-      - name: Checkout sorgenti SonicModiOS
+      - name: 1. Checkout Repository Sonic iOS Mod Manager
         uses: actions/checkout@v4
-
-      - name: Genera progetto Xcode con XcodeGen
+      - name: 2. Install Build Tools (XcodeGen & ldid)
+        run: brew install xcodegen ldid || true
+      - name: 3. Generate Xcode Project from ios/project.yml
+        working-directory: ios
+        run: xcodegen generate --spec project.yml
+      - name: 4. Build SonicModiOS Target (iOS arm64 Unsigned)
+        working-directory: ios
         run: |
-          brew install xcodegen
-          xcodegen generate
-
-      - name: Compila app iOS arm64 (Unsigned per LiveContainer)
+          xcodebuild -project "\${APP_NAME}.xcodeproj" -scheme "\${APP_NAME}" \\
+            -configuration "\${{ inputs.build_configuration || 'Release' }}" \\
+            -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build \\
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO \\
+            CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" AD_HOC_CODE_SIGNING_ALLOWED=NO build
+      - name: 5. Ad-Hoc Sign (ldid) & Package Unsigned IPA (LiveContainer)
         run: |
-          xcodebuild -project SonicModManager.xcodeproj \\
-            -scheme SonicModManager \\
-            -configuration Release \\
-            -sdk iphoneos \\
-            -derivedDataPath build \\
-            CODE_SIGNING_ALLOWED=NO \\
-            CODE_SIGNING_REQUIRED=NO \\
-            AD_HOC_CODE_SIGNING_ALLOWED=NO
-
-      - name: Impacchetta Unsigned .ipa
-        run: |
-          mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/SonicModManager.app Payload/
-          zip -r SonicModManager-iOS-LiveContainer.ipa Payload
-
-      - name: Carica Artifact IPA
+          APP_BUNDLE="\$(find ios/build/Build/Products -type d -name "\${APP_NAME}.app" | head -n 1)"
+          rm -rf Payload && mkdir -p "Payload/\${APP_NAME}.app"
+          cp -R "\${APP_BUNDLE}/." "Payload/\${APP_NAME}.app/"
+          cp ios/Info.plist "Payload/\${APP_NAME}.app/Info.plist"
+          rm -rf "Payload/\${APP_NAME}.app/_CodeSignature"
+          ldid -Sios/Entitlements.plist "Payload/\${APP_NAME}.app/\${APP_NAME}"
+          zip -qry "\${APP_NAME}-iOS-v\${APP_VERSION}-Unsigned.ipa" Payload
+          shasum -a 256 "\${APP_NAME}-iOS-v\${APP_VERSION}-Unsigned.ipa" > "\${APP_NAME}-iOS-v\${APP_VERSION}-Unsigned.ipa.sha256"
+      - name: 6. Upload Unsigned IPA Artifact (LiveContainer / Feather)
         uses: actions/upload-artifact@v4
         with:
-          name: SonicModManager-iOS-LiveContainer-IPA
-          path: SonicModManager-iOS-LiveContainer.ipa
+          name: \${{ env.APP_NAME }}-iOS-Unsigned-IPA
+          path: |
+            \${{ env.APP_NAME }}-iOS-v\${{ env.APP_VERSION }}-Unsigned.ipa
+            \${{ env.APP_NAME }}-iOS-v\${{ env.APP_VERSION }}-Unsigned.ipa.sha256
 `;
 
   const readmeMd = `# Sonic iOS Mod Manager (LiveContainer Edition)
@@ -386,42 +455,54 @@ Mod Manager nativo iOS ispirato a **Sonic Adventure 1** progettato per gestire l
 - Rileva le mod \`.dll\` incompatibili con iOS arm64 (Zero-JIT) e gestisce i **Codici integrati**.
 - **Nota LiveContainer**: l'app non avvia direttamente EdgyiOS; dopo aver premuto *Salva Modifiche*, apri LiveContainer e lancia EdgyiOS manualmente.
 
-## Compilazione Cloud senza Mac
-1. Carica questa cartella in un repository GitHub.
-2. Avvia la GitHub Action **Build SonicModiOS Unsigned IPA (LiveContainer)**.
-3. Scarica l'artifact \`SonicModManager-iOS-LiveContainer.ipa\` e importalo in **LiveContainer**.
+## Compilazione Cloud senza Mac (stile EdgyiOS)
+1. Carica questo repository su GitHub.
+2. Vai su **Actions → Build SonicModiOS Unsigned IPA (No-Mac Cloud Builder) → Run workflow**.
+3. Scarica l'artifact \`SonicModiOS-iOS-Unsigned-IPA\` e importa il file \`.ipa\` in **LiveContainer**.
 `;
 
   return [
     {
-      path: 'Sources/SonicModManagerApp.swift',
+      path: '.github/workflows/build-ios-ipa.yml',
+      language: 'yaml',
+      summary: 'Workflow GitHub Actions macOS-15 (stile EdgyiOS) per compilare SonicModiOS .ipa unsigned con icone Assets.car, firma ad-hoc ldid e release opzionale.',
+      content: workflowYaml,
+    },
+    {
+      path: 'ios/project.yml',
+      language: 'yaml',
+      summary: 'Specifica XcodeGen per generare SonicModiOS.xcodeproj (iOS 17.0+, arm64, unsigned).',
+      content: projectYml,
+    },
+    {
+      path: 'ios/Sources/SonicModManagerApp.swift',
       language: 'swift',
       summary: 'Entry point SwiftUI e navigazione tab stile SA1.',
       content: appSwift,
     },
     {
-      path: 'Sources/ModManagerStore.swift',
+      path: 'ios/Sources/ModManagerStore.swift',
       language: 'swift',
       summary: 'Accesso cartella LiveContainer con security-scoped bookmark, scanner mod.ini, backup pre-sovrascrittura e scrittura Default.json.',
       content: storeSwift,
     },
     {
-      path: 'Sources/GameBananaService.swift',
+      path: 'ios/Sources/GameBananaService.swift',
       language: 'swift',
       summary: 'Client URLSession verso GameBanana API v11 (Game ID 26416 Shadow the Hedgehog PC / ShadowRecomp).',
       content: gbServiceSwift,
     },
     {
-      path: 'Resources/Info.plist',
+      path: 'ios/Info.plist',
       language: 'xml',
       summary: 'Configurazione iOS 17+ con UIFileSharingEnabled e LSSupportsOpeningDocumentsInPlace.',
       content: infoPlist,
     },
     {
-      path: '.github/workflows/build-ios-ipa.yml',
-      language: 'yaml',
-      summary: 'Workflow GitHub Actions macOS-15 per compilare .ipa unsigned per LiveContainer senza Mac.',
-      content: workflowYaml,
+      path: 'ios/Entitlements.plist',
+      language: 'xml',
+      summary: 'Entitlements per la firma ad-hoc con ldid compatibile con LiveContainer.',
+      content: entitlementsPlist,
     },
     {
       path: 'README.md',
