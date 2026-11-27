@@ -12,6 +12,9 @@ enum ZipExtractionError: Error, LocalizedError {
     case unsafePath
     case sevenZipUnavailable
     case sevenZipFailed(String)
+    case emptyArchive
+    case coordinationFailed(String)
+    case writeVerificationFailed(String)
 
     var errorDescription: String? {
         switch self {
@@ -22,6 +25,9 @@ enum ZipExtractionError: Error, LocalizedError {
         case .unsafePath: return "Percorso file non sicuro rilevato nell'archivio."
         case .sevenZipUnavailable: return "Libreria PLzmaSDK non collegata per archivi .7z."
         case .sevenZipFailed(let reason): return "Errore estrazione .7z: \(reason)"
+        case .emptyArchive: return "L'archivio estratto non contiene alcun file."
+        case .coordinationFailed(let reason): return "Accesso coordinato iOS fallito: \(reason)"
+        case .writeVerificationFailed(let path): return "Verifica scrittura fallita: i file non risultano presenti in \(path)."
         }
     }
 }
@@ -196,8 +202,8 @@ private final class SevenZipProgressBridge: PLzmaSDK.DecoderDelegate {
 #endif
 
 /// Unified native archive installer supporting both .7z (via streaming PLzmaSDK) and .zip (via PureSwiftZipExtractor).
-/// Automatically locates the real `mod.ini` root inside nested archive folders so ShadowRecomp/EdgyiOS loads
-/// `mod.ini` (including `ModID=shthr.reloaded`), `game/`, `replace.ini`, `colors.ini`, and `config.ini` cleanly!
+/// Uses NSFileCoordinator + file-by-file verified writing so external iOS FileProvider folders
+/// (like Feather's `Su iPhone -> EdgyiOS -> ShadowRecomp/mods`) always receive every real mod file cleanly.
 enum ModArchiveInstaller {
     static func detectArchiveKind(url: URL) -> String {
         if let handle = try? FileHandle(forReadingFrom: url) {
@@ -215,13 +221,13 @@ enum ModArchiveInstaller {
     }
 
     /// Extracts `.7z` or `.zip` into a temporary directory, locates the true `mod.ini` folder,
-    /// and installs it directly into `modsRoot/<folderName>` preserving all original mod files.
+    /// copies every file using NSFileCoordinator into `modsRoot/<folderName>`, and verifies on disk.
     static func extractAndInstall(
         archiveURL: URL,
         intoModsRoot modsRoot: URL,
         preferredFolderName: String,
         onProgress: @escaping (Double) -> Void
-    ) throws -> String {
+    ) throws -> InstalledArchiveResult {
         let fm = FileManager.default
         let stagingDir = fm.temporaryDirectory.appendingPathComponent("SonicModExtract_\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
@@ -236,7 +242,9 @@ enum ModArchiveInstaller {
                 let inPath = try PLzmaSDK.Path(archiveURL.path)
                 let outPath = try PLzmaSDK.Path(stagingDir.path)
                 let inStream = try PLzmaSDK.InStream(path: inPath)
-                let bridge = SevenZipProgressBridge(onProgress: onProgress)
+                let bridge = SevenZipProgressBridge { frac in
+                    onProgress(frac * 0.72)
+                }
                 let decoder = try PLzmaSDK.Decoder(stream: inStream, fileType: .sevenZ, delegate: bridge)
                 let opened = try decoder.open()
                 guard opened else {
@@ -256,7 +264,9 @@ enum ModArchiveInstaller {
             #endif
         } else if kind == "zip" {
             let data = try Data(contentsOf: archiveURL, options: .mappedIfSafe)
-            _ = try PureSwiftZipExtractor.extractZip(data: data, to: stagingDir, onProgress: onProgress)
+            _ = try PureSwiftZipExtractor.extractZip(data: data, to: stagingDir) { frac in
+                onProgress(frac * 0.72)
+            }
         } else {
             throw ZipExtractionError.unsupportedArchiveFormat(kind.isEmpty ? "sconosciuto" : kind)
         }
@@ -275,14 +285,104 @@ enum ModArchiveInstaller {
             }
         }
 
-        try fm.createDirectory(at: modsRoot, withIntermediateDirectories: true)
-        let finalDest = modsRoot.appendingPathComponent(candidateFolderName, isDirectory: true)
-        if fm.fileExists(atPath: finalDest.path) {
-            try fm.removeItem(at: finalDest)
+        // Enumerate all regular files to copy into the target modsRoot
+        let filesToCopy = collectRelativeFiles(in: resolvedSourceDir)
+        guard !filesToCopy.isEmpty else {
+            throw ZipExtractionError.emptyArchive
         }
-        try fm.copyItem(at: resolvedSourceDir, to: finalDest)
+
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        var coordError: NSError?
+        var innerError: Error?
+        var copiedCount = 0
+        var finalDestPath = modsRoot.appendingPathComponent(candidateFolderName, isDirectory: true).path
+        var foundModIni = false
+        var foundAssets = false
+
+        coordinator.coordinate(writingItemAt: modsRoot, options: .forMerging, error: &coordError) { coordinatedModsRoot in
+            do {
+                try fm.createDirectory(at: coordinatedModsRoot, withIntermediateDirectories: true)
+                let finalDest = coordinatedModsRoot.appendingPathComponent(candidateFolderName, isDirectory: true)
+                finalDestPath = finalDest.path
+
+                if fm.fileExists(atPath: finalDest.path) {
+                    try fm.removeItem(at: finalDest)
+                }
+                try fm.createDirectory(at: finalDest, withIntermediateDirectories: true)
+
+                let total = max(1, filesToCopy.count)
+                for (idx, item) in filesToCopy.enumerated() {
+                    let dstFile = finalDest.appendingPathComponent(item.relativePath)
+                    try fm.createDirectory(at: dstFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    let fileBytes = try Data(contentsOf: item.sourceURL, options: .mappedIfSafe)
+                    try fileBytes.write(to: dstFile, options: .atomic)
+                    copiedCount += 1
+
+                    let lowerRel = item.relativePath.lowercased()
+                    if lowerRel == "mod.ini" { foundModIni = true }
+                    if lowerRel.hasPrefix("game/") || lowerRel == "replace.ini" || lowerRel == "colors.ini" || lowerRel == "config.ini" {
+                        foundAssets = true
+                    }
+
+                    if idx % 5 == 0 || idx + 1 == total {
+                        onProgress(0.72 + 0.28 * (Double(idx + 1) / Double(total)))
+                    }
+                }
+
+                // Post-write verification: ensure destination directory actually contains the copied files on disk
+                let verifiedChildren = (try? fm.contentsOfDirectory(atPath: finalDest.path)) ?? []
+                if verifiedChildren.isEmpty {
+                    throw ZipExtractionError.writeVerificationFailed(finalDest.path)
+                }
+            } catch {
+                innerError = error
+            }
+        }
+
+        if let coordError = coordError {
+            throw ZipExtractionError.coordinationFailed(coordError.localizedDescription)
+        }
+        if let innerError = innerError {
+            throw innerError
+        }
+
         onProgress(1.0)
-        return candidateFolderName
+        return InstalledArchiveResult(
+            folderName: candidateFolderName,
+            copiedFiles: copiedCount,
+            hasModIni: foundModIni,
+            hasPlayableAssets: foundAssets,
+            destinationPath: finalDestPath
+        )
+    }
+
+    static func collectRelativeFiles(in root: URL) -> [(relativePath: String, sourceURL: URL)] {
+        let fm = FileManager.default
+        let standardizedRoot = root.standardizedFileURL.path
+        let prefix = standardizedRoot.hasSuffix("/") ? standardizedRoot : standardizedRoot + "/"
+        var items: [(String, URL)] = []
+
+        guard let enumerator = fm.enumerator(
+            at: root,
+            includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey],
+            options: [.skipsPackageDescendants]
+        ) else {
+            return items
+        }
+
+        for case let fileURL as URL in enumerator {
+            let name = fileURL.lastPathComponent
+            if name == ".DS_Store" || name == "__MACOSX" { continue }
+            guard let vals = try? fileURL.resourceValues(forKeys: [.isRegularFileKey]),
+                  vals.isRegularFile == true else { continue }
+
+            let fullPath = fileURL.standardizedFileURL.path
+            guard fullPath.hasPrefix(prefix) else { continue }
+            let rel = String(fullPath.dropFirst(prefix.count))
+            if rel.isEmpty || rel.contains("__MACOSX/") { continue }
+            items.append((rel, fileURL))
+        }
+        return items
     }
 
     private static func findModRootDirectory(in stagingDir: URL) -> URL {
@@ -308,19 +408,17 @@ enum ModArchiveInstaller {
         var queue: [(URL, Int)] = [(root, 0)]
         while !queue.isEmpty {
             let (dir, depth) = queue.removeFirst()
-            let directIni = dir.appendingPathComponent("mod.ini")
-            if fm.fileExists(atPath: directIni.path) {
-                return dir
-            }
-            if depth >= maxDepth { continue }
-            guard let children = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey]) else {
-                continue
-            }
-            for child in children {
-                let name = child.lastPathComponent
-                if name.hasPrefix(".") || name == "__MACOSX" { continue }
-                if let vals = try? child.resourceValues(forKeys: [.isDirectoryKey]), vals.isDirectory == true {
-                    queue.append((child, depth + 1))
+            if let children = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey]) {
+                if children.contains(where: { $0.lastPathComponent.lowercased() == "mod.ini" }) {
+                    return dir
+                }
+                if depth >= maxDepth { continue }
+                for child in children {
+                    let name = child.lastPathComponent
+                    if name.hasPrefix(".") || name == "__MACOSX" { continue }
+                    if let vals = try? child.resourceValues(forKeys: [.isDirectoryKey]), vals.isDirectory == true {
+                        queue.append((child, depth + 1))
+                    }
                 }
             }
         }

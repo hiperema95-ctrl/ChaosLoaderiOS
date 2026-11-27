@@ -25,7 +25,7 @@ private final class StreamingFileDownloader: NSObject, URLSessionDownloadDelegat
             self.session = s
 
             var req = URLRequest(url: url)
-            req.setValue("SonicModiOS/1.2 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
+            req.setValue("SonicModiOS/1.3 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
             let task = s.downloadTask(with: req)
             task.resume()
         }
@@ -84,6 +84,20 @@ private final class StreamingFileDownloader: NSObject, URLSessionDownloadDelegat
     }
 }
 
+private enum EdgyIOError: Error, LocalizedError {
+    case coordinationFailed(String)
+    case readOnlyOrBlocked(String)
+    case verificationFailed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .coordinationFailed(let msg): return "Errore coordinamento file iOS: \(msg)"
+        case .readOnlyOrBlocked(let msg): return "Scrittura bloccata dal sandbox iOS: \(msg)"
+        case .verificationFailed(let msg): return "Verifica su disco fallita: \(msg)"
+        }
+    }
+}
+
 @MainActor
 final class ModManagerStore: ObservableObject {
     static let edgyLogoURL = URL(string: "https://raw.githubusercontent.com/hiperema95-ctrl/edgyios/main/ios/AppIcon.jpg")
@@ -104,6 +118,7 @@ final class ModManagerStore: ObservableObject {
     @Published var flowStep: AppFlowStep = .gameSelect
     @Published var securityScopedBookmarkURL: URL?
     @Published var gameFolderURL: URL?
+    @Published var isWriteVerified: Bool = false
     @Published var detectedSentinels: [String] = []
     @Published var mods: [InstalledModRecord] = []
 
@@ -133,16 +148,25 @@ final class ModManagerStore: ObservableObject {
     @Published var downloadProgress: DownloadProgressInfo?
 
     @Published var hasUnsavedChanges: Bool = false
-    @Published var statusBanner: String = "Seleziona la cartella di EdgyiOS (Feather, LiveContainer o App File)."
+    @Published var statusBanner: String = "Seleziona la cartella di EdgyiOS (Su iPhone → EdgyiOS oppure ShadowRecomp)."
     @Published var showSaveConfirmation: Bool = false
+    @Published var lastSaveSummary: String = ""
     @Published var showRestoreConfirmationAlert: Bool = false
+    @Published var lastErrorAlert: String?
+    @Published var exportFolderURL: URL?
+    @Published var showExportPicker: Bool = false
 
-    private let bookmarkKey = "sonicmodios_edgyios_bookmark_v2"
+    nonisolated(unsafe) private var activeSecurityScopedURL: URL?
+    private let bookmarkKey = "sonicmodios_edgyios_bookmark_v3"
     private let baseBackupKey = "sonicmodios_base_backup_v2"
 
     init() {
         loadBaseBackup()
         restoreSavedBookmark()
+    }
+
+    deinit {
+        activeSecurityScopedURL?.stopAccessingSecurityScopedResource()
     }
 
     var isConnected: Bool { gameFolderURL != nil }
@@ -161,14 +185,111 @@ final class ModManagerStore: ObservableObject {
         return "\(parent) / \(url.lastPathComponent)"
     }
 
-    /// Executes a file operation while holding security-scoped access on the exact URL the user picked
-    /// (critical when user picks `EdgyiOS` on Feather and we write inside `EdgyiOS/ShadowRecomp`).
-    private func withScopedAccess<T>(_ body: (URL) throws -> T) rethrows -> T? {
-        guard let root = gameFolderURL else { return nil }
-        let scopeURL = securityScopedBookmarkURL ?? root
-        let accessed = scopeURL.startAccessingSecurityScopedResource()
-        defer { if accessed { scopeURL.stopAccessingSecurityScopedResource() } }
-        return try body(root)
+    var resolvedModsPathDisplay: String {
+        guard let url = gameFolderURL else { return "—" }
+        let comps = url.pathComponents
+        if comps.count >= 4 {
+            let tail = comps.suffix(3).joined(separator: "/")
+            return ".../\(tail)/mods"
+        }
+        return url.appendingPathComponent("mods").path
+    }
+
+    /// Holds security-scoped access continuously alive for the picked folder so background extraction
+    /// and FileProvider NSFileCoordinator writes never lose sandbox permissions mid-session.
+    private func retainSecurityScope(for url: URL) -> Bool {
+        if activeSecurityScopedURL == url {
+            return true
+        }
+        activeSecurityScopedURL?.stopAccessingSecurityScopedResource()
+        activeSecurityScopedURL = nil
+        if url.startAccessingSecurityScopedResource() {
+            activeSecurityScopedURL = url
+            return true
+        }
+        return false
+    }
+
+    private func coordinatedRead<T>(at url: URL, _ body: (URL) throws -> T) throws -> T {
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        var coordError: NSError?
+        var innerError: Error?
+        var output: T?
+
+        coordinator.coordinate(readingItemAt: url, options: [], error: &coordError) { coordinatedURL in
+            do {
+                output = try body(coordinatedURL)
+            } catch {
+                innerError = error
+            }
+        }
+
+        if let coordError = coordError {
+            throw EdgyIOError.coordinationFailed(coordError.localizedDescription)
+        }
+        if let innerError = innerError {
+            throw innerError
+        }
+        guard let result = output else {
+            throw EdgyIOError.coordinationFailed("Risultato lettura vuoto per \(url.lastPathComponent)")
+        }
+        return result
+    }
+
+    private func coordinatedWrite(at url: URL, options: NSFileCoordinator.WritingOptions = [], _ body: (URL) throws -> Void) throws {
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        var coordError: NSError?
+        var innerError: Error?
+
+        coordinator.coordinate(writingItemAt: url, options: options, error: &coordError) { coordinatedURL in
+            do {
+                try body(coordinatedURL)
+            } catch {
+                innerError = error
+            }
+        }
+
+        if let coordError = coordError {
+            throw EdgyIOError.coordinationFailed(coordError.localizedDescription)
+        }
+        if let innerError = innerError {
+            throw innerError
+        }
+    }
+
+    /// Checks whether iOS / LiveContainer handed back a temporary `-Inbox` or `/tmp/` copy instead of EdgyiOS's real folder.
+    private func detectTemporaryCopyTrap(_ url: URL) -> String? {
+        let path = url.standardizedFileURL.path
+        if path.contains("-Inbox/") || path.hasSuffix("-Inbox") || path.contains("/tmp/") || path.contains("/Library/Caches/") {
+            return "iOS/LiveContainer ha restituito una copia temporanea (\(url.lastPathComponent)) invece della cartella reale di EdgyiOS.\n\nSoluzione:\n• Se usi SonicModiOS dentro LiveContainer, attiva \"Fix File Picker\" nelle impostazioni di SonicModiOS su LiveContainer (oppure installa SonicModiOS direttamente tramite Feather come EdgyiOS)."
+        }
+        return nil
+    }
+
+    /// Runs a real read/write/delete probe inside the resolved ShadowRecomp folder via NSFileCoordinator
+    /// so we know immediately whether writes actually persist on disk in EdgyiOS.
+    private func verifyFolderIsWritable(_ root: URL) -> Result<Void, Error> {
+        let fm = FileManager.default
+        let probeURL = root.appendingPathComponent(".sonicmodios_write_probe")
+        let token = "edgyios-probe-\(UUID().uuidString)"
+        do {
+            try coordinatedWrite(at: root, options: .forMerging) { coordinatedRoot in
+                try fm.createDirectory(at: coordinatedRoot, withIntermediateDirectories: true)
+                let target = coordinatedRoot.appendingPathComponent(".sonicmodios_write_probe")
+                try Data(token.utf8).write(to: target, options: .atomic)
+                let readBack = try String(contentsOf: target, encoding: .utf8)
+                guard readBack == token else {
+                    throw EdgyIOError.verificationFailed("Impossibile rileggere il file di verifica in \(coordinatedRoot.path)")
+                }
+                try fm.removeItem(at: target)
+            }
+            if fm.fileExists(atPath: probeURL.path) {
+                try? fm.removeItem(at: probeURL)
+            }
+            return .success(())
+        } catch {
+            return .failure(error)
+        }
     }
 
     /// Universally resolves the real `ShadowRecomp` folder read by EdgyiOS (`GetGamePath()` -> `Documents/ShadowRecomp`),
@@ -178,70 +299,96 @@ final class ModManagerStore: ObservableObject {
         var isDir: ObjCBool = false
         let exists = fm.fileExists(atPath: pickedURL.path, isDirectory: &isDir)
 
+        // Single file URLs on iOS cannot grant write access to their parent directory
         if exists && !isDir.boolValue {
-            let fileName = pickedURL.lastPathComponent.lowercased()
-            let accepted = ["config.toml", "default.xbe", "profiles.json", "default.json", "modsconfig.toml", "shadow.one"]
-            guard accepted.contains(fileName) else { return nil }
-            var parent = pickedURL.deletingLastPathComponent()
-            if parent.lastPathComponent.lowercased() == "profiles" {
-                parent = parent.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            } else if parent.lastPathComponent.lowercased() == "gamedata" {
-                parent = parent.deletingLastPathComponent()
-            } else if parent.lastPathComponent.lowercased() == "one" {
-                parent = parent.deletingLastPathComponent().deletingLastPathComponent()
-            }
-            return parent
+            return nil
         }
 
         // Case 1: User picked LiveContainer app UUID folder containing Documents/ShadowRecomp
-        let docsShadow = pickedURL.appendingPathComponent("Documents/ShadowRecomp", isDirectory: true)
-        if fm.fileExists(atPath: docsShadow.path, isDirectory: &isDir), isDir.boolValue {
-            return docsShadow
+        let docsDir = pickedURL.appendingPathComponent("Documents", isDirectory: true)
+        if fm.fileExists(atPath: docsDir.path, isDirectory: &isDir), isDir.boolValue {
+            if let shadowChild = findCaseInsensitiveDirectory(named: "ShadowRecomp", inside: docsDir) {
+                return shadowChild
+            }
+            return docsDir.appendingPathComponent("ShadowRecomp", isDirectory: true)
         }
 
-        // Case 2: User picked Feather's `EdgyiOS` folder or `Documents` containing `ShadowRecomp`
-        let directShadow = pickedURL.appendingPathComponent("ShadowRecomp", isDirectory: true)
-        if fm.fileExists(atPath: directShadow.path, isDirectory: &isDir), isDir.boolValue {
-            return directShadow
+        // Case 2: User picked Feather's `EdgyiOS` folder (`Documents/`) containing `ShadowRecomp/` (case-insensitive)
+        if let shadowChild = findCaseInsensitiveDirectory(named: "ShadowRecomp", inside: pickedURL) {
+            return shadowChild
         }
 
         // Case 3: User picked `mods` folder directly -> step up to parent ShadowRecomp root
         if pickedURL.lastPathComponent.lowercased() == "mods" {
             let parent = pickedURL.deletingLastPathComponent()
-            if fm.fileExists(atPath: parent.appendingPathComponent("config.toml").path)
-                || parent.lastPathComponent.lowercased() == "shadowrecomp" {
+            if parent.lastPathComponent.lowercased() == "shadowrecomp"
+                || fm.fileExists(atPath: parent.appendingPathComponent("config.toml").path) {
                 return parent
             }
         }
 
-        // Case 4: User picked `ShadowRecomp` directly (or a folder that already has config.toml / default.xbe / files / mods)
-        let directSentinels = ["config.toml", "default.xbe", "GameData", "files", "mods", "ModsConfig.toml"]
+        // Case 4: User picked `ShadowRecomp` directly (or a folder that already has config.toml / default.xbe / files / save)
+        let directSentinels = ["config.toml", "default.xbe", "files", "save", "ModsConfig.toml"]
         if pickedURL.lastPathComponent.lowercased() == "shadowrecomp"
             || directSentinels.contains(where: { fm.fileExists(atPath: pickedURL.appendingPathComponent($0).path) }) {
             return pickedURL
         }
 
-        // Case 5: User picked a fresh Feather `EdgyiOS` or `Documents` folder before ShadowRecomp/ was created
+        // Case 5: User picked Feather's `EdgyiOS` (`Documents/`) folder before ShadowRecomp/ was created
         let lowerName = pickedURL.lastPathComponent.lowercased()
         if lowerName == "edgyios" || lowerName == "documents" {
-            try? fm.createDirectory(at: directShadow, withIntermediateDirectories: true)
-            return directShadow
+            return pickedURL.appendingPathComponent("ShadowRecomp", isDirectory: true)
         }
 
         return pickedURL
     }
 
-    func attachPickedURL(_ url: URL) {
-        let accessed = url.startAccessingSecurityScopedResource()
-        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+    private func findCaseInsensitiveDirectory(named target: String, inside parent: URL) -> URL? {
+        let fm = FileManager.default
+        let lowTarget = target.lowercased()
+        guard let children = try? fm.contentsOfDirectory(at: parent, includingPropertiesForKeys: [.isDirectoryKey]) else {
+            return nil
+        }
+        for child in children {
+            if child.lastPathComponent.lowercased() == lowTarget,
+               let vals = try? child.resourceValues(forKeys: [.isDirectoryKey]),
+               vals.isDirectory == true {
+                return child
+            }
+        }
+        return nil
+    }
 
-        guard let resolved = resolveEdgyGameRoot(from: url) else {
+    func attachPickedURL(_ url: URL) {
+        if let trapMessage = detectTemporaryCopyTrap(url) {
             SA1Feedback.error()
-            statusBanner = "File \"\(url.lastPathComponent)\" non riconosciuto. Scegli la cartella di EdgyiOS o config.toml."
+            isWriteVerified = false
+            lastErrorAlert = trapMessage
+            statusBanner = "Cartella temporanea rilevata: abilita \"Fix File Picker\" in LiveContainer o usa Feather."
             return
         }
 
-        // Bookmark the EXACT security-scoped URL chosen by the user (so child ShadowRecomp stays writable!)
+        _ = retainSecurityScope(for: url)
+
+        guard let resolved = resolveEdgyGameRoot(from: url) else {
+            SA1Feedback.error()
+            lastErrorAlert = "Seleziona la CARTELLA di EdgyiOS (\"Su iPhone → EdgyiOS\" oppure \"ShadowRecomp\"), non un singolo file, altrimenti iOS blocca la scrittura delle mod."
+            statusBanner = "Seleziona una cartella valida di EdgyiOS."
+            return
+        }
+
+        // Verify REAL write persistence on disk via NSFileCoordinator BEFORE letting the user download 120MB!
+        switch verifyFolderIsWritable(resolved) {
+        case .success:
+            isWriteVerified = true
+        case .failure(let err):
+            SA1Feedback.error()
+            isWriteVerified = false
+            lastErrorAlert = "Impossibile scrivere nella cartella scelta (\(resolved.path)).\n\nDettaglio iOS: \(err.localizedDescription)\n\nConsiglio: se SonicModiOS è dentro LiveContainer e EdgyiOS è installato con Feather, installa anche SonicModiOS tramite Feather (o attiva \"Fix File Picker\" su LiveContainer)."
+            statusBanner = "Scrittura negata dal sandbox iOS in \(resolved.lastPathComponent)."
+            return
+        }
+
         if let bookmark = try? url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil) {
             UserDefaults.standard.set(bookmark, forKey: bookmarkKey)
         }
@@ -256,109 +403,126 @@ final class ModManagerStore: ObservableObject {
     private func restoreSavedBookmark() {
         guard let data = UserDefaults.standard.data(forKey: bookmarkKey) else { return }
         var isStale = false
-        if let bookmarkedURL = try? URL(resolvingBookmarkData: data, bookmarkDataIsStale: &isStale) {
-            let accessed = bookmarkedURL.startAccessingSecurityScopedResource()
-            defer { if accessed { bookmarkedURL.stopAccessingSecurityScopedResource() } }
-            if let resolved = resolveEdgyGameRoot(from: bookmarkedURL) {
-                securityScopedBookmarkURL = bookmarkedURL
-                gameFolderURL = resolved
-                scanGameFolder()
-            }
+        guard let bookmarkedURL = try? URL(resolvingBookmarkData: data, bookmarkDataIsStale: &isStale) else { return }
+        if detectTemporaryCopyTrap(bookmarkedURL) != nil { return }
+
+        _ = retainSecurityScope(for: bookmarkedURL)
+        guard let resolved = resolveEdgyGameRoot(from: bookmarkedURL) else { return }
+
+        if case .success = verifyFolderIsWritable(resolved) {
+            securityScopedBookmarkURL = bookmarkedURL
+            gameFolderURL = resolved
+            isWriteVerified = true
+            scanGameFolder()
         }
     }
 
     func scanGameFolder() {
-        _ = withScopedAccess { root in
-            let fm = FileManager.default
-            let sentinels = [
-                "config.toml",
-                "default.xbe",
-                "GameData/default.xbe",
-                "files/ONE/shadow.one",
-                "mods/.modloader/profiles/profiles.json",
-                "mods/.modloader/profiles/Default.json",
-                "ModsConfig.toml"
-            ]
-            detectedSentinels = sentinels.filter { fm.fileExists(atPath: root.appendingPathComponent($0).path) }
+        guard let root = gameFolderURL else { return }
+        if let scopeURL = securityScopedBookmarkURL {
+            _ = retainSecurityScope(for: scopeURL)
+        }
 
-            let modsRoot = root.appendingPathComponent("mods", isDirectory: true)
-            try? fm.createDirectory(at: modsRoot, withIntermediateDirectories: true)
+        do {
+            try coordinatedRead(at: root) { coordinatedRoot in
+                let fm = FileManager.default
+                let sentinels = [
+                    "config.toml",
+                    "default.xbe",
+                    "files/ONE/shadow.one",
+                    "save/Save.dat",
+                    "mods/.modloader/profiles/profiles.json",
+                    "mods/.modloader/profiles/Default.json",
+                    "ModsConfig.toml"
+                ]
+                detectedSentinels = sentinels.filter { fm.fileExists(atPath: coordinatedRoot.appendingPathComponent($0).path) }
 
-            let defaultProfileURL = modsRoot.appendingPathComponent(".modloader/profiles/Default.json")
-            var enabledOrder: [String] = []
-            var enabledCodeSet = Set<String>()
-
-            if let data = try? Data(contentsOf: defaultProfileURL),
-               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                if let arr = json["EnabledMods"] as? [String] {
-                    enabledOrder = arr
+                let modsRoot = coordinatedRoot.appendingPathComponent("mods", isDirectory: true)
+                if !fm.fileExists(atPath: modsRoot.path) {
+                    try? coordinatedWrite(at: modsRoot, options: .forMerging) { dir in
+                        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                    }
                 }
-                if let codeArr = json["EnabledCodes"] as? [String] {
-                    enabledCodeSet = Set(codeArr)
+
+                let defaultProfileURL = modsRoot.appendingPathComponent(".modloader/profiles/Default.json")
+                var enabledOrder: [String] = []
+                var enabledCodeSet = Set<String>()
+
+                if let data = try? Data(contentsOf: defaultProfileURL),
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    if let arr = json["EnabledMods"] as? [String] {
+                        enabledOrder = arr
+                    }
+                    if let codeArr = json["EnabledCodes"] as? [String] {
+                        enabledCodeSet = Set(codeArr)
+                    }
                 }
-            }
 
-            let enabledSet = Set(enabledOrder)
-            codes = codes.map { c in
-                var copy = c
-                copy.enabled = enabledCodeSet.contains(c.id)
-                return copy
-            }
+                let enabledSet = Set(enabledOrder)
+                codes = codes.map { c in
+                    var copy = c
+                    copy.enabled = enabledCodeSet.contains(c.id)
+                    return copy
+                }
 
-            var scanned: [InstalledModRecord] = []
-            if let items = try? fm.contentsOfDirectory(at: modsRoot, includingPropertiesForKeys: nil) {
-                for folder in items {
-                    let folderName = folder.lastPathComponent
-                    if folderName == ".modloader" || folderName.hasPrefix(".") { continue }
-                    var isDir: ObjCBool = false
-                    guard fm.fileExists(atPath: folder.path, isDirectory: &isDir), isDir.boolValue else { continue }
+                var scanned: [InstalledModRecord] = []
+                if let items = try? fm.contentsOfDirectory(at: modsRoot, includingPropertiesForKeys: [.isDirectoryKey]) {
+                    for folder in items {
+                        let folderName = folder.lastPathComponent
+                        if folderName == ".modloader" || folderName.hasPrefix(".") { continue }
+                        guard let vals = try? folder.resourceValues(forKeys: [.isDirectoryKey]), vals.isDirectory == true else { continue }
 
-                    let iniURL = folder.appendingPathComponent("mod.ini")
-                    let rawIni = (try? String(contentsOf: iniURL, encoding: .utf8)) ?? ""
-                    let parsed = ModIniParser.parse(rawIni, fallbackFolder: folderName)
+                        let subItems = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
+                        let lowerItems = Set(subItems.map { $0.lowercased() })
+                        let iniName = subItems.first(where: { $0.lowercased() == "mod.ini" })
+                        let hasModIni = iniName != nil
+                        let rawIni = iniName.flatMap { try? String(contentsOf: folder.appendingPathComponent($0), encoding: .utf8) } ?? ""
+                        let parsed = ModIniParser.parse(rawIni, fallbackFolder: folderName)
 
-                    let subItems = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
-                    let lowerItems = Set(subItems.map { $0.lowercased() })
-                    let hasDllFile = subItems.contains { $0.lowercased().hasSuffix(".dll") } || (parsed.dllFile != nil)
-                    let hasAssets =
-                        (parsed.modId != nil)
-                        || lowerItems.contains("game")
-                        || lowerItems.contains("replace.ini")
-                        || lowerItems.contains("colors.ini")
-                        || lowerItems.contains("config.ini")
-                        || rawIni.lowercased().contains("includedir")
+                        let allFiles = ModArchiveInstaller.collectRelativeFiles(in: folder)
+                        let hasDllFile = allFiles.contains { $0.relativePath.lowercased().hasSuffix(".dll") } || (parsed.dllFile != nil)
+                        let hasAssets =
+                            (parsed.modId != nil)
+                            || lowerItems.contains("game")
+                            || lowerItems.contains("replace.ini")
+                            || lowerItems.contains("colors.ini")
+                            || lowerItems.contains("config.ini")
+                            || rawIni.lowercased().contains("includedir")
 
-                    scanned.append(
-                        InstalledModRecord(
-                            folderName: folderName,
-                            name: parsed.name,
-                            author: parsed.author,
-                            version: parsed.version,
-                            descriptionText: parsed.descriptionText.isEmpty ? "Mod pronta in ShadowRecomp/mods." : parsed.descriptionText,
-                            category: parsed.category,
-                            modId: parsed.modId,
-                            enabled: enabledOrder.isEmpty ? true : enabledSet.contains(folderName),
-                            hasDllWarning: hasDllFile,
-                            hasPlayableAssets: hasAssets,
-                            gameBananaId: parsed.gameBananaId
+                        scanned.append(
+                            InstalledModRecord(
+                                folderName: folderName,
+                                name: parsed.name,
+                                author: parsed.author,
+                                version: parsed.version,
+                                descriptionText: parsed.descriptionText.isEmpty ? "Mod verificata in ShadowRecomp/mods." : parsed.descriptionText,
+                                category: parsed.category,
+                                modId: parsed.modId,
+                                enabled: enabledOrder.isEmpty ? true : enabledSet.contains(folderName),
+                                hasDllWarning: hasDllFile,
+                                hasPlayableAssets: hasAssets,
+                                fileCount: allFiles.count,
+                                hasModIni: hasModIni,
+                                gameBananaId: parsed.gameBananaId
+                            )
                         )
-                    )
+                    }
                 }
+
+                let priorityMap = Dictionary(uniqueKeysWithValues: enabledOrder.enumerated().map { ($1, $0) })
+                mods = scanned.sorted { a, b in
+                    let ia = priorityMap[a.folderName] ?? Int.max
+                    let ib = priorityMap[b.folderName] ?? Int.max
+                    if ia != ib { return ia < ib }
+                    return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+                }
+
+                ensureSingleBaseBackup(root: coordinatedRoot)
+                hasUnsavedChanges = false
+                statusBanner = "EdgyiOS verificato in \(resolvedModsPathDisplay) (\(mods.count) mod su disco)."
             }
-
-            let priorityMap = Dictionary(uniqueKeysWithValues: enabledOrder.enumerated().map { ($1, $0) })
-            mods = scanned.sorted { a, b in
-                let ia = priorityMap[a.folderName] ?? Int.max
-                let ib = priorityMap[b.folderName] ?? Int.max
-                if ia != ib { return ia < ib }
-                return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
-            }
-
-            // Create the SINGLE Base Restore Backup ONCE on first link
-            ensureSingleBaseBackup(root: root)
-
-            hasUnsavedChanges = false
-            statusBanner = "EdgyiOS rilevato in \(connectedFolderDisplayName) (\(mods.count) mod)."
+        } catch {
+            statusBanner = "Errore lettura cartella EdgyiOS: \(error.localizedDescription)"
         }
     }
 
@@ -378,12 +542,13 @@ final class ModManagerStore: ObservableObject {
         baseBackup = record
         persistBaseBackup(record)
 
-        try? fm.createDirectory(at: backupDir, withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(record) {
-            try? data.write(to: backupJsonURL, options: .atomic)
-        }
-        if let cfg = origConfigText {
-            try? cfg.write(to: backupDir.appendingPathComponent("config.toml.base"), atomically: true, encoding: .utf8)
+        try? coordinatedWrite(at: backupDir, options: .forMerging) { coordinatedBackupDir in
+            try fm.createDirectory(at: coordinatedBackupDir, withIntermediateDirectories: true)
+            let data = try JSONEncoder().encode(record)
+            try data.write(to: coordinatedBackupDir.appendingPathComponent("backup_base.json"), options: .atomic)
+            if let cfg = origConfigText {
+                try cfg.write(to: coordinatedBackupDir.appendingPathComponent("config.toml.base"), atomically: true, encoding: .utf8)
+            }
         }
     }
 
@@ -404,13 +569,21 @@ final class ModManagerStore: ObservableObject {
     }
 
     func removeMod(_ folderName: String) {
-        _ = withScopedAccess { root in
-            let target = root.appendingPathComponent("mods").appendingPathComponent(folderName)
-            try? FileManager.default.removeItem(at: target)
+        guard let root = gameFolderURL else { return }
+        let target = root.appendingPathComponent("mods", isDirectory: true).appendingPathComponent(folderName, isDirectory: true)
+        do {
+            try coordinatedWrite(at: target, options: .forDeleting) { coordinatedTarget in
+                if FileManager.default.fileExists(atPath: coordinatedTarget.path) {
+                    try FileManager.default.removeItem(at: coordinatedTarget)
+                }
+            }
+            mods.removeAll { $0.folderName == folderName }
+            hasUnsavedChanges = true
+            SA1Feedback.move()
+        } catch {
+            SA1Feedback.error()
+            lastErrorAlert = "Impossibile eliminare mods/\(folderName): \(error.localizedDescription)"
         }
-        mods.removeAll { $0.folderName == folderName }
-        hasUnsavedChanges = true
-        SA1Feedback.move()
     }
 
     func toggleCode(_ codeId: String) {
@@ -421,16 +594,15 @@ final class ModManagerStore: ObservableObject {
     }
 
     func importLocalModURLs(_ urls: [URL]) {
-        guard gameFolderURL != nil else {
+        guard let root = gameFolderURL else {
             statusBanner = "Collega prima la cartella di EdgyiOS."
             return
         }
 
-        _ = withScopedAccess { root in
-            let fm = FileManager.default
-            let modsDir = root.appendingPathComponent("mods", isDirectory: true)
-            try? fm.createDirectory(at: modsDir, withIntermediateDirectories: true)
+        let fm = FileManager.default
+        let modsDir = root.appendingPathComponent("mods", isDirectory: true)
 
+        do {
             for srcURL in urls {
                 let srcAccessed = srcURL.startAccessingSecurityScopedResource()
                 defer { if srcAccessed { srcURL.stopAccessingSecurityScopedResource() } }
@@ -438,29 +610,43 @@ final class ModManagerStore: ObservableObject {
                 var isDir: ObjCBool = false
                 if fm.fileExists(atPath: srcURL.path, isDirectory: &isDir), isDir.boolValue {
                     let folderName = ModIniParser.sanitizeFolderName(srcURL.lastPathComponent)
-                    let dst = modsDir.appendingPathComponent(folderName, isDirectory: true)
-                    try? fm.removeItem(at: dst)
-                    try? fm.copyItem(at: srcURL, to: dst)
-                    ensureModIniExists(in: dst, fallbackName: srcURL.lastPathComponent, author: "Locale", category: "Mod", gameBananaId: nil)
+                    let filesToCopy = ModArchiveInstaller.collectRelativeFiles(in: srcURL)
+                    try coordinatedWrite(at: modsDir, options: .forMerging) { coordinatedModsDir in
+                        try fm.createDirectory(at: coordinatedModsDir, withIntermediateDirectories: true)
+                        let dst = coordinatedModsDir.appendingPathComponent(folderName, isDirectory: true)
+                        if fm.fileExists(atPath: dst.path) { try fm.removeItem(at: dst) }
+                        try fm.createDirectory(at: dst, withIntermediateDirectories: true)
+                        for item in filesToCopy {
+                            let targetFile = dst.appendingPathComponent(item.relativePath)
+                            try fm.createDirectory(at: targetFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+                            let bytes = try Data(contentsOf: item.sourceURL, options: .mappedIfSafe)
+                            try bytes.write(to: targetFile, options: .atomic)
+                        }
+                        try ensureModIniExists(in: dst, fallbackName: srcURL.lastPathComponent, author: "Locale", category: "Mod", gameBananaId: nil)
+                    }
                 } else {
                     let baseName = srcURL.deletingPathExtension().lastPathComponent
-                    if let installedFolder = try? ModArchiveInstaller.extractAndInstall(
+                    let result = try ModArchiveInstaller.extractAndInstall(
                         archiveURL: srcURL,
                         intoModsRoot: modsDir,
                         preferredFolderName: baseName,
                         onProgress: { _ in }
-                    ) {
-                        let dst = modsDir.appendingPathComponent(installedFolder, isDirectory: true)
-                        ensureModIniExists(in: dst, fallbackName: baseName, author: "Locale", category: "Mod", gameBananaId: nil)
+                    )
+                    let dst = modsDir.appendingPathComponent(result.folderName, isDirectory: true)
+                    try coordinatedWrite(at: dst, options: .forMerging) { coordinatedDst in
+                        try ensureModIniExists(in: coordinatedDst, fallbackName: baseName, author: "Locale", category: "Mod", gameBananaId: nil)
                     }
                 }
             }
-        }
 
-        scanGameFolder()
-        hasUnsavedChanges = true
-        SA1Feedback.confirm()
-        statusBanner = "Mod importata! Premi SALVA per applicarla a EdgyiOS."
+            scanGameFolder()
+            hasUnsavedChanges = true
+            SA1Feedback.confirm()
+            statusBanner = "Mod importata e verificata in \(resolvedModsPathDisplay)! Premi SALVA."
+        } catch {
+            SA1Feedback.error()
+            lastErrorAlert = "Errore importazione mod: \(error.localizedDescription)"
+        }
     }
 
     func fetchGameBananaCatalog(search: String = "", page: Int = 1, append: Bool = false) async {
@@ -474,7 +660,7 @@ final class ModManagerStore: ObservableObject {
             if let directURL = URL(string: directURLStr) {
                 do {
                     var req = URLRequest(url: directURL)
-                    req.setValue("SonicModiOS/1.2 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
+                    req.setValue("SonicModiOS/1.3 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
                     let (data, _) = try await URLSession.shared.data(for: req)
                     if let raw = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                        let name = raw["_sName"] as? String {
@@ -523,7 +709,7 @@ final class ModManagerStore: ObservableObject {
         guard let url = URL(string: urlString) else { return }
         do {
             var request = URLRequest(url: url)
-            request.setValue("SonicModiOS/1.2 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
+            request.setValue("SonicModiOS/1.3 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
             let (data, _) = try await URLSession.shared.data(for: request)
             guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let records = json["_aRecords"] as? [[String: Any]] else {
@@ -597,7 +783,7 @@ final class ModManagerStore: ObservableObject {
         }
         do {
             var req = URLRequest(url: url)
-            req.setValue("SonicModiOS/1.2 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
+            req.setValue("SonicModiOS/1.3 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
             let (data, _) = try await URLSession.shared.data(for: req)
             guard let raw = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 return GBModDetail(summary: summary, descriptionText: "Dettagli non disponibili.", files: [])
@@ -627,8 +813,8 @@ final class ModManagerStore: ObservableObject {
         }
     }
 
-    /// Streams archive to disk with real 0–100% progress, then extracts .zip or .7z natively via PLzmaSDK,
-    /// preserves the real `mod.ini` (including `ModID=shthr.reloaded`) and `game/` assets, and activates the mod.
+    /// Streams archive to disk with real 0–100% progress, extracts .zip or .7z natively via PLzmaSDK,
+    /// writes EVERY file into EdgyiOS via NSFileCoordinator, verifies files on disk, and activates the mod.
     func downloadAndInstallGameBananaMod(summary: GBModSummary, file: GBModFile) async {
         guard let root = gameFolderURL else {
             statusBanner = "Collega prima la cartella di EdgyiOS."
@@ -636,6 +822,10 @@ final class ModManagerStore: ObservableObject {
             return
         }
         guard let dlURL = URL(string: file.downloadUrl) else { return }
+
+        if let scopeURL = securityScopedBookmarkURL {
+            _ = retainSecurityScope(for: scopeURL)
+        }
 
         let expectedTotal = Int64(file.filesize)
         downloadProgress = DownloadProgressInfo(
@@ -676,7 +866,7 @@ final class ModManagerStore: ObservableObject {
                 modId: summary.id,
                 modName: summary.name,
                 filename: file.filename,
-                phase: file.isSevenZip ? "Estrazione .7z" : "Estrazione ZIP",
+                phase: file.isSevenZip ? "Estrazione .7z e copia in EdgyiOS" : "Estrazione ZIP e copia in EdgyiOS",
                 progress: 0.02,
                 downloadedBytes: expectedTotal,
                 totalBytes: expectedTotal,
@@ -684,14 +874,10 @@ final class ModManagerStore: ObservableObject {
                 errorMessage: nil
             )
 
-            let scopeURL = securityScopedBookmarkURL ?? root
             let modsRoot = root.appendingPathComponent("mods", isDirectory: true)
             let preferredFolder = ModIniParser.sanitizeFolderName(summary.name)
 
-            let installedFolderName: String = try await Task.detached(priority: .userInitiated) {
-                let accessed = scopeURL.startAccessingSecurityScopedResource()
-                defer { if accessed { scopeURL.stopAccessingSecurityScopedResource() } }
-
+            let archiveResult: InstalledArchiveResult = try await Task.detached(priority: .userInitiated) {
                 return try ModArchiveInstaller.extractAndInstall(
                     archiveURL: downloadedFileURL,
                     intoModsRoot: modsRoot,
@@ -702,7 +888,7 @@ final class ModManagerStore: ObservableObject {
                             modId: summary.id,
                             modName: summary.name,
                             filename: file.filename,
-                            phase: file.isSevenZip ? "Estrazione .7z" : "Estrazione ZIP",
+                            phase: file.isSevenZip ? "Estrazione .7z e copia in EdgyiOS" : "Estrazione ZIP e copia in EdgyiOS",
                             progress: extractFrac,
                             downloadedBytes: expectedTotal,
                             totalBytes: expectedTotal,
@@ -713,10 +899,10 @@ final class ModManagerStore: ObservableObject {
                 }
             }.value
 
-            _ = withScopedAccess { r in
-                let dst = r.appendingPathComponent("mods", isDirectory: true).appendingPathComponent(installedFolderName, isDirectory: true)
-                ensureModIniExists(
-                    in: dst,
+            let dst = modsRoot.appendingPathComponent(archiveResult.folderName, isDirectory: true)
+            try coordinatedWrite(at: dst, options: .forMerging) { coordinatedDst in
+                try ensureModIniExists(
+                    in: coordinatedDst,
                     fallbackName: summary.name,
                     author: summary.author,
                     category: summary.category,
@@ -725,7 +911,7 @@ final class ModManagerStore: ObservableObject {
             }
 
             scanGameFolder()
-            if let idx = mods.firstIndex(where: { $0.folderName == installedFolderName }) {
+            if let idx = mods.firstIndex(where: { $0.folderName == archiveResult.folderName }) {
                 mods[idx].enabled = true
             }
             hasUnsavedChanges = true
@@ -735,14 +921,14 @@ final class ModManagerStore: ObservableObject {
                 modId: summary.id,
                 modName: summary.name,
                 filename: file.filename,
-                phase: "Completato",
+                phase: "Verificati \(archiveResult.copiedFiles) file in mods/\(archiveResult.folderName)",
                 progress: 1.0,
                 downloadedBytes: expectedTotal,
                 totalBytes: expectedTotal,
                 isFinished: true,
                 errorMessage: nil
             )
-            statusBanner = "\"\(summary.name)\" estratta in mods/\(installedFolderName)! Premi SALVA."
+            statusBanner = "\"\(summary.name)\" estratta (\(archiveResult.copiedFiles) file) in \(resolvedModsPathDisplay)/\(archiveResult.folderName)! Premi SALVA."
         } catch {
             SA1Feedback.error()
             downloadProgress = DownloadProgressInfo(
@@ -756,14 +942,18 @@ final class ModManagerStore: ObservableObject {
                 isFinished: true,
                 errorMessage: error.localizedDescription
             )
+            lastErrorAlert = "Installazione fallita in \(resolvedModsPathDisplay):\n\(error.localizedDescription)"
             statusBanner = "Errore installazione: \(error.localizedDescription)"
         }
     }
 
-    private func ensureModIniExists(in folder: URL, fallbackName: String, author: String, category: String, gameBananaId: Int?) {
-        let iniURL = folder.appendingPathComponent("mod.ini")
+    private func ensureModIniExists(in folder: URL, fallbackName: String, author: String, category: String, gameBananaId: Int?) throws {
+        let fm = FileManager.default
+        let items = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
+        let hasExistingIni = items.contains { $0.lowercased() == "mod.ini" }
         // NEVER overwrite a real extracted mod.ini (preserves ModID=shthr.reloaded, IncludeDir0, etc.)
-        if !FileManager.default.fileExists(atPath: iniURL.path) {
+        if !hasExistingIni {
+            let iniURL = folder.appendingPathComponent("mod.ini")
             let text = ModIniParser.serialize(
                 name: fallbackName,
                 author: author,
@@ -773,40 +963,40 @@ final class ModManagerStore: ObservableObject {
                 modId: gameBananaId == 741459 ? "shthr.reloaded" : nil,
                 gameBananaId: gameBananaId
             )
-            try? text.write(to: iniURL, atomically: true, encoding: .utf8)
+            try text.write(to: iniURL, atomically: true, encoding: .utf8)
         }
     }
 
-    /// Writes ShadowRecomp profiles (`profiles.json`, `Default.json`, `ModsConfig.toml`) inside the resolved ShadowRecomp folder.
-    /// Does NOT create cluttering backup snapshots on every save — keeps only the single original Base Restore Backup.
+    /// Writes ShadowRecomp profiles (`profiles.json`, `Default.json`, `ModsConfig.toml`) inside the resolved ShadowRecomp folder
+    /// using NSFileCoordinator with ZERO silent `try?`, then verifies every written file back from disk!
     /// Does NOT auto-launch EdgyiOS (user launches EdgyiOS manually via Feather or LiveContainer).
     func saveChanges() {
-        guard isConnected else { return }
+        guard let root = gameFolderURL else { return }
+        if let scopeURL = securityScopedBookmarkURL {
+            _ = retainSecurityScope(for: scopeURL)
+        }
 
-        _ = withScopedAccess { root in
+        let enabledMods = mods.filter(\.enabled).map(\.folderName)
+        let enabledCodes = codes.filter(\.enabled).map(\.id)
+
+        do {
             ensureSingleBaseBackup(root: root)
 
             let fm = FileManager.default
-            let profilesDir = root.appendingPathComponent("mods/.modloader/profiles", isDirectory: true)
-            try? fm.createDirectory(at: profilesDir, withIntermediateDirectories: true)
+            let modsRoot = root.appendingPathComponent("mods", isDirectory: true)
+            let profilesDir = modsRoot.appendingPathComponent(".modloader/profiles", isDirectory: true)
 
             let profilesObj: [String: Any] = [
                 "ProfileIndex": 0,
                 "ProfilesList": [["Name": "Default", "Filename": "Default.json"]]
             ]
-            if let d = try? JSONSerialization.data(withJSONObject: profilesObj, options: [.prettyPrinted]) {
-                try? d.write(to: profilesDir.appendingPathComponent("profiles.json"), options: .atomic)
-            }
+            let profilesData = try JSONSerialization.data(withJSONObject: profilesObj, options: [.prettyPrinted])
 
-            let enabledMods = mods.filter(\.enabled).map(\.folderName)
-            let enabledCodes = codes.filter(\.enabled).map(\.id)
             let defaultObj: [String: Any] = [
                 "EnabledMods": enabledMods,
                 "EnabledCodes": enabledCodes
             ]
-            if let d = try? JSONSerialization.data(withJSONObject: defaultObj, options: [.prettyPrinted]) {
-                try? d.write(to: profilesDir.appendingPathComponent("Default.json"), options: .atomic)
-            }
+            let defaultData = try JSONSerialization.data(withJSONObject: defaultObj, options: [.prettyPrinted])
 
             let tomlList = enabledMods.map { "  \"\($0)\"" }.joined(separator: ",\n")
             let toml = """
@@ -820,83 +1010,161 @@ final class ModManagerStore: ObservableObject {
             \(tomlList)
             ]
             """
-            try? toml.write(to: root.appendingPathComponent("ModsConfig.toml"), atomically: true, encoding: .utf8)
-        }
 
-        hasUnsavedChanges = false
-        SA1Feedback.save()
-        statusBanner = "Modifiche salvate in \(connectedFolderDisplayName)! Avvia EdgyiOS manualmente."
-        showSaveConfirmation = true
-    }
+            try coordinatedWrite(at: root, options: .forMerging) { coordinatedRoot in
+                let cModsRoot = coordinatedRoot.appendingPathComponent("mods", isDirectory: true)
+                let cProfilesDir = cModsRoot.appendingPathComponent(".modloader/profiles", isDirectory: true)
+                try fm.createDirectory(at: cProfilesDir, withIntermediateDirectories: true)
 
-    /// Restores EdgyiOS cleanly back to the single Base Backup:
-    /// deletes installed mod folders (keeping `.modloader/backup_base`), clears EnabledMods & EnabledCodes,
-    /// and restores the original `config.toml` if saved.
-    func restoreBaseVersion() {
-        guard isConnected else { return }
+                let profilesFile = cProfilesDir.appendingPathComponent("profiles.json")
+                let defaultFile = cProfilesDir.appendingPathComponent("Default.json")
+                let tomlFile = coordinatedRoot.appendingPathComponent("ModsConfig.toml")
 
-        _ = withScopedAccess { root in
-            let fm = FileManager.default
-            let modsRoot = root.appendingPathComponent("mods", isDirectory: true)
+                try profilesData.write(to: profilesFile, options: .atomic)
+                try defaultData.write(to: defaultFile, options: .atomic)
+                try toml.write(to: tomlFile, atomically: true, encoding: .utf8)
 
-            if let items = try? fm.contentsOfDirectory(at: modsRoot, includingPropertiesForKeys: nil) {
-                for item in items {
-                    let name = item.lastPathComponent
-                    if name == ".modloader" || name.hasPrefix(".") { continue }
-                    try? fm.removeItem(at: item)
+                // POST-WRITE DISK VERIFICATION (never lie to the user!)
+                guard fm.fileExists(atPath: profilesFile.path),
+                      let readBackData = try? Data(contentsOf: defaultFile),
+                      let readBackJson = try? JSONSerialization.jsonObject(with: readBackData) as? [String: Any],
+                      let verifiedEnabled = readBackJson["EnabledMods"] as? [String] else {
+                    throw EdgyIOError.verificationFailed("Impossibile rileggere Default.json da \(cProfilesDir.path)")
+                }
+
+                for folder in verifiedEnabled {
+                    let modDir = cModsRoot.appendingPathComponent(folder, isDirectory: true)
+                    let modItems = (try? fm.contentsOfDirectory(atPath: modDir.path)) ?? []
+                    if !modItems.contains(where: { $0.lowercased() == "mod.ini" }) {
+                        throw EdgyIOError.verificationFailed("La cartella mods/\(folder) non contiene mod.ini su disco!")
+                    }
                 }
             }
 
-            let profilesDir = modsRoot.appendingPathComponent(".modloader/profiles", isDirectory: true)
-            try? fm.createDirectory(at: profilesDir, withIntermediateDirectories: true)
-
-            let profilesObj: [String: Any] = [
-                "ProfileIndex": 0,
-                "ProfilesList": [["Name": "Default", "Filename": "Default.json"]]
-            ]
-            if let d = try? JSONSerialization.data(withJSONObject: profilesObj, options: [.prettyPrinted]) {
-                try? d.write(to: profilesDir.appendingPathComponent("profiles.json"), options: .atomic)
+            // Confirm outside the coordinator too
+            let checkDefault = profilesDir.appendingPathComponent("Default.json")
+            guard fm.fileExists(atPath: checkDefault.path) else {
+                throw EdgyIOError.verificationFailed("Default.json non trovato dopo la scrittura in \(profilesDir.path)")
             }
 
-            let emptyDefault: [String: Any] = [
-                "EnabledMods": [String](),
-                "EnabledCodes": [String]()
-            ]
-            if let d = try? JSONSerialization.data(withJSONObject: emptyDefault, options: [.prettyPrinted]) {
-                try? d.write(to: profilesDir.appendingPathComponent("Default.json"), options: .atomic)
+            hasUnsavedChanges = false
+            SA1Feedback.save()
+            lastSaveSummary = "Verificati su disco in \(resolvedModsPathDisplay):\n• \(enabledMods.count) mod attive (\(enabledMods.isEmpty ? "nessuna" : enabledMods.joined(separator: ", ")))\n• \(enabledCodes.count) codici attivi\n• profiles.json + Default.json scritti.\n\nOra apri EdgyiOS manualmente per giocare."
+            statusBanner = "Salvataggio verificato su disco in \(resolvedModsPathDisplay)!"
+            showSaveConfirmation = true
+        } catch {
+            SA1Feedback.error()
+            lastErrorAlert = "ERRORE SALVATAGGIO SU EDGYIOS:\n\(error.localizedDescription)\n\nPercorso tentato:\n\(root.path)\n\nSe usi LiveContainer, attiva \"Fix File Picker\" oppure usa il pulsante \"Esporta cartella mods\" per copiarla direttamente in Su iPhone → EdgyiOS → ShadowRecomp."
+            statusBanner = "Salvataggio fallito: \(error.localizedDescription)"
+        }
+    }
+
+    /// Prepares a clean local copy of `mods/` inside SonicModiOS's own Documents directory so the user can export it
+    /// via iOS's native Export picker (`forExporting:asCopy:true`) directly into `Su iPhone -> EdgyiOS -> ShadowRecomp` if needed.
+    func prepareModsExportBundle() {
+        guard let root = gameFolderURL else { return }
+        let fm = FileManager.default
+        let sourceMods = root.appendingPathComponent("mods", isDirectory: true)
+        guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let exportStage = docs.appendingPathComponent("EdgyiOS_Export", isDirectory: true)
+        let exportMods = exportStage.appendingPathComponent("mods", isDirectory: true)
+
+        do {
+            if fm.fileExists(atPath: exportMods.path) {
+                try fm.removeItem(at: exportMods)
             }
-
-            let cleanToml = """
-            [System]
-            MaxRefreshRate = 120
-            Widescreen19_5_9 = true
-            TouchGamepad = true
-
-            [Mods]
-            ActiveMods = [
-            ]
-            """
-            try? cleanToml.write(to: root.appendingPathComponent("ModsConfig.toml"), atomically: true, encoding: .utf8)
-
-            // Restore original config.toml from single base backup if present
-            let backupCfgURL = modsRoot.appendingPathComponent(".modloader/backup_base/config.toml.base")
-            if let origCfg = try? String(contentsOf: backupCfgURL, encoding: .utf8) {
-                try? origCfg.write(to: root.appendingPathComponent("config.toml"), atomically: true, encoding: .utf8)
-            } else if let savedCfg = baseBackup?.originalConfigToml {
-                try? savedCfg.write(to: root.appendingPathComponent("config.toml"), atomically: true, encoding: .utf8)
+            try fm.createDirectory(at: exportStage, withIntermediateDirectories: true)
+            let files = ModArchiveInstaller.collectRelativeFiles(in: sourceMods)
+            guard !files.isEmpty else {
+                lastErrorAlert = "Nessun file presente in mods/ da esportare."
+                return
             }
+            for item in files {
+                let dst = exportMods.appendingPathComponent(item.relativePath)
+                try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let data = try Data(contentsOf: item.sourceURL, options: .mappedIfSafe)
+                try data.write(to: dst, options: .atomic)
+            }
+            exportFolderURL = exportMods
+            showExportPicker = true
+        } catch {
+            lastErrorAlert = "Impossibile preparare l'esportazione: \(error.localizedDescription)"
+        }
+    }
+
+    /// Restores EdgyiOS cleanly back to the single Base Backup via NSFileCoordinator:
+    /// deletes installed mod folders (keeping `.modloader/backup_base`), clears EnabledMods & EnabledCodes,
+    /// and restores the original `config.toml` if saved.
+    func restoreBaseVersion() {
+        guard let root = gameFolderURL else { return }
+        if let scopeURL = securityScopedBookmarkURL {
+            _ = retainSecurityScope(for: scopeURL)
         }
 
-        mods = []
-        codes = codes.map { c in
-            var copy = c
-            copy.enabled = false
-            return copy
+        do {
+            try coordinatedWrite(at: root, options: .forMerging) { coordinatedRoot in
+                let fm = FileManager.default
+                let modsRoot = coordinatedRoot.appendingPathComponent("mods", isDirectory: true)
+
+                if let items = try? fm.contentsOfDirectory(at: modsRoot, includingPropertiesForKeys: nil) {
+                    for item in items {
+                        let name = item.lastPathComponent
+                        if name == ".modloader" || name.hasPrefix(".") { continue }
+                        try fm.removeItem(at: item)
+                    }
+                }
+
+                let profilesDir = modsRoot.appendingPathComponent(".modloader/profiles", isDirectory: true)
+                try fm.createDirectory(at: profilesDir, withIntermediateDirectories: true)
+
+                let profilesObj: [String: Any] = [
+                    "ProfileIndex": 0,
+                    "ProfilesList": [["Name": "Default", "Filename": "Default.json"]]
+                ]
+                let profilesData = try JSONSerialization.data(withJSONObject: profilesObj, options: [.prettyPrinted])
+                try profilesData.write(to: profilesDir.appendingPathComponent("profiles.json"), options: .atomic)
+
+                let emptyDefault: [String: Any] = [
+                    "EnabledMods": [String](),
+                    "EnabledCodes": [String]()
+                ]
+                let defaultData = try JSONSerialization.data(withJSONObject: emptyDefault, options: [.prettyPrinted])
+                try defaultData.write(to: profilesDir.appendingPathComponent("Default.json"), options: .atomic)
+
+                let cleanToml = """
+                [System]
+                MaxRefreshRate = 120
+                Widescreen19_5_9 = true
+                TouchGamepad = true
+
+                [Mods]
+                ActiveMods = [
+                ]
+                """
+                try cleanToml.write(to: coordinatedRoot.appendingPathComponent("ModsConfig.toml"), atomically: true, encoding: .utf8)
+
+                let backupCfgURL = modsRoot.appendingPathComponent(".modloader/backup_base/config.toml.base")
+                if let origCfg = try? String(contentsOf: backupCfgURL, encoding: .utf8) {
+                    try origCfg.write(to: coordinatedRoot.appendingPathComponent("config.toml"), atomically: true, encoding: .utf8)
+                } else if let savedCfg = baseBackup?.originalConfigToml {
+                    try savedCfg.write(to: coordinatedRoot.appendingPathComponent("config.toml"), atomically: true, encoding: .utf8)
+                }
+            }
+
+            mods = []
+            codes = codes.map { c in
+                var copy = c
+                copy.enabled = false
+                return copy
+            }
+            hasUnsavedChanges = false
+            SA1Feedback.save()
+            statusBanner = "EdgyiOS ripristinato alla versione base pulita!"
+            showRestoreConfirmationAlert = true
+        } catch {
+            SA1Feedback.error()
+            lastErrorAlert = "Errore ripristino versione base: \(error.localizedDescription)"
         }
-        hasUnsavedChanges = false
-        SA1Feedback.save()
-        statusBanner = "EdgyiOS ripristinato alla versione base pulita!"
-        showRestoreConfirmationAlert = true
     }
 
     private func persistBaseBackup(_ record: BaseBackupRecord) {

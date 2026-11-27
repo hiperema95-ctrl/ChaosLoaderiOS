@@ -21,15 +21,44 @@ struct SA1RootContainerView: View {
                 GameBananaScreen()
             }
         }
-        .alert("Modifiche salvate su EdgyiOS", isPresented: $store.showSaveConfirmation) {
+        .alert("Modifiche salvate e verificate", isPresented: $store.showSaveConfirmation) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Profilo salvato in \(store.connectedFolderDisplayName). Apri EdgyiOS manualmente (da Home con Feather o da LiveContainer) per giocare con le mod attive.")
+            Text(store.lastSaveSummary.isEmpty
+                 ? "Profilo salvato in \(store.resolvedModsPathDisplay). Apri EdgyiOS manualmente per giocare."
+                 : store.lastSaveSummary)
         }
         .alert("Versione Base Ripristinata", isPresented: $store.showRestoreConfirmationAlert) {
             Button("OK", role: .cancel) {}
         } message: {
             Text("EdgyiOS è stato riportato allo stato originale pulito (senza mod né cheat attivi). Potrai riscaricarli in qualsiasi momento.")
+        }
+        .alert("Errore Scrittura / Permessi iOS", isPresented: Binding(
+            get: { store.lastErrorAlert != nil },
+            set: { if !$0 { store.lastErrorAlert = nil } }
+        )) {
+            if !store.mods.isEmpty {
+                Button("Esporta cartella mods/") {
+                    store.lastErrorAlert = nil
+                    store.prepareModsExportBundle()
+                }
+            }
+            Button("OK", role: .cancel) {
+                store.lastErrorAlert = nil
+            }
+        } message: {
+            Text(store.lastErrorAlert ?? "")
+        }
+        .sheet(isPresented: $store.showExportPicker) {
+            if let exportURL = store.exportFolderURL {
+                ExportFolderPickerView(urls: [exportURL]) { success in
+                    store.showExportPicker = false
+                    if success {
+                        store.statusBanner = "Cartella mods/ esportata! Controlla Su iPhone → EdgyiOS → ShadowRecomp."
+                        SA1Feedback.save()
+                    }
+                }
+            }
         }
     }
 }
@@ -212,7 +241,6 @@ struct Sonic06GameSelectScreen: View {
 struct Sonic06FolderSelectScreen: View {
     @EnvironmentObject var store: ModManagerStore
     @State private var showFolderPicker = false
-    @State private var showSentinelPicker = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -239,7 +267,7 @@ struct Sonic06FolderSelectScreen: View {
                         .sa1Panel()
 
                     VStack(spacing: 10) {
-                        if store.isConnected {
+                        if store.isConnected && store.isWriteVerified {
                             Sonic06MenuRowButton(title: "CONTINUA (\(store.connectedFolderDisplayName))", isHighlighted: true) {
                                 SA1Feedback.confirm()
                                 store.scanGameFolder()
@@ -247,22 +275,17 @@ struct Sonic06FolderSelectScreen: View {
                             }
                         }
 
-                        Sonic06MenuRowButton(title: "SELEZIONA CARTELLA EDGYIOS", isHighlighted: !store.isConnected) {
+                        Sonic06MenuRowButton(title: "SELEZIONA CARTELLA EDGYIOS", isHighlighted: !(store.isConnected && store.isWriteVerified)) {
                             SA1Feedback.confirm()
                             showFolderPicker = true
-                        }
-
-                        Sonic06MenuRowButton(title: "SCEGLI FILE MARCATORE (config.toml)", isHighlighted: false) {
-                            SA1Feedback.confirm()
-                            showSentinelPicker = true
                         }
                     }
 
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Rilevamento Automatico ShadowRecomp")
+                        Text("Rilevamento Automatico & Verifica Scrittura")
                             .font(.caption.weight(.bold))
                             .foregroundColor(.white)
-                        Text("• Feather: scegli \"Su iPhone → EdgyiOS\" (ShadowRecomp viene rilevata automaticamente).\n• LiveContainer: scegli la cartella del container o Documents/ShadowRecomp.")
+                        Text("• Feather: scegli \"Su iPhone → EdgyiOS\" oppure \"ShadowRecomp\" (la scrittura viene testata subito su disco).\n• LiveContainer: se usi SonicModiOS dentro LiveContainer, attiva \"Fix File Picker\" nelle impostazioni dell'app su LiveContainer oppure installa SonicModiOS via Feather.")
                             .font(.caption2)
                             .foregroundColor(SA1Palette.mutedSky)
                     }
@@ -274,18 +297,11 @@ struct Sonic06FolderSelectScreen: View {
             }
 
             Sonic06BottomDescriptionBar(
-                text: "Seleziona la cartella di EdgyiOS: al primo collegamento viene salvato automaticamente l'unico backup base."
+                text: "Seleziona la cartella di EdgyiOS: l'app verifica subito i permessi reali di scrittura prima di scaricare le mod."
             )
         }
         .sheet(isPresented: $showFolderPicker) {
             DocumentPickerView(contentTypes: [.folder]) { urls in
-                if let first = urls.first {
-                    store.attachPickedURL(first)
-                }
-            }
-        }
-        .sheet(isPresented: $showSentinelPicker) {
-            DocumentPickerView(contentTypes: [.item]) { urls in
                 if let first = urls.first {
                     store.attachPickedURL(first)
                 }
@@ -322,7 +338,21 @@ struct Sonic06HubScreen: View {
                             .foregroundColor(SA1Palette.mutedSky)
                     }
 
-                    EdgyLogoHeaderCard(subtitle: "Cartella: \(store.connectedFolderDisplayName)")
+                    EdgyLogoHeaderCard(subtitle: store.resolvedModsPathDisplay)
+
+                    HStack(spacing: 8) {
+                        Image(systemName: store.isWriteVerified ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                            .foregroundColor(store.isWriteVerified ? SA1Palette.emerald : .yellow)
+                        Text(store.isWriteVerified
+                             ? "Scrittura su disco verificata (\(store.detectedSentinels.isEmpty ? "cartella ShadowRecomp pronta" : store.detectedSentinels.prefix(2).joined(separator: " · ")))"
+                             : "Verifica scrittura non confermata — riseleziona la cartella.")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundColor(.white)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .sa1Panel()
 
                     // STRICTLY TWO MAIN OPTIONS
                     VStack(spacing: 10) {
@@ -451,7 +481,7 @@ struct InstalledModsScreen: View {
                             Text("Mod Installate (\(store.mods.filter(\.enabled).count)/\(store.mods.count))")
                                 .font(.system(.title3, design: .rounded).weight(.black))
                                 .foregroundColor(.white)
-                            Text(store.connectedFolderDisplayName)
+                            Text(store.resolvedModsPathDisplay)
                                 .font(.system(.caption2, design: .monospaced))
                                 .foregroundColor(SA1Palette.cyanGlow)
                         }
@@ -496,7 +526,7 @@ struct InstalledModsScreen: View {
                                             Text("v\(mod.version) · \(mod.author) · \(mod.category)")
                                                 .font(.caption)
                                                 .foregroundColor(SA1Palette.mutedSky)
-                                            Text("mods/\(mod.folderName)")
+                                            Text("mods/\(mod.folderName) · \(mod.fileCount) file\(mod.hasModIni ? " · mod.ini ✓" : " · mod.ini mancante")")
                                                 .font(.system(.caption2, design: .monospaced))
                                                 .foregroundColor(SA1Palette.mutedSky)
                                             if let mid = mod.modId, !mid.isEmpty {
@@ -586,6 +616,20 @@ struct InstalledModsScreen: View {
                     .tint(SA1Palette.cyanGlow)
                     .padding(14)
                     .sa1Panel()
+
+                    if !store.mods.isEmpty {
+                        Button {
+                            SA1Feedback.move()
+                            store.prepareModsExportBundle()
+                        } label: {
+                            Label("Esporta cartella mods/ (Backup manuale su File)", systemImage: "square.and.arrow.up")
+                                .font(.caption.weight(.bold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(SA1Palette.cyanGlow)
+                    }
 
                     // Single Base Restore Action
                     Button(role: .destructive) {

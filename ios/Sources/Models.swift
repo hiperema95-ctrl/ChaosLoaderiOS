@@ -30,7 +30,17 @@ struct InstalledModRecord: Identifiable, Codable, Equatable {
     var enabled: Bool
     var hasDllWarning: Bool
     var hasPlayableAssets: Bool
+    var fileCount: Int = 0
+    var hasModIni: Bool = true
     var gameBananaId: Int?
+}
+
+struct InstalledArchiveResult: Equatable, Sendable {
+    let folderName: String
+    let copiedFiles: Int
+    let hasModIni: Bool
+    let hasPlayableAssets: Bool
+    let destinationPath: String
 }
 
 struct ShadowCodeRecord: Identifiable, Codable, Equatable {

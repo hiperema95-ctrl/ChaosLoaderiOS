@@ -186,6 +186,7 @@ test('repository contains native iOS PLzmaSDK .7z extractor, sequential flow, si
   const zipHelperSwift = fs.readFileSync('ios/Sources/ZipHelper.swift', 'utf8');
   assert.ok(zipHelperSwift.includes('PLzmaSDK.Decoder'), 'ZipHelper must decode .7z archives via PLzmaSDK');
   assert.ok(zipHelperSwift.includes('breadthFirstFindModIni'), 'ZipHelper must normalize nested mod.ini root');
+  assert.ok(zipHelperSwift.includes('NSFileCoordinator'), 'ZipHelper must use NSFileCoordinator for external iOS FileProvider writes');
 
   const storeSwift = fs.readFileSync('ios/Sources/ModManagerStore.swift', 'utf8');
   assert.equal(storeSwift.includes('UIApplication.shared.open'), false);
@@ -194,13 +195,21 @@ test('repository contains native iOS PLzmaSDK .7z extractor, sequential flow, si
   assert.ok(storeSwift.includes('URLSessionDownloadDelegate'), 'iOS downloader must stream with real progress %');
   assert.ok(storeSwift.includes('resolveEdgyGameRoot'), 'iOS store must resolve Feather & LiveContainer paths');
   assert.ok(storeSwift.includes('restoreBaseVersion'), 'iOS store must support single base restore');
+  assert.ok(storeSwift.includes('NSFileCoordinator'), 'iOS store must coordinate reads/writes with NSFileCoordinator');
+  assert.ok(storeSwift.includes('detectTemporaryCopyTrap'), 'iOS store must detect LiveContainer/iOS -Inbox temporary copies');
+  assert.ok(storeSwift.includes('verifyFolderIsWritable'), 'iOS store must verify real disk write permissions on connect');
+  assert.ok(storeSwift.includes('retainSecurityScope'), 'iOS store must hold security-scoped access alive');
   assert.ok(storeSwift.includes('apiv11/Mod/Index'));
+
+  const docPickerSwift = fs.readFileSync('ios/Sources/DocumentPicker.swift', 'utf8');
+  assert.ok(docPickerSwift.includes('ExportFolderPickerView'), 'DocumentPicker must provide forExporting fallback');
 
   const viewsSwift = fs.readFileSync('ios/Sources/SA1Views.swift', 'utf8');
   assert.ok(viewsSwift.includes('Sonic06GameSelectScreen'));
   assert.ok(viewsSwift.includes('Sonic06FolderSelectScreen'));
   assert.ok(viewsSwift.includes('Sonic06HubScreen'));
   assert.equal(viewsSwift.includes('BackupScreen'), false, 'Separate BackupScreen menu must not exist');
+  assert.equal(viewsSwift.includes('SCEGLI FILE MARCATORE'), false, 'Broken iOS single-file picker must not appear on iOS');
 
   const {SUPPORTED_GAMES} = await import('./games');
   assert.equal(SUPPORTED_GAMES.length, 1);
