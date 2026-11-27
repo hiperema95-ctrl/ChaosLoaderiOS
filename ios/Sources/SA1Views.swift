@@ -361,9 +361,7 @@ struct Sonic06HubScreen: View {
                     HStack(spacing: 8) {
                         Image(systemName: store.isWriteVerified ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                             .foregroundColor(store.isWriteVerified ? SA1Palette.emerald : .yellow)
-                        Text(store.isWriteVerified
-                             ? "Scrittura su disco verificata (\(store.detectedSentinels.isEmpty ? "cartella ShadowRecomp pronta" : store.detectedSentinels.prefix(2).joined(separator: " · ")))"
-                             : "Verifica scrittura non confermata — riseleziona la cartella.")
+                        Text(writeStatusText)
                             .font(.caption2.weight(.semibold))
                             .foregroundColor(.white)
                     }
@@ -435,19 +433,29 @@ struct Sonic06HubScreen: View {
             Text("Tutte le mod installate e i cheat attivi verranno rimossi per tornare alla versione pulita.")
         }
     }
+
+    private var writeStatusText: String {
+        guard store.isWriteVerified else {
+            return "Verifica scrittura non confermata — riseleziona la cartella."
+        }
+        let detail = store.detectedSentinels.isEmpty
+            ? "cartella ShadowRecomp pronta"
+            : store.detectedSentinels.prefix(2).joined(separator: " · ")
+        return "Scrittura su disco verificata (\(detail))"
+    }
 }
 
-// MARK: - SUB-VIEW A: INSTALLED MODS (+ Collapsible Codes + Save + Single Base Restore)
+// MARK: - Shared Crimson Navigation Strip
 
-struct InstalledModsScreen: View {
-    @EnvironmentObject var store: ModManagerStore
-    @State private var showModImporter = false
-    @State private var showCodes = false
-    @State private var confirmRestore = false
+private struct Sonic06SubNavBar: View {
+    let switchLabel: String
+    let hasUnsavedChanges: Bool
+    let onBack: () -> Void
+    let onSwitch: () -> Void
+    let onSave: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            // Top Chrome + Crimson Navigation Strip
             LinearGradient(
                 colors: [SA1Palette.chromeLight, SA1Palette.chromeMid, SA1Palette.chromeDark],
                 startPoint: .top,
@@ -456,10 +464,7 @@ struct InstalledModsScreen: View {
             .frame(height: 8)
 
             HStack(spacing: 10) {
-                Button {
-                    SA1Feedback.move()
-                    store.flowStep = .hub
-                } label: {
+                Button(action: onBack) {
                     HStack(spacing: 4) {
                         Image(systemName: "chevron.left")
                         Text("MENU")
@@ -470,17 +475,12 @@ struct InstalledModsScreen: View {
 
                 Spacer()
 
-                Button("CATALOGO") {
-                    SA1Feedback.move()
-                    store.flowStep = .catalog
-                }
-                .font(.caption.weight(.bold))
-                .foregroundColor(SA1Palette.cyanGlow)
+                Button(switchLabel, action: onSwitch)
+                    .font(.caption.weight(.bold))
+                    .foregroundColor(SA1Palette.cyanGlow)
 
-                Button(store.hasUnsavedChanges ? "SALVA*" : "SALVA") {
-                    store.saveChanges()
-                }
-                .buttonStyle(SA1CobaltButtonStyle())
+                Button(hasUnsavedChanges ? "SALVA*" : "SALVA", action: onSave)
+                    .buttonStyle(SA1CobaltButtonStyle())
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
@@ -491,178 +491,50 @@ struct InstalledModsScreen: View {
                     endPoint: .trailing
                 )
             )
+        }
+    }
+}
+
+// MARK: - SUB-VIEW A: INSTALLED MODS (+ Collapsible Codes + Save + Single Base Restore)
+
+struct InstalledModsScreen: View {
+    @EnvironmentObject var store: ModManagerStore
+    @State private var showModImporter = false
+    @State private var showCodes = false
+    @State private var confirmRestore = false
+
+    private var enabledModCount: Int {
+        store.mods.filter(\.enabled).count
+    }
+
+    private var enabledCodeCount: Int {
+        store.codes.filter(\.enabled).count
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Sonic06SubNavBar(
+                switchLabel: "CATALOGO",
+                hasUnsavedChanges: store.hasUnsavedChanges,
+                onBack: {
+                    SA1Feedback.move()
+                    store.flowStep = .hub
+                },
+                onSwitch: {
+                    SA1Feedback.move()
+                    store.flowStep = .catalog
+                },
+                onSave: {
+                    store.saveChanges()
+                }
+            )
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Mod Installate (\(store.mods.filter(\.enabled).count)/\(store.mods.count))")
-                                .font(.system(.title3, design: .rounded).weight(.black))
-                                .foregroundColor(.white)
-                            Text(store.resolvedModsPathDisplay)
-                                .font(.system(.caption2, design: .monospaced))
-                                .foregroundColor(SA1Palette.cyanGlow)
-                        }
-                        Spacer()
-                        Button("Importa") {
-                            showModImporter = true
-                        }
-                        .buttonStyle(SA1CobaltButtonStyle())
-                    }
-
-                    if store.mods.isEmpty {
-                        VStack(spacing: 12) {
-                            Text("Nessuna mod trovata in ShadowRecomp/mods/.")
-                                .font(.subheadline)
-                                .foregroundColor(SA1Palette.mutedSky)
-                                .multilineTextAlignment(.center)
-                            Button("Apri Catalogo Mod") {
-                                store.flowStep = .catalog
-                            }
-                            .buttonStyle(SA1GoldButtonStyle())
-                        }
-                        .padding(22)
-                        .frame(maxWidth: .infinity)
-                        .sa1Panel()
-                    } else {
-                        VStack(spacing: 10) {
-                            ForEach(Array(store.mods.enumerated()), id: \.element.id) { idx, mod in
-                                VStack(alignment: .leading, spacing: 8) {
-                                    HStack(alignment: .top, spacing: 12) {
-                                        Button {
-                                            store.toggleMod(mod.folderName)
-                                        } label: {
-                                            Image(systemName: mod.enabled ? "checkmark.square.fill" : "square")
-                                                .font(.title2)
-                                                .foregroundColor(mod.enabled ? SA1Palette.cyanGlow : SA1Palette.mutedSky)
-                                        }
-
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            Text(mod.name)
-                                                .font(.headline)
-                                                .foregroundColor(.white)
-                                            Text("v\(mod.version) · \(mod.author) · \(mod.category)")
-                                                .font(.caption)
-                                                .foregroundColor(SA1Palette.mutedSky)
-                                            Text("mods/\(mod.folderName) · \(mod.fileCount) file\(mod.hasModIni ? " · mod.ini ✓" : " · mod.ini mancante")")
-                                                .font(.system(.caption2, design: .monospaced))
-                                                .foregroundColor(SA1Palette.mutedSky)
-                                            if let mid = mod.modId, !mid.isEmpty {
-                                                Text("ModID: \(mid) (patch nativa attiva)")
-                                                    .font(.system(.caption2, design: .monospaced).weight(.semibold))
-                                                    .foregroundColor(SA1Palette.emerald)
-                                            }
-                                            if !mod.hasPlayableAssets {
-                                                Text("Avviso: cartella senza game/ o replace.ini — riscarica la mod dal Catalogo per estrarre l'archivio.")
-                                                    .font(.caption2.weight(.semibold))
-                                                    .foregroundColor(.yellow)
-                                            }
-                                        }
-                                        Spacer()
-                                    }
-
-                                    HStack(spacing: 12) {
-                                        Button {
-                                            store.moveMod(mod.folderName, up: true)
-                                        } label: {
-                                            Label("Su", systemImage: "arrow.up")
-                                                .font(.caption.weight(.semibold))
-                                        }
-                                        .disabled(idx == 0)
-
-                                        Button {
-                                            store.moveMod(mod.folderName, up: false)
-                                        } label: {
-                                            Label("Giù", systemImage: "arrow.down")
-                                                .font(.caption.weight(.semibold))
-                                        }
-                                        .disabled(idx == store.mods.count - 1)
-
-                                        Spacer()
-
-                                        Button(role: .destructive) {
-                                            store.removeMod(mod.folderName)
-                                        } label: {
-                                            Label("Rimuovi", systemImage: "trash")
-                                                .font(.caption.weight(.semibold))
-                                        }
-                                    }
-                                    .foregroundColor(.white.opacity(0.88))
-                                }
-                                .padding(14)
-                                .sa1Panel()
-                            }
-                        }
-                    }
-
-                    // Collapsible Real ShadowRecomp Codes (config_def.h)
-                    DisclosureGroup(isExpanded: $showCodes) {
-                        VStack(spacing: 8) {
-                            ForEach(store.codes) { code in
-                                HStack(alignment: .top, spacing: 10) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(code.name)
-                                            .font(.subheadline.weight(.bold))
-                                            .foregroundColor(.white)
-                                        Text(code.descriptionText)
-                                            .font(.caption2)
-                                            .foregroundColor(SA1Palette.mutedSky)
-                                    }
-                                    Spacer()
-                                    Toggle("", isOn: Binding(
-                                        get: { code.enabled },
-                                        set: { _ in store.toggleCode(code.id) }
-                                    ))
-                                    .labelsHidden()
-                                    .tint(SA1Palette.cyanGlow)
-                                }
-                                .padding(10)
-                                .background(Color.black.opacity(0.28))
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
-                            }
-                        }
-                        .padding(.top, 8)
-                    } label: {
-                        HStack {
-                            Image(systemName: "slider.horizontal.3")
-                                .foregroundColor(SA1Palette.cyanGlow)
-                            Text("Cheat & Codici ShadowRecomp (\(store.codes.filter(\.enabled).count) attivi)")
-                                .font(.subheadline.weight(.bold))
-                                .foregroundColor(.white)
-                        }
-                    }
-                    .tint(SA1Palette.cyanGlow)
-                    .padding(14)
-                    .sa1Panel()
-
-                    if !store.mods.isEmpty {
-                        Button {
-                            SA1Feedback.move()
-                            store.exportModsFolderNow()
-                        } label: {
-                            Label(
-                                store.isLocalExportMode ? "Esporta cartella mods/ in EdgyiOS → ShadowRecomp" : "Esporta cartella mods/ (Copia su App File)",
-                                systemImage: "square.and.arrow.up"
-                            )
-                            .font(.caption.weight(.bold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(SA1Palette.electricBlue)
-                    }
-
-                    // Single Base Restore Action
-                    Button(role: .destructive) {
-                        confirmRestore = true
-                    } label: {
-                        Label("Ripristina Versione Base", systemImage: "arrow.counterclockwise")
-                            .font(.subheadline.weight(.bold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(SA1Palette.crimson)
+                    headerSection
+                    modsListSection
+                    codesSection
+                    footerActionsSection
                 }
                 .padding(16)
             }
@@ -689,6 +561,214 @@ struct InstalledModsScreen: View {
             Text("Rimuoverà tutte le mod e i cheat attivi tornando alla versione pulita.")
         }
     }
+
+    private var headerSection: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Mod Installate (\(enabledModCount)/\(store.mods.count))")
+                    .font(.system(.title3, design: .rounded).weight(.black))
+                    .foregroundColor(.white)
+                Text(store.resolvedModsPathDisplay)
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundColor(SA1Palette.cyanGlow)
+            }
+            Spacer()
+            Button("Importa") {
+                showModImporter = true
+            }
+            .buttonStyle(SA1CobaltButtonStyle())
+        }
+    }
+
+    @ViewBuilder
+    private var modsListSection: some View {
+        if store.mods.isEmpty {
+            VStack(spacing: 12) {
+                Text("Nessuna mod trovata in ShadowRecomp/mods/.")
+                    .font(.subheadline)
+                    .foregroundColor(SA1Palette.mutedSky)
+                    .multilineTextAlignment(.center)
+                Button("Apri Catalogo Mod") {
+                    store.flowStep = .catalog
+                }
+                .buttonStyle(SA1GoldButtonStyle())
+            }
+            .padding(22)
+            .frame(maxWidth: .infinity)
+            .sa1Panel()
+        } else {
+            VStack(spacing: 10) {
+                ForEach(Array(store.mods.enumerated()), id: \.element.id) { idx, mod in
+                    InstalledModRowCard(
+                        mod: mod,
+                        canMoveUp: idx > 0,
+                        canMoveDown: idx < store.mods.count - 1,
+                        onToggle: { store.toggleMod(mod.folderName) },
+                        onMoveUp: { store.moveMod(mod.folderName, up: true) },
+                        onMoveDown: { store.moveMod(mod.folderName, up: false) },
+                        onRemove: { store.removeMod(mod.folderName) }
+                    )
+                }
+            }
+        }
+    }
+
+    private var codesSection: some View {
+        DisclosureGroup(isExpanded: $showCodes) {
+            VStack(spacing: 8) {
+                ForEach(store.codes) { code in
+                    ShadowCodeRow(code: code) {
+                        store.toggleCode(code.id)
+                    }
+                }
+            }
+            .padding(.top, 8)
+        } label: {
+            HStack {
+                Image(systemName: "slider.horizontal.3")
+                    .foregroundColor(SA1Palette.cyanGlow)
+                Text("Cheat & Codici ShadowRecomp (\(enabledCodeCount) attivi)")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundColor(.white)
+            }
+        }
+        .tint(SA1Palette.cyanGlow)
+        .padding(14)
+        .sa1Panel()
+    }
+
+    @ViewBuilder
+    private var footerActionsSection: some View {
+        if !store.mods.isEmpty {
+            let exportTitle = store.isLocalExportMode
+                ? "Esporta cartella mods/ in EdgyiOS → ShadowRecomp"
+                : "Esporta cartella mods/ (Copia su App File)"
+            Button {
+                SA1Feedback.move()
+                store.exportModsFolderNow()
+            } label: {
+                Label(exportTitle, systemImage: "square.and.arrow.up")
+                    .font(.caption.weight(.bold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(SA1Palette.electricBlue)
+        }
+
+        Button(role: .destructive) {
+            confirmRestore = true
+        } label: {
+            Label("Ripristina Versione Base", systemImage: "arrow.counterclockwise")
+                .font(.subheadline.weight(.bold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(SA1Palette.crimson)
+    }
+}
+
+private struct InstalledModRowCard: View {
+    let mod: InstalledModRecord
+    let canMoveUp: Bool
+    let canMoveDown: Bool
+    let onToggle: () -> Void
+    let onMoveUp: () -> Void
+    let onMoveDown: () -> Void
+    let onRemove: () -> Void
+
+    private var folderSummary: String {
+        let iniState = mod.hasModIni ? "mod.ini ✓" : "mod.ini mancante"
+        return "mods/\(mod.folderName) · \(mod.fileCount) file · \(iniState)"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 12) {
+                Button(action: onToggle) {
+                    Image(systemName: mod.enabled ? "checkmark.square.fill" : "square")
+                        .font(.title2)
+                        .foregroundColor(mod.enabled ? SA1Palette.cyanGlow : SA1Palette.mutedSky)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(mod.name)
+                        .font(.headline)
+                        .foregroundColor(.white)
+                    Text("v\(mod.version) · \(mod.author) · \(mod.category)")
+                        .font(.caption)
+                        .foregroundColor(SA1Palette.mutedSky)
+                    Text(folderSummary)
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundColor(SA1Palette.mutedSky)
+                    if let mid = mod.modId, !mid.isEmpty {
+                        Text("ModID: \(mid) (patch nativa attiva)")
+                            .font(.system(.caption2, design: .monospaced).weight(.semibold))
+                            .foregroundColor(SA1Palette.emerald)
+                    }
+                    if !mod.hasPlayableAssets {
+                        Text("Avviso: cartella senza game/ o replace.ini — riscarica la mod dal Catalogo per estrarre l'archivio.")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundColor(.yellow)
+                    }
+                }
+                Spacer()
+            }
+
+            HStack(spacing: 12) {
+                Button(action: onMoveUp) {
+                    Label("Su", systemImage: "arrow.up")
+                        .font(.caption.weight(.semibold))
+                }
+                .disabled(!canMoveUp)
+
+                Button(action: onMoveDown) {
+                    Label("Giù", systemImage: "arrow.down")
+                        .font(.caption.weight(.semibold))
+                }
+                .disabled(!canMoveDown)
+
+                Spacer()
+
+                Button(role: .destructive, action: onRemove) {
+                    Label("Rimuovi", systemImage: "trash")
+                        .font(.caption.weight(.semibold))
+                }
+            }
+            .foregroundColor(.white.opacity(0.88))
+        }
+        .padding(14)
+        .sa1Panel()
+    }
+}
+
+private struct ShadowCodeRow: View {
+    let code: ShadowCodeRecord
+    let onToggle: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(code.name)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundColor(.white)
+                Text(code.descriptionText)
+                    .font(.caption2)
+                    .foregroundColor(SA1Palette.mutedSky)
+            }
+            Spacer()
+            Toggle("", isOn: Binding(
+                get: { code.enabled },
+                set: { _ in onToggle() }
+            ))
+            .labelsHidden()
+            .tint(SA1Palette.cyanGlow)
+        }
+        .padding(10)
+        .background(Color.black.opacity(0.28))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
 }
 
 // MARK: - SUB-VIEW B: GAMEBANANA CATALOG WITH REAL 0–100% DOWNLOAD & EXTRACTION PROGRESS
@@ -700,214 +780,32 @@ struct GameBananaScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            LinearGradient(
-                colors: [SA1Palette.chromeLight, SA1Palette.chromeMid, SA1Palette.chromeDark],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: 8)
-
-            HStack(spacing: 10) {
-                Button {
+            Sonic06SubNavBar(
+                switchLabel: "MOD (\(store.mods.count))",
+                hasUnsavedChanges: store.hasUnsavedChanges,
+                onBack: {
                     SA1Feedback.move()
                     store.flowStep = .hub
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.left")
-                        Text("MENU")
-                            .font(.system(.subheadline, design: .rounded).weight(.black))
-                    }
-                    .foregroundColor(.white)
-                }
-
-                Spacer()
-
-                Button("MOD (\(store.mods.count))") {
+                },
+                onSwitch: {
                     SA1Feedback.move()
                     store.flowStep = .installedMods
-                }
-                .font(.caption.weight(.bold))
-                .foregroundColor(SA1Palette.cyanGlow)
-
-                Button(store.hasUnsavedChanges ? "SALVA*" : "SALVA") {
+                },
+                onSave: {
                     store.saveChanges()
                 }
-                .buttonStyle(SA1CobaltButtonStyle())
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(
-                LinearGradient(
-                    colors: [SA1Palette.crimson, SA1Palette.crimsonLight, SA1Palette.crimsonDark],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
             )
 
-            // PINNED LIVE DOWNLOAD / EXTRACTION PERCENTAGE BAR
             if let dl = store.downloadProgress {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(dl.phase.uppercased())
-                                .font(.system(.caption2, design: .rounded).weight(.black))
-                                .foregroundColor(dl.errorMessage != nil ? .red : (dl.isFinished ? SA1Palette.emerald : SA1Palette.cyanGlow))
-                            Text(dl.modName)
-                                .font(.subheadline.weight(.bold))
-                                .foregroundColor(.white)
-                                .lineLimit(1)
-                        }
-                        Spacer()
-                        Text("\(dl.percent)%")
-                            .font(.system(.title2, design: .rounded).weight(.black))
-                            .foregroundColor(SA1Palette.cyanGlow)
-                            .monospacedDigit()
-                    }
-
-                    ProgressView(value: dl.progress)
-                        .tint(dl.errorMessage != nil ? .red : (dl.isFinished ? SA1Palette.emerald : SA1Palette.cyanGlow))
-
-                    HStack {
-                        if let err = dl.errorMessage {
-                            Text(err)
-                                .font(.caption2)
-                                .foregroundColor(.red)
-                        } else if dl.isFinished {
-                            Text("Pronta! Premi SALVA per applicarla a EdgyiOS.")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundColor(SA1Palette.emerald)
-                        } else if dl.totalBytes > 0 {
-                            Text("\(ModIniParser.formatBytes(dl.downloadedBytes)) / \(ModIniParser.formatBytes(dl.totalBytes)) · \(dl.filename)")
-                                .font(.system(.caption2, design: .monospaced))
-                                .foregroundColor(SA1Palette.mutedSky)
-                                .lineLimit(1)
-                        } else {
-                            Text(dl.filename)
-                                .font(.system(.caption2, design: .monospaced))
-                                .foregroundColor(SA1Palette.mutedSky)
-                        }
-                        Spacer()
-                        if dl.isFinished {
-                            Button("Chiudi") {
-                                store.downloadProgress = nil
-                            }
-                            .font(.caption2.weight(.bold))
-                            .foregroundColor(.white)
-                        }
-                    }
+                GameBananaDownloadBanner(progress: dl) {
+                    store.downloadProgress = nil
                 }
-                .padding(14)
-                .background(Color.black.opacity(0.85))
-                .overlay(Rectangle().fill(SA1Palette.cyanGlow.opacity(0.5)).frame(height: 1), alignment: .bottom)
             }
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Catalogo Mod GameBanana")
-                            .font(.system(.title3, design: .rounded).weight(.heavy))
-                            .foregroundColor(.white)
-
-                        Picker("Hub GameBanana", selection: $store.catalogGameId) {
-                            Text("ShadowRecomp PC (26416)").tag(26416)
-                            Text("Hub Classico (6218)").tag(6218)
-                        }
-                        .pickerStyle(.segmented)
-                        .onChange(of: store.catalogGameId) { _, _ in
-                            Task { await store.fetchGameBananaCatalog(search: searchText, page: 1, append: false) }
-                        }
-
-                        Picker("Ordina per", selection: $store.catalogSort) {
-                            Text("Più scaricate").tag("Generic_MostDownloaded")
-                            Text("Più apprezzate").tag("Generic_MostLiked")
-                            Text("Più recenti").tag("Generic_Newest")
-                        }
-                        .pickerStyle(.segmented)
-                        .onChange(of: store.catalogSort) { _, _ in
-                            Task { await store.fetchGameBananaCatalog(search: searchText, page: 1, append: false) }
-                        }
-
-                        HStack(spacing: 8) {
-                            TextField("Cerca nome, ID (741459) o link...", text: $searchText)
-                                .textFieldStyle(.roundedBorder)
-                                .submitLabel(.search)
-                                .onSubmit {
-                                    Task { await store.fetchGameBananaCatalog(search: searchText, page: 1, append: false) }
-                                }
-                            Button("Cerca") {
-                                Task { await store.fetchGameBananaCatalog(search: searchText, page: 1, append: false) }
-                            }
-                            .buttonStyle(SA1GoldButtonStyle())
-                        }
-
-                        Text("Mostrate \(store.catalogMods.count) di \(max(store.catalogTotalCount, store.catalogMods.count)) mod · Supporto nativo .zip e .7z")
-                            .font(.caption2)
-                            .foregroundColor(SA1Palette.mutedSky)
-                    }
-                    .padding(16)
-                    .sa1Panel()
-
-                    if store.isLoadingCatalog && store.catalogMods.isEmpty {
-                        ProgressView("Caricamento catalogo GameBanana...")
-                            .tint(SA1Palette.cyanGlow)
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(30)
-                    } else {
-                        ForEach(store.catalogMods) { mod in
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(mod.name)
-                                    .font(.headline)
-                                    .foregroundColor(.white)
-                                Text("\(mod.author) · \(mod.category) · ID \(mod.id) · \(mod.likes) like")
-                                    .font(.caption)
-                                    .foregroundColor(SA1Palette.mutedSky)
-
-                                HStack(spacing: 10) {
-                                    Button {
-                                        Task {
-                                            let detail = await store.fetchGameBananaDetail(for: mod)
-                                            if let first = detail.files.first(where: { $0.isZip || $0.isSevenZip }) ?? detail.files.first {
-                                                await store.downloadAndInstallGameBananaMod(summary: mod, file: first)
-                                            } else {
-                                                selectedDetail = detail
-                                            }
-                                        }
-                                    } label: {
-                                        if let dl = store.downloadProgress, dl.modId == mod.id, !dl.isFinished {
-                                            Text("\(dl.phase) \(dl.percent)%")
-                                        } else {
-                                            Text("Scarica")
-                                        }
-                                    }
-                                    .buttonStyle(SA1GoldButtonStyle())
-                                    .disabled(store.isDownloadingOrExtracting)
-
-                                    Button("Dettagli") {
-                                        Task {
-                                            let detail = await store.fetchGameBananaDetail(for: mod)
-                                            selectedDetail = detail
-                                        }
-                                    }
-                                    .buttonStyle(SA1CobaltButtonStyle())
-                                }
-                            }
-                            .padding(14)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .sa1Panel()
-                        }
-
-                        if !store.catalogIsComplete {
-                            Button("Carica Altre Mod") {
-                                Task {
-                                    await store.fetchGameBananaCatalog(search: searchText, page: store.catalogPage + 1, append: true)
-                                }
-                            }
-                            .buttonStyle(SA1GoldButtonStyle())
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                        }
-                    }
+                    searchFiltersPanel
+                    catalogContentSection
                 }
                 .padding(16)
             }
@@ -917,10 +815,7 @@ struct GameBananaScreen: View {
                 await store.fetchGameBananaCatalog(page: 1, append: false)
             }
         }
-        .sheet(item: Binding(
-            get: { selectedDetail.map { DetailWrapper(detail: $0) } },
-            set: { if $0 == nil { selectedDetail = nil } }
-        )) { wrapper in
+        .sheet(item: detailSheetBinding) { wrapper in
             ModDetailSheet(detail: wrapper.detail) { file in
                 selectedDetail = nil
                 Task {
@@ -928,6 +823,217 @@ struct GameBananaScreen: View {
                 }
             }
         }
+    }
+
+    private var detailSheetBinding: Binding<DetailWrapper?> {
+        Binding(
+            get: { selectedDetail.map { DetailWrapper(detail: $0) } },
+            set: { if $0 == nil { selectedDetail = nil } }
+        )
+    }
+
+    private var searchFiltersPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Catalogo Mod GameBanana")
+                .font(.system(.title3, design: .rounded).weight(.heavy))
+                .foregroundColor(.white)
+
+            Picker("Hub GameBanana", selection: $store.catalogGameId) {
+                Text("ShadowRecomp PC (26416)").tag(26416)
+                Text("Hub Classico (6218)").tag(6218)
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: store.catalogGameId) { _, _ in
+                Task { await store.fetchGameBananaCatalog(search: searchText, page: 1, append: false) }
+            }
+
+            Picker("Ordina per", selection: $store.catalogSort) {
+                Text("Più scaricate").tag("Generic_MostDownloaded")
+                Text("Più apprezzate").tag("Generic_MostLiked")
+                Text("Più recenti").tag("Generic_Newest")
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: store.catalogSort) { _, _ in
+                Task { await store.fetchGameBananaCatalog(search: searchText, page: 1, append: false) }
+            }
+
+            HStack(spacing: 8) {
+                TextField("Cerca nome, ID (741459) o link...", text: $searchText)
+                    .textFieldStyle(.roundedBorder)
+                    .submitLabel(.search)
+                    .onSubmit {
+                        Task { await store.fetchGameBananaCatalog(search: searchText, page: 1, append: false) }
+                    }
+                Button("Cerca") {
+                    Task { await store.fetchGameBananaCatalog(search: searchText, page: 1, append: false) }
+                }
+                .buttonStyle(SA1GoldButtonStyle())
+            }
+
+            Text("Mostrate \(store.catalogMods.count) di \(max(store.catalogTotalCount, store.catalogMods.count)) mod · Supporto nativo .zip e .7z")
+                .font(.caption2)
+                .foregroundColor(SA1Palette.mutedSky)
+        }
+        .padding(16)
+        .sa1Panel()
+    }
+
+    @ViewBuilder
+    private var catalogContentSection: some View {
+        if store.isLoadingCatalog && store.catalogMods.isEmpty {
+            ProgressView("Caricamento catalogo GameBanana...")
+                .tint(SA1Palette.cyanGlow)
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .padding(30)
+        } else {
+            ForEach(store.catalogMods) { mod in
+                GameBananaCatalogRowCard(
+                    mod: mod,
+                    activeDownload: store.downloadProgress,
+                    isBusy: store.isDownloadingOrExtracting,
+                    onDownload: { startQuickDownload(for: mod) },
+                    onDetails: { loadModDetails(for: mod) }
+                )
+            }
+
+            if !store.catalogIsComplete {
+                Button("Carica Altre Mod") {
+                    Task {
+                        await store.fetchGameBananaCatalog(search: searchText, page: store.catalogPage + 1, append: true)
+                    }
+                }
+                .buttonStyle(SA1GoldButtonStyle())
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+            }
+        }
+    }
+
+    private func startQuickDownload(for mod: GBModSummary) {
+        Task {
+            let detail = await store.fetchGameBananaDetail(for: mod)
+            if let first = detail.files.first(where: { $0.isZip || $0.isSevenZip }) ?? detail.files.first {
+                await store.downloadAndInstallGameBananaMod(summary: mod, file: first)
+            } else {
+                selectedDetail = detail
+            }
+        }
+    }
+
+    private func loadModDetails(for mod: GBModSummary) {
+        Task {
+            selectedDetail = await store.fetchGameBananaDetail(for: mod)
+        }
+    }
+}
+
+private struct GameBananaDownloadBanner: View {
+    let progress: DownloadProgressInfo
+    let onDismiss: () -> Void
+
+    private var accentColor: Color {
+        if progress.errorMessage != nil { return .red }
+        return progress.isFinished ? SA1Palette.emerald : SA1Palette.cyanGlow
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(progress.phase.uppercased())
+                        .font(.system(.caption2, design: .rounded).weight(.black))
+                        .foregroundColor(accentColor)
+                    Text(progress.modName)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Text("\(progress.percent)%")
+                    .font(.system(.title2, design: .rounded).weight(.black))
+                    .foregroundColor(SA1Palette.cyanGlow)
+                    .monospacedDigit()
+            }
+
+            ProgressView(value: progress.progress)
+                .tint(accentColor)
+
+            HStack {
+                statusSubtitle
+                Spacer()
+                if progress.isFinished {
+                    Button("Chiudi", action: onDismiss)
+                        .font(.caption2.weight(.bold))
+                        .foregroundColor(.white)
+                }
+            }
+        }
+        .padding(14)
+        .background(Color.black.opacity(0.85))
+        .overlay(Rectangle().fill(SA1Palette.cyanGlow.opacity(0.5)).frame(height: 1), alignment: .bottom)
+    }
+
+    @ViewBuilder
+    private var statusSubtitle: some View {
+        if let err = progress.errorMessage {
+            Text(err)
+                .font(.caption2)
+                .foregroundColor(.red)
+        } else if progress.isFinished {
+            Text("Pronta! Premi SALVA per applicarla a EdgyiOS.")
+                .font(.caption2.weight(.semibold))
+                .foregroundColor(SA1Palette.emerald)
+        } else if progress.totalBytes > 0 {
+            let downloaded = ModIniParser.formatBytes(progress.downloadedBytes)
+            let total = ModIniParser.formatBytes(progress.totalBytes)
+            Text("\(downloaded) / \(total) · \(progress.filename)")
+                .font(.system(.caption2, design: .monospaced))
+                .foregroundColor(SA1Palette.mutedSky)
+                .lineLimit(1)
+        } else {
+            Text(progress.filename)
+                .font(.system(.caption2, design: .monospaced))
+                .foregroundColor(SA1Palette.mutedSky)
+        }
+    }
+}
+
+private struct GameBananaCatalogRowCard: View {
+    let mod: GBModSummary
+    let activeDownload: DownloadProgressInfo?
+    let isBusy: Bool
+    let onDownload: () -> Void
+    let onDetails: () -> Void
+
+    private var downloadLabel: String {
+        if let dl = activeDownload, dl.modId == mod.id, !dl.isFinished {
+            return "\(dl.phase) \(dl.percent)%"
+        }
+        return "Scarica"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(mod.name)
+                .font(.headline)
+                .foregroundColor(.white)
+            Text("\(mod.author) · \(mod.category) · ID \(mod.id) · \(mod.likes) like")
+                .font(.caption)
+                .foregroundColor(SA1Palette.mutedSky)
+
+            HStack(spacing: 10) {
+                Button(downloadLabel, action: onDownload)
+                    .buttonStyle(SA1GoldButtonStyle())
+                    .disabled(isBusy)
+
+                Button("Dettagli", action: onDetails)
+                    .buttonStyle(SA1CobaltButtonStyle())
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sa1Panel()
     }
 }
 
