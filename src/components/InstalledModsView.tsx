@@ -14,6 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import {useMemo, useRef, useState} from 'react';
+import {getTranslations} from '../core/i18n';
 import {
   buildShadowRecompFiles,
   formatBytes,
@@ -47,6 +48,7 @@ export function InstalledModsView({
   onToggleCode,
   onGoToCatalog,
 }: InstalledModsViewProps) {
+  const t = getTranslations();
   const zipInputRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'enabled' | 'disabled'>('all');
@@ -177,8 +179,8 @@ export function InstalledModsView({
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cerca mod installate..."
-              aria-label="Cerca mod installate"
+              placeholder={t.searchInstalledPlaceholder}
+              aria-label={t.searchInstalledPlaceholder}
               className="min-h-[44px] w-full rounded-lg border border-sky-400/35 bg-[#030e2c] pl-10 pr-4 text-sm text-white placeholder:text-sky-200/45"
             />
           </div>
@@ -186,9 +188,9 @@ export function InstalledModsView({
           <div className="flex items-center gap-1 rounded-lg border border-sky-400/25 bg-[#030e2c] p-1">
             {(
               [
-                {id: 'all', label: `Tutte (${mods.length})`},
-                {id: 'enabled', label: `Attive (${enabledCount})`},
-                {id: 'disabled', label: `Spente (${mods.length - enabledCount})`},
+                {id: 'all', label: t.filterAll(mods.length)},
+                {id: 'enabled', label: t.filterActive(enabledCount)},
+                {id: 'disabled', label: t.filterOff(mods.length - enabledCount)},
               ] as const
             ).map((tab) => (
               <button
@@ -215,7 +217,7 @@ export function InstalledModsView({
             className="s06-cobalt-btn flex min-h-[44px] items-center gap-2 px-4 py-2 text-xs font-bold text-white whitespace-nowrap shrink-0 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <FileArchive className="h-4 w-4" />
-            <span>{importing ? 'Analisi archivio...' : 'Importa ZIP / mod.ini'}</span>
+            <span>{importing ? t.importingBtn : t.importBtn}</span>
           </button>
 
           <button
@@ -224,7 +226,7 @@ export function InstalledModsView({
             className="flex min-h-[44px] items-center gap-2 rounded-lg border border-sky-400/30 bg-[#051a4a] px-4 py-2 text-xs font-semibold text-sky-100 transition-colors hover:border-sky-300/70 hover:text-white whitespace-nowrap shrink-0"
           >
             <Code2 className="h-4 w-4" />
-            <span>{showConfigPreview ? 'Nascondi Default.json' : 'Anteprima Default.json'}</span>
+            <span>{showConfigPreview ? t.hideDefaultJson : t.showDefaultJson}</span>
           </button>
         </div>
       </div>
@@ -262,12 +264,10 @@ export function InstalledModsView({
       {filteredMods.length === 0 ? (
         <div className="s06-panel-subtle rounded-xl p-10 text-center">
           <h3 className="font-display text-lg font-bold tracking-wider text-white">
-            {mods.length === 0 ? 'NESSUNA MOD INSTALLATA' : 'NESSUN RISULTATO'}
+            {mods.length === 0 ? t.noInstalledMods : t.noModsFound}
           </h3>
           <p className="mx-auto mt-2 max-w-md text-sm text-sky-200/80">
-            {mods.length === 0
-              ? 'Vai nel Catalogo Mod per scaricare mod da GameBanana (inclusa Shadow Reloaded) oppure importa un pacchetto locale.'
-              : 'Prova a rimuovere la ricerca o cambiare filtro.'}
+            {mods.length === 0 ? t.noInstalledModsHint : t.noModsFoundHint}
           </p>
           {mods.length === 0 && (
             <button
@@ -275,16 +275,16 @@ export function InstalledModsView({
               onClick={onGoToCatalog}
               className="s06-crimson-btn mt-5 min-h-[44px] px-6 py-2.5 font-display text-xs font-bold tracking-[0.1em] whitespace-nowrap"
             >
-              APRI CATALOGO MOD
+              {t.openCatalogBtn}
             </button>
           )}
         </div>
       ) : (
         <div className="s06-panel overflow-hidden rounded-xl" data-testid="installed-mods-list">
           <div className="flex items-center justify-between border-b border-sky-400/20 px-5 py-3 text-xs font-semibold text-sky-300">
-            <span>Ordine di priorità (le mod in alto prevalgono in caso di file duplicati)</span>
+            <span>{t.priorityHeader}</span>
             <span className="tabular-nums">
-              {enabledCount} / {mods.length} attive
+              {enabledCount} / {mods.length}
             </span>
           </div>
 
@@ -415,11 +415,9 @@ export function InstalledModsView({
             <SlidersHorizontal className="h-4 w-4 text-sky-300" />
             <div>
               <p className="font-display text-xs font-extrabold tracking-[0.1em] text-white">
-                CHEAT & CODICI SHADOWRECOMP ({enabledCodesCount} ATTIVI)
+                {t.codesHeader(enabledCodesCount)}
               </p>
-              <p className="text-xs text-sky-200/75">
-                Codici ufficiali nativi integrati in EdgyiOS (scritti in Default.json → EnabledCodes)
-              </p>
+              <p className="text-xs text-sky-200/75">{t.codesSubtitle}</p>
             </div>
           </div>
           {showCodesSection ? (

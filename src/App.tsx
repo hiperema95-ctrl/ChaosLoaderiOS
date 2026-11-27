@@ -18,6 +18,7 @@ import {
   toggleCode,
   toggleMod,
 } from './core/modManagerEngine';
+import {getTranslations} from './core/i18n';
 import {sa1Audio} from './core/sa1Audio';
 import type {ActiveTab, AppFlowStep, GameProfile, InstalledMod, WorkspaceState} from './core/types';
 import {useOnlineStatus} from './hooks/usePWAInstall';
@@ -89,6 +90,11 @@ export default function App() {
 
   const activeGame = getGameProfile(workspace.activeGameId);
   const activeTab: ActiveTab = flowStep === 'catalog' ? 'catalog' : 'mods';
+  const t = getTranslations();
+
+  useEffect(() => {
+    sa1Audio.initBackgroundMusic();
+  }, []);
 
   useEffect(() => {
     try {
@@ -174,7 +180,6 @@ export default function App() {
   };
 
   const handleSaveChanges = async () => {
-    sa1Audio.play('save');
     setWorkspace((prev) => ({
       ...prev,
       hasUnsavedChanges: false,
@@ -270,11 +275,11 @@ export default function App() {
             />
             <div className="min-w-0">
               <h1 className="font-display text-lg font-extrabold tracking-[0.1em] text-white sm:text-2xl">
-                {activeTab === 'mods' ? 'MOD INSTALLATE' : 'CATALOGO MOD'} · {activeGame.title.toUpperCase()}
+                {activeTab === 'mods' ? t.installedModsMenu : t.modCatalogMenu} · {activeGame.title.toUpperCase()}
               </h1>
               <p className="mt-0.5 truncate text-xs text-sky-200/85 tabular-nums">
-                {workspace.mods.filter((m) => m.enabled).length} mod attive su {workspace.mods.length}
-                {workspace.hasUnsavedChanges ? ' · Modifiche da salvare' : ''}
+                {t.activeModsOf(workspace.mods.filter((m) => m.enabled).length, workspace.mods.length)}
+                {workspace.hasUnsavedChanges ? t.unsavedSuffix : ''}
               </p>
             </div>
           </div>
@@ -283,11 +288,11 @@ export default function App() {
             <button
               type="button"
               onClick={handleToggleSound}
-              aria-label={soundMuted ? 'Attiva suoni menu' : 'Silenzia suoni menu'}
+              aria-label={soundMuted ? t.audioOn : t.audioOff}
               className="flex min-h-[40px] items-center gap-1.5 rounded-lg border border-sky-300/30 bg-[#04143a]/85 px-3 py-1.5 text-xs font-medium text-sky-100 hover:border-sky-300/70 hover:text-white whitespace-nowrap"
             >
               {soundMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-              <span className="hidden sm:inline">{soundMuted ? 'Audio off' : 'Audio Menu'}</span>
+              <span className="hidden sm:inline">{soundMuted ? t.audioOff : t.audioOn}</span>
             </button>
           </div>
         </div>
@@ -328,7 +333,7 @@ export default function App() {
           className="fixed bottom-16 left-4 z-50 flex items-center gap-2 rounded-lg border border-amber-300/50 bg-amber-950/95 px-3.5 py-2 text-xs font-semibold text-amber-100 shadow-lg md:bottom-4"
         >
           <WifiOff className="h-4 w-4 text-amber-300" />
-          <span>Modalità offline — Dati locali e catalogo in cache attivi.</span>
+          <span>{t.offlineBanner}</span>
         </div>
       )}
 

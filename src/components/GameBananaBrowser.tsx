@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {createPortal} from 'react-dom';
+import {getTranslations} from '../core/i18n';
 import {
   FALLBACK_GAMEBANANA_MODS,
   formatBytes,
@@ -32,19 +33,19 @@ interface GameBananaBrowserProps {
 
 type SortMode = 'popular' | 'newest' | 'liked' | 'updated';
 
-const SORT_OPTIONS: Array<{id: SortMode; label: string}> = [
-  {id: 'popular', label: 'Più scaricate'},
-  {id: 'liked', label: 'Più apprezzate'},
-  {id: 'newest', label: 'Più recenti'},
-  {id: 'updated', label: 'Aggiornate'},
-];
-
 export function GameBananaBrowser({
   installedMods,
   isConnected,
   onInstallMod,
   onGoToMods,
 }: GameBananaBrowserProps) {
+  const t = getTranslations();
+  const sortOptions: Array<{id: SortMode; label: string}> = [
+    {id: 'popular', label: t.sortPopular},
+    {id: 'liked', label: t.sortLiked},
+    {id: 'newest', label: t.sortNewest},
+    {id: 'updated', label: t.sortUpdated},
+  ];
   const [gameId, setGameId] = useState<26416 | 6218>(26416);
   const [sort, setSort] = useState<SortMode>('popular');
   const [page, setPage] = useState(1);
@@ -52,7 +53,7 @@ export function GameBananaBrowser({
   const [isComplete, setIsComplete] = useState(true);
   const [searchInput, setSearchInput] = useState('');
   const [activeQuery, setActiveQuery] = useState('');
-  const [category, setCategory] = useState('Tutte');
+  const [category, setCategory] = useState('__ALL__');
   const [mods, setMods] = useState<GameBananaMod[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -145,7 +146,7 @@ export function GameBananaBrowser({
 
   useEffect(() => {
     setPage(1);
-    setCategory('Tutte');
+    setCategory('__ALL__');
     fetchCatalog(gameId, activeQuery, sort, 1, false);
   }, [gameId, activeQuery, sort, fetchCatalog]);
 
@@ -154,11 +155,11 @@ export function GameBananaBrowser({
     for (const m of mods) {
       if (m.category && m.category.trim()) set.add(m.category.trim());
     }
-    return ['Tutte', ...Array.from(set).sort((a, b) => a.localeCompare(b))];
+    return ['__ALL__', ...Array.from(set).sort((a, b) => a.localeCompare(b))];
   }, [mods]);
 
   const filteredMods = useMemo(() => {
-    if (category === 'Tutte') return mods;
+    if (category === '__ALL__') return mods;
     return mods.filter((m) => m.category === category);
   }, [mods, category]);
 
@@ -304,6 +305,7 @@ export function GameBananaBrowser({
             const preferred =
               detailData.files.find((f) => f.isZip) ??
               detailData.files.find((f) => f.isSevenZip) ??
+              detailData.files.find((f) => f.isRar) ??
               detailData.files[0];
             if (preferred) {
               downloadUrl = preferred.downloadUrl;
@@ -327,13 +329,14 @@ export function GameBananaBrowser({
         name: mod.name,
         author: mod.author,
         version: mod.version,
-        description: `Scaricata da GameBanana (ID ${mod.id}) per EdgyiOS.`,
+        description: `GameBanana (ID ${mod.id}) · EdgyiOS.`,
         category: mod.category,
         modId: modIdAttr,
         gameBananaItemId: mod.id,
       });
       let assetPaths = ['mod.ini'];
       const isSevenZip = Boolean(filename && /\.7z$/i.test(filename));
+      const isRar = Boolean(filename && /\.rar$/i.test(filename));
 
       if (downloadUrl && downloadUrl.startsWith('https://')) {
         try {
@@ -368,10 +371,9 @@ export function GameBananaBrowser({
                 modIniRaw = inspected.modIniText ?? modIniRaw;
                 assetPaths = inspected.assetPaths.slice(0, 40);
               }
-            } else if (isSevenZip) {
-              // On native iOS app, PLzmaSDK extracts .7z natively; in browser preview we preserve the downloaded archive
+            } else if (isSevenZip || isRar) {
               hasPlayableAssets = true;
-              assetPaths = ['mod.ini', filename || 'archive.7z'];
+              assetPaths = ['mod.ini', filename || (isRar ? 'archive.rar' : 'archive.7z')];
             }
           }
         } catch {
@@ -534,19 +536,16 @@ export function GameBananaBrowser({
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h2 className="font-display text-lg font-extrabold tracking-[0.1em] text-white sm:text-xl">
-              CATALOGO MOD GAMEBANANA
+              {t.catalogTitle}
             </h2>
-            <p className="mt-1 text-sm text-sky-100/80">
-              Seleziona una mod per scaricarla con avanzamento in percentuale. Supporta anche ricerca per ID (es.{' '}
-              <span className="font-mono text-sky-300">741459</span>) o link diretto.
-            </p>
+            <p className="mt-1 text-sm text-sky-100/80">{t.catalogSubtitle}</p>
           </div>
 
-          <div className="flex items-center gap-1 rounded-lg border border-sky-400/25 bg-[#030e2c] p-1 shrink-0">
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-1 rounded-lg border border-sky-400/25 bg-[#030e2c] p-1 shrink-0">
             <button
               type="button"
               onClick={() => setGameId(26416)}
-              className={`min-h-[38px] rounded-md px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`min-h-[38px] rounded-md px-2 sm:px-3.5 text-[11px] sm:text-xs font-semibold transition-colors text-center truncate ${
                 gameId === 26416 ? 'bg-sky-400 text-slate-950' : 'text-sky-100/80 hover:text-white'
               }`}
             >
@@ -555,11 +554,11 @@ export function GameBananaBrowser({
             <button
               type="button"
               onClick={() => setGameId(6218)}
-              className={`min-h-[38px] rounded-md px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`min-h-[38px] rounded-md px-2 sm:px-3.5 text-[11px] sm:text-xs font-semibold transition-colors text-center truncate ${
                 gameId === 6218 ? 'bg-sky-400 text-slate-950' : 'text-sky-100/80 hover:text-white'
               }`}
             >
-              Hub Classico (6218)
+              {t.classicHub}
             </button>
           </div>
         </div>
@@ -571,8 +570,8 @@ export function GameBananaBrowser({
               type="search"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Cerca per nome (es. Reloaded), ID (741459) o link GameBanana..."
-              aria-label="Cerca mod su GameBanana"
+              placeholder={t.searchPlaceholder}
+              aria-label={t.searchPlaceholder}
               className="min-h-[44px] w-full rounded-lg border border-sky-400/35 bg-[#030e2c] pl-10 pr-4 text-sm text-white placeholder:text-sky-200/45"
             />
           </div>
@@ -580,7 +579,7 @@ export function GameBananaBrowser({
             type="submit"
             className="s06-crimson-btn min-h-[44px] px-6 py-2 font-display text-xs font-bold tracking-[0.1em] whitespace-nowrap shrink-0"
           >
-            CERCA
+            {t.searchBtn}
           </button>
           <button
             type="button"
@@ -590,18 +589,18 @@ export function GameBananaBrowser({
               setPage(1);
               fetchCatalog(gameId, '', sort, 1, false);
             }}
-            aria-label="Aggiorna catalogo GameBanana"
+            aria-label={t.refreshBtn}
             className="flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-sky-400/30 bg-[#061b4c] px-4 py-2 text-sm font-medium text-sky-100 hover:border-sky-300/70 hover:text-white whitespace-nowrap shrink-0"
           >
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-            <span>Aggiorna</span>
+            <span>{t.refreshBtn}</span>
           </button>
         </form>
 
         {/* Sort & Total Count Row */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-sky-400/15 pt-3.5">
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Ordina catalogo">
-            {SORT_OPTIONS.map((opt) => (
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Sort catalog">
+            {sortOptions.map((opt) => (
               <button
                 key={opt.id}
                 type="button"
@@ -618,12 +617,12 @@ export function GameBananaBrowser({
           </div>
 
           <span className="text-xs font-medium text-sky-200/80 tabular-nums">
-            Mostrate {filteredMods.length} di {Math.max(totalCount, mods.length)} mod su GameBanana
+            {t.showingMods(filteredMods.length, Math.max(totalCount, mods.length))}
           </span>
         </div>
 
         {/* Dynamic Category Filter Bar */}
-        <div className="mt-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtra per categoria">
+        <div className="mt-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by category">
           {availableCategories.map((cat) => (
             <button
               key={cat}
@@ -635,7 +634,7 @@ export function GameBananaBrowser({
                   : 'text-sky-200/75 hover:bg-sky-900/50 hover:text-white'
               }`}
             >
-              {cat}
+              {cat === '__ALL__' ? t.categoryAll : cat}
             </button>
           ))}
         </div>
@@ -736,37 +735,37 @@ export function GameBananaBrowser({
                       </div>
                     </div>
 
-                    <div className="mt-4 flex items-center gap-2 border-t border-sky-400/15 pt-3">
+                    <div className="mt-4 flex items-center gap-3 border-t border-sky-400/15 pt-3.5">
                       <button
                         type="button"
                         onClick={() => handleDownloadAndInstall(mod)}
                         disabled={installingId !== null}
-                        className={`flex min-h-[44px] flex-1 items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold whitespace-nowrap disabled:opacity-50 ${
+                        className={`flex min-h-[48px] flex-1 items-center justify-center gap-2 px-5 py-3 text-sm font-bold whitespace-nowrap disabled:opacity-50 ${
                           isInstalled ? 's06-cobalt-btn text-emerald-200' : 's06-crimson-btn'
                         }`}
                       >
                         {isBusy ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
+                          <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
                         ) : isInstalled ? (
-                          <CheckCircle2 className="h-4 w-4" />
+                          <CheckCircle2 className="h-4 w-4 shrink-0" />
                         ) : (
-                          <Download className="h-4 w-4" />
+                          <Download className="h-4 w-4 shrink-0" />
                         )}
                         <span>
                           {isBusy && downloadProgress
                             ? `${downloadProgress.percent}%`
                             : isInstalled
-                              ? 'Reinstalla'
-                              : 'Scarica'}
+                              ? t.reinstallBtn
+                              : t.downloadBtn}
                         </span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => openModDetail(mod)}
-                        className="min-h-[44px] rounded-lg border border-sky-400/30 bg-[#051a4a] px-3.5 py-2 text-xs font-semibold text-sky-100 transition-colors hover:border-sky-300/70 hover:text-white whitespace-nowrap shrink-0"
+                        className="flex min-h-[48px] flex-1 items-center justify-center rounded-lg border border-sky-400/35 bg-[#051a4a] px-5 py-3 text-sm font-bold text-sky-100 transition-colors hover:border-sky-300/75 hover:text-white whitespace-nowrap"
                       >
-                        Dettagli
+                        {t.detailsBtn}
                       </button>
                     </div>
                   </div>
@@ -781,10 +780,10 @@ export function GameBananaBrowser({
                 type="button"
                 onClick={handleLoadMore}
                 disabled={loadingMore}
-                className="s06-cobalt-btn flex min-h-[46px] items-center gap-2 px-7 py-2.5 font-display text-xs font-bold tracking-[0.1em] text-white"
+                className="s06-cobalt-btn flex min-h-[48px] items-center gap-2 px-7 py-2.5 font-display text-xs font-bold tracking-[0.1em] text-white"
               >
                 {loadingMore && <Loader2 className="h-4 w-4 animate-spin" />}
-                <span>{loadingMore ? 'CARICAMENTO...' : 'CARICA ALTRE MOD'}</span>
+                <span>{loadingMore ? t.loadingMoreBtn : t.loadMoreBtn}</span>
               </button>
             </div>
           )}
@@ -909,13 +908,11 @@ export function GameBananaBrowser({
                 </p>
 
                 <div className="border-t border-sky-400/20 pt-4">
-                  <h4 className="text-xs font-semibold text-sky-300">
-                    Pacchetti scaricabili (.zip e .7z supportati nativamente su iOS)
-                  </h4>
+                  <h4 className="text-xs font-semibold text-sky-300">{t.downloadableHeader}</h4>
                   <div className="mt-3 space-y-2.5">
                     {(detail?.files ?? []).length === 0 ? (
                       <p className="text-xs text-sky-200/75">
-                        Nessun archivio esposto dall’API: apri la pagina GameBanana per verificare i file.
+                        {t.noModsFoundHint}
                       </p>
                     ) : (
                       detail!.files.map((f) => (
@@ -926,27 +923,23 @@ export function GameBananaBrowser({
                           <div className="min-w-0">
                             <p className="truncate font-mono text-xs font-semibold text-white">{f.filename}</p>
                             <p className="mt-0.5 text-xs text-sky-200/75 tabular-nums">
-                              {formatBytes(f.filesize)} · {f.downloadCount.toLocaleString('it-IT')} download
+                              {formatBytes(f.filesize)} · {f.downloadCount.toLocaleString()} download
                               {f.description ? ` · ${f.description}` : ''}
                             </p>
                             {f.isSevenZip && (
-                              <p className="mt-1 text-xs font-medium text-sky-300">
-                                Archivio .7z: estratto automaticamente con PLzmaSDK nell’app iOS nativa (inclusi mod.ini, ModID e file game/).
-                              </p>
+                              <p className="mt-1 text-xs font-medium text-sky-300">{t.sevenZipNote}</p>
                             )}
-                            {f.mayContainDll && (
-                              <p className="mt-1 text-xs font-medium text-amber-300">
-                                Attenzione: possibile codice DLL Windows (su iOS verranno caricati solo gli asset e le patch native ShadowRecomp).
-                              </p>
+                            {f.isRar && (
+                              <p className="mt-1 text-xs font-medium text-sky-300">{t.rarNote}</p>
                             )}
                           </div>
                           <button
                             type="button"
                             onClick={() => handleDownloadAndInstall(selectedMod, f.downloadUrl, f.filename, f.filesize)}
                             disabled={installingId !== null}
-                            className="s06-crimson-btn min-h-[42px] px-4 py-2 text-xs font-bold whitespace-nowrap shrink-0"
+                            className="s06-crimson-btn min-h-[46px] px-5 py-2.5 text-sm font-bold whitespace-nowrap shrink-0"
                           >
-                            Scarica e Installa
+                            {t.downloadAndInstallBtn}
                           </button>
                         </div>
                       ))
@@ -961,14 +954,14 @@ export function GameBananaBrowser({
                     rel="noreferrer"
                     className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-300 hover:underline"
                   >
-                    Apri pagina completa su GameBanana <ExternalLink className="h-3.5 w-3.5" />
+                    {t.openOnGameBanana} <ExternalLink className="h-3.5 w-3.5" />
                   </a>
                   <button
                     type="button"
                     onClick={() => setSelectedMod(null)}
                     className="min-h-[44px] rounded-lg border border-sky-400/30 px-4 py-2 text-xs font-semibold text-sky-100 hover:bg-sky-900/50"
                   >
-                    Chiudi
+                    {t.close}
                   </button>
                 </div>
               </div>

@@ -85,6 +85,7 @@ struct GBModFile: Identifiable, Equatable {
     let downloadUrl: String
     let isZip: Bool
     let isSevenZip: Bool
+    let isRar: Bool
     let mayContainDll: Bool
 }
 

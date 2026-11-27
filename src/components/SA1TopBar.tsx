@@ -1,4 +1,5 @@
 import {ArrowLeft, Save} from 'lucide-react';
+import {getTranslations} from '../core/i18n';
 import type {ActiveTab} from '../core/types';
 
 interface SA1TopBarProps {
@@ -10,11 +11,6 @@ interface SA1TopBarProps {
   isConnected: boolean;
 }
 
-const NAV_ITEMS: Array<{id: ActiveTab; label: string}> = [
-  {id: 'mods', label: 'Mod Installate'},
-  {id: 'catalog', label: 'Catalogo Mod'},
-];
-
 export function SA1TopBar({
   activeTab,
   onSelectTab,
@@ -23,6 +19,12 @@ export function SA1TopBar({
   hasUnsavedChanges,
   isConnected,
 }: SA1TopBarProps) {
+  const t = getTranslations();
+  const navItems: Array<{id: ActiveTab; label: string}> = [
+    {id: 'mods', label: t.installedModsMenu},
+    {id: 'catalog', label: t.modCatalogMenu},
+  ];
+
   return (
     <header className="sticky top-0 z-30 shadow-[0_6px_22px_rgba(0,0,0,0.55)]">
       {/* Thin Sonic '06 Brushed Silver-Chrome Top Trim */}
@@ -36,15 +38,15 @@ export function SA1TopBar({
             type="button"
             onClick={onReturnToHub}
             className="flex items-center gap-2 font-display text-sm font-extrabold tracking-[0.12em] text-white drop-shadow-[0_2px_3px_rgba(0,0,0,0.7)] transition-colors hover:text-sky-200 whitespace-nowrap shrink-0 sm:text-base"
-            title="Torna al menu EdgyiOS"
+            title={t.edgyMenuHeader}
           >
             <ArrowLeft className="h-4 w-4 shrink-0" />
-            <span>EDGYIOS MENU</span>
+            <span>{t.edgyMenuHeader}</span>
           </button>
 
           {/* Zone 2: Strictly 2 main workspace sections */}
           <nav className="hidden h-full items-center gap-8 md:flex" aria-label="Navigazione EdgyiOS">
-            {NAV_ITEMS.map((item) => {
+            {navItems.map((item) => {
               const active = activeTab === item.id;
               return (
                 <button
@@ -56,7 +58,7 @@ export function SA1TopBar({
                     active ? 'text-white' : 'text-rose-100/80 hover:text-white'
                   }`}
                 >
-                  {item.label.toUpperCase()}
+                  {item.label}
                   {active && (
                     <span
                       aria-hidden="true"
@@ -81,7 +83,7 @@ export function SA1TopBar({
               }`}
             >
               <Save className="h-3.5 w-3.5 shrink-0" />
-              <span>{hasUnsavedChanges ? 'SALVA*' : 'SALVA'}</span>
+              <span>{hasUnsavedChanges ? t.saveDirty : t.save}</span>
             </button>
           </div>
         </div>

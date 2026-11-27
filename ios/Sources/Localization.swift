@@ -1,0 +1,528 @@
+import Foundation
+
+enum AppLanguage: String, CaseIterable {
+    case it
+    case en
+    case es
+    case fr
+    case de
+    case pt
+    case ja
+
+    /// Resolves the app language primarily from the iPhone's selected Region (Settings -> General -> Language & Region -> Region),
+    /// disambiguating multi-lingual regions via the user's preferred language and falling back to preferred language / English.
+    static var current: AppLanguage {
+        let locale = Locale.autoupdatingCurrent
+        let preferredLang = (Locale.preferredLanguages.first ?? locale.language.languageCode?.identifier ?? "en")
+            .lowercased()
+            .split(separator: "-")
+            .first
+            .map(String.init) ?? "en"
+
+        if let regionCode = locale.region?.identifier.uppercased() {
+            switch regionCode {
+            case "IT", "SM", "VA":
+                return .it
+            case "ES", "MX", "AR", "CO", "CL", "PE", "VE", "EC", "GT", "CU", "BO", "DO", "HN", "PY", "SV", "NI", "CR", "PA", "UY":
+                return .es
+            case "FR", "MC":
+                return .fr
+            case "DE", "AT", "LI":
+                return .de
+            case "BR", "PT", "AO", "MZ":
+                return .pt
+            case "JP":
+                return .ja
+            case "CH":
+                if preferredLang == "it" { return .it }
+                if preferredLang == "fr" { return .fr }
+                return .de
+            case "BE":
+                return preferredLang == "fr" ? .fr : (fromLanguageCode(preferredLang) ?? .en)
+            case "CA":
+                return preferredLang == "fr" ? .fr : .en
+            case "US", "GB", "AU", "NZ", "IE", "ZA", "SG":
+                return .en
+            default:
+                break
+            }
+        }
+
+        return fromLanguageCode(preferredLang) ?? .en
+    }
+
+    private static func fromLanguageCode(_ code: String) -> AppLanguage? {
+        switch code {
+        case "it": return .it
+        case "en": return .en
+        case "es": return .es
+        case "fr": return .fr
+        case "de": return .de
+        case "pt": return .pt
+        case "ja": return .ja
+        default: return nil
+        }
+    }
+}
+
+enum L10n {
+    private static func pick(
+        it: String,
+        en: String,
+        es: String? = nil,
+        fr: String? = nil,
+        de: String? = nil,
+        pt: String? = nil,
+        ja: String? = nil
+    ) -> String {
+        switch AppLanguage.current {
+        case .it: return it
+        case .en: return en
+        case .es: return es ?? en
+        case .fr: return fr ?? en
+        case .de: return de ?? en
+        case .pt: return pt ?? en
+        case .ja: return ja ?? en
+        }
+    }
+
+    // MARK: - Navigation & Headers
+    static var gameSelectHeader: String {
+        pick(it: "GAME SELECT", en: "GAME SELECT", es: "SELECCIONAR JUEGO", fr: "CHOIX DU JEU", de: "SPIELAUSWAHL", pt: "SELECIONAR JOGO", ja: "ゲーム選択")
+    }
+    static var chooseGame: String {
+        pick(it: "SCEGLI GIOCO", en: "CHOOSE GAME", es: "ELIGE UN JUEGO", fr: "CHOISIR UN JEU", de: "SPIEL WÄHLEN", pt: "ESCOLHER JOGO", ja: "ゲームを選択")
+    }
+    static var edgyMenuHeader: String {
+        pick(it: "EDGYIOS MENU", en: "EDGYIOS MENU", es: "MENÚ EDGYIOS", fr: "MENU EDGYIOS", de: "EDGYIOS-MENÜ", pt: "MENU EDGYIOS", ja: "EDGYIOS メニュー")
+    }
+    static var gamesBack: String {
+        pick(it: "Giochi", en: "Games", es: "Juegos", fr: "Jeux", de: "Spiele", pt: "Jogos", ja: "ゲーム")
+    }
+    static var menuBack: String {
+        pick(it: "MENU", en: "MENU", es: "MENÚ", fr: "MENU", de: "MENÜ", pt: "MENU", ja: "メニュー")
+    }
+    static var installedModsMenu: String {
+        pick(it: "MOD INSTALLATE", en: "INSTALLED MODS", es: "MODS INSTALADOS", fr: "MODS INSTALLÉS", de: "INSTALLIERTE MODS", pt: "MODS INSTALADOS", ja: "導入済みMOD")
+    }
+    static var modCatalogMenu: String {
+        pick(it: "CATALOGO MOD", en: "MOD CATALOG", es: "CATÁLOGO DE MODS", fr: "CATALOGUE DE MODS", de: "MOD-KATALOG", pt: "CATÁLOGO DE MODS", ja: "MODカタログ")
+    }
+    static var catalogShort: String {
+        pick(it: "CATALOGO", en: "CATALOG", es: "CATÁLOGO", fr: "CATALOGUE", de: "KATALOG", pt: "CATÁLOGO", ja: "カタログ")
+    }
+    static func modsShort(_ count: Int) -> String {
+        pick(it: "MOD (\(count))", en: "MODS (\(count))", es: "MODS (\(count))", fr: "MODS (\(count))", de: "MODS (\(count))", pt: "MODS (\(count))", ja: "MOD (\(count))")
+    }
+    static var save: String {
+        pick(it: "SALVA", en: "SAVE", es: "GUARDAR", fr: "SAUVER", de: "SPEICHERN", pt: "SALVAR", ja: "保存")
+    }
+    static var saveDirty: String {
+        pick(it: "SALVA*", en: "SAVE*", es: "GUARDAR*", fr: "SAUVER*", de: "SPEICHERN*", pt: "SALVAR*", ja: "保存*")
+    }
+    static var close: String {
+        pick(it: "Chiudi", en: "Close", es: "Cerrar", fr: "Fermer", de: "Schließen", pt: "Fechar", ja: "閉じる")
+    }
+    static var ok: String { "OK" }
+    static var errorTitle: String {
+        pick(it: "Errore", en: "Error", es: "Error", fr: "Erreur", de: "Fehler", pt: "Erro", ja: "エラー")
+    }
+    static var savedAlertTitle: String {
+        pick(it: "Modifiche salvate", en: "Changes Saved", es: "Cambios guardados", fr: "Modifications enregistrées", de: "Änderungen gespeichert", pt: "Alterações salvas", ja: "変更を保存しました")
+    }
+    static var exportToEdgyiOS: String {
+        pick(it: "Esporta in EdgyiOS", en: "Export to EdgyiOS", es: "Exportar a EdgyiOS", fr: "Exporter vers EdgyiOS", de: "Nach EdgyiOS exportieren", pt: "Exportar para EdgyiOS", ja: "EdgyiOSへ書き出す")
+    }
+    static var exportModsFolderBtn: String {
+        pick(it: "Esporta cartella mods/ in EdgyiOS", en: "Export mods/ folder to EdgyiOS", es: "Exportar carpeta mods/ a EdgyiOS", fr: "Exporter le dossier mods/ vers EdgyiOS", de: "Ordner mods/ nach EdgyiOS exportieren", pt: "Exportar pasta mods/ para EdgyiOS", ja: "mods/フォルダをEdgyiOSへ書き出す")
+    }
+    static var exportModsFolderFullBtn: String {
+        pick(it: "Esporta cartella mods/ in EdgyiOS → ShadowRecomp", en: "Export mods/ folder to EdgyiOS → ShadowRecomp", es: "Exportar mods/ a EdgyiOS → ShadowRecomp", fr: "Exporter mods/ vers EdgyiOS → ShadowRecomp", de: "mods/ nach EdgyiOS → ShadowRecomp exportieren", pt: "Exportar mods/ para EdgyiOS → ShadowRecomp", ja: "mods/をEdgyiOS → ShadowRecompへ書き出す")
+    }
+    static func activeModsCounter(enabled: Int, total: Int) -> String {
+        pick(
+            it: "\(enabled)/\(total) mod attive",
+            en: "\(enabled)/\(total) active mods",
+            es: "\(enabled)/\(total) mods activos",
+            fr: "\(enabled)/\(total) mods actifs",
+            de: "\(enabled)/\(total) aktive Mods",
+            pt: "\(enabled)/\(total) mods ativos",
+            ja: "\(enabled)/\(total) MOD有効"
+        )
+    }
+
+    // MARK: - Installed Mods Screen
+    static func installedModsTitle(enabled: Int, total: Int) -> String {
+        pick(
+            it: "Mod Installate (\(enabled)/\(total))",
+            en: "Installed Mods (\(enabled)/\(total))",
+            es: "Mods Instalados (\(enabled)/\(total))",
+            fr: "Mods Installés (\(enabled)/\(total))",
+            de: "Installierte Mods (\(enabled)/\(total))",
+            pt: "Mods Instalados (\(enabled)/\(total))",
+            ja: "導入済みMOD (\(enabled)/\(total))"
+        )
+    }
+    static var installedModsSubtitle: String {
+        pick(
+            it: "Riordina, attiva o elimina le mod prima di esportare.",
+            en: "Reorder, toggle, or delete mods before exporting.",
+            es: "Reordena, activa o elimina mods antes de exportar.",
+            fr: "Réorganisez, activez ou supprimez vos mods avant d'exporter.",
+            de: "Sortiere, aktiviere oder lösche Mods vor dem Exportieren.",
+            pt: "Reordene, ative ou exclua mods antes de exportar.",
+            ja: "書き出す前にMODの順序変更・有効化・削除ができます。"
+        )
+    }
+    static var importBtn: String {
+        pick(it: "Importa", en: "Import", es: "Importar", fr: "Importer", de: "Importieren", pt: "Importar", ja: "インポート")
+    }
+    static var noModsInstalled: String {
+        pick(
+            it: "Nessuna mod installata al momento.",
+            en: "No mods installed yet.",
+            es: "No hay mods instalados por ahora.",
+            fr: "Aucun mod installé pour le moment.",
+            de: "Noch keine Mods installiert.",
+            pt: "Nenhum mod instalado no momento.",
+            ja: "インストール済みのMODはありません。"
+        )
+    }
+    static var openCatalogBtn: String {
+        pick(it: "Apri Catalogo Mod", en: "Open Mod Catalog", es: "Abrir Catálogo", fr: "Ouvrir le Catalogue", de: "Mod-Katalog öffnen", pt: "Abrir Catálogo", ja: "MODカタログを開く")
+    }
+    static func codesSectionTitle(_ activeCount: Int) -> String {
+        pick(
+            it: "Cheat & Codici ShadowRecomp (\(activeCount) attivi)",
+            en: "ShadowRecomp Cheats & Codes (\(activeCount) active)",
+            es: "Trucos y Códigos ShadowRecomp (\(activeCount) activos)",
+            fr: "Codes & Astuces ShadowRecomp (\(activeCount) actifs)",
+            de: "ShadowRecomp Cheats & Codes (\(activeCount) aktiv)",
+            pt: "Cheats e Códigos ShadowRecomp (\(activeCount) ativos)",
+            ja: "ShadowRecomp チート・コード (\(activeCount) 有効)"
+        )
+    }
+    static var modIniOk: String { "mod.ini ✓" }
+    static var modIniMissing: String {
+        pick(it: "mod.ini mancante", en: "mod.ini missing", es: "falta mod.ini", fr: "mod.ini manquant", de: "mod.ini fehlt", pt: "mod.ini ausente", ja: "mod.ini なし")
+    }
+    static func filesCount(_ count: Int) -> String {
+        pick(it: "\(count) file", en: "\(count) files", es: "\(count) archivos", fr: "\(count) fichiers", de: "\(count) Dateien", pt: "\(count) arquivos", ja: "\(count) ファイル")
+    }
+    static func modIdNativePatch(_ id: String) -> String {
+        pick(
+            it: "ModID: \(id) (patch nativa attiva)",
+            en: "ModID: \(id) (native patch active)",
+            es: "ModID: \(id) (parche nativo activo)",
+            fr: "ModID: \(id) (patch natif actif)",
+            de: "ModID: \(id) (nativer Patch aktiv)",
+            pt: "ModID: \(id) (patch nativo ativo)",
+            ja: "ModID: \(id) (ネイティブパッチ有効)"
+        )
+    }
+    static var missingAssetsWarning: String {
+        pick(
+            it: "Avviso: cartella senza game/ o replace.ini — riscarica la mod dal Catalogo per estrarre l'archivio.",
+            en: "Warning: folder has no game/ or replace.ini — re-download from Catalog to extract the archive.",
+            es: "Aviso: carpeta sin game/ o replace.ini — vuelve a descargar el mod desde el Catálogo.",
+            fr: "Attention : dossier sans game/ ni replace.ini — retéléchargez le mod depuis le Catalogue.",
+            de: "Hinweis: Kein game/ oder replace.ini gefunden — Mod erneut aus dem Katalog laden.",
+            pt: "Aviso: pasta sem game/ ou replace.ini — baixe novamente no Catálogo.",
+            ja: "警告: game/ または replace.ini がありません。カタログから再ダウンロードしてください。"
+        )
+    }
+    static var moveUp: String {
+        pick(it: "Su", en: "Up", es: "Subir", fr: "Haut", de: "Hoch", pt: "Subir", ja: "上へ")
+    }
+    static var moveDown: String {
+        pick(it: "Giù", en: "Down", es: "Bajar", fr: "Bas", de: "Runter", pt: "Descer", ja: "下へ")
+    }
+    static var remove: String {
+        pick(it: "Rimuovi", en: "Remove", es: "Eliminar", fr: "Supprimer", de: "Entfernen", pt: "Remover", ja: "削除")
+    }
+
+    // MARK: - GameBanana Catalog & Mod Details
+    static var catalogTitle: String {
+        pick(
+            it: "Catalogo Mod GameBanana",
+            en: "GameBanana Mod Catalog",
+            es: "Catálogo de Mods GameBanana",
+            fr: "Catalogue de Mods GameBanana",
+            de: "GameBanana Mod-Katalog",
+            pt: "Catálogo de Mods GameBanana",
+            ja: "GameBanana MODカタログ"
+        )
+    }
+    static var classicHub: String {
+        pick(it: "Hub Classico (6218)", en: "Classic Hub (6218)", es: "Hub Clásico (6218)", fr: "Hub Classique (6218)", de: "Klassik-Hub (6218)", pt: "Hub Clássico (6218)", ja: "クラシック (6218)")
+    }
+    static var sortMostDownloaded: String {
+        pick(it: "Più scaricate", en: "Most Downloaded", es: "Más descargados", fr: "Plus téléchargés", de: "Meistgeladen", pt: "Mais baixados", ja: "人気順")
+    }
+    static var sortMostLiked: String {
+        pick(it: "Più apprezzate", en: "Most Liked", es: "Más gustados", fr: "Plus aimés", de: "Beliebteste", pt: "Mais curtidos", ja: "高評価")
+    }
+    static var sortNewest: String {
+        pick(it: "Più recenti", en: "Newest", es: "Más recientes", fr: "Plus récents", de: "Neueste", pt: "Mais recentes", ja: "新着順")
+    }
+    static var searchPlaceholder: String {
+        pick(
+            it: "Cerca nome, ID (741459) o link...",
+            en: "Search name, ID (741459) or link...",
+            es: "Buscar nombre, ID (741459) o enlace...",
+            fr: "Nom, ID (741459) ou lien...",
+            de: "Name, ID (741459) oder Link...",
+            pt: "Buscar nome, ID (741459) ou link...",
+            ja: "名前、ID (741459)、URLで検索..."
+        )
+    }
+    static var searchBtn: String {
+        pick(it: "Cerca", en: "Search", es: "Buscar", fr: "Chercher", de: "Suchen", pt: "Buscar", ja: "検索")
+    }
+    static func catalogCountSummary(shown: Int, total: Int) -> String {
+        pick(
+            it: "Mostrate \(shown) di \(total) mod · Supporto nativo .zip, .7z e .rar",
+            en: "Showing \(shown) of \(total) mods · Native .zip, .7z & .rar support",
+            es: "Mostrando \(shown) de \(total) mods · Soporte nativo .zip, .7z y .rar",
+            fr: "\(shown) sur \(total) mods · Support natif .zip, .7z et .rar",
+            de: "\(shown) von \(total) Mods · Nativer .zip-, .7z- & .rar-Support",
+            pt: "Mostrando \(shown) de \(total) mods · Suporte nativo .zip, .7z e .rar",
+            ja: "\(total)件中 \(shown)件を表示 · .zip / .7z / .rar ネイティブ対応"
+        )
+    }
+    static var loadingCatalog: String {
+        pick(
+            it: "Caricamento catalogo GameBanana...",
+            en: "Loading GameBanana catalog...",
+            es: "Cargando catálogo de GameBanana...",
+            fr: "Chargement du catalogue GameBanana...",
+            de: "GameBanana-Katalog wird geladen...",
+            pt: "Carregando catálogo GameBanana...",
+            ja: "GameBananaカタログを読み込み中..."
+        )
+    }
+    static var loadMoreMods: String {
+        pick(it: "Carica Altre Mod", en: "Load More Mods", es: "Cargar Más Mods", fr: "Charger Plus de Mods", de: "Mehr Mods laden", pt: "Carregar Mais Mods", ja: "さらにMODを読み込む")
+    }
+    static var downloadBtn: String {
+        pick(it: "Scarica", en: "Download", es: "Descargar", fr: "Télécharger", de: "Laden", pt: "Baixar", ja: "ダウンロード")
+    }
+    static var detailsBtn: String {
+        pick(it: "Dettagli", en: "Details", es: "Detalles", fr: "Détails", de: "Details", pt: "Detalhes", ja: "詳細")
+    }
+    static var modDetailsTitle: String {
+        pick(it: "Dettagli Mod", en: "Mod Details", es: "Detalles del Mod", fr: "Détails du Mod", de: "Mod-Details", pt: "Detalhes do Mod", ja: "MOD詳細")
+    }
+    static var previewUnavailable: String {
+        pick(it: "Anteprima non disponibile", en: "Preview unavailable", es: "Vista previa no disponible", fr: "Aperçu indisponible", de: "Vorschau nicht verfügbar", pt: "Prévia indisponível", ja: "プレビューを表示できません")
+    }
+    static var downloadableFilesHeader: String {
+        pick(
+            it: "File scaricabili (.zip, .7z e .rar estratti automaticamente)",
+            en: "Downloadable files (.zip, .7z & .rar extracted automatically)",
+            es: "Archivos descargables (.zip, .7z y .rar extraídos automáticamente)",
+            fr: "Fichiers téléchargeables (.zip, .7z et .rar extraits automatiquement)",
+            de: "Download-Dateien (.zip, .7z & .rar automatisch entpackt)",
+            pt: "Arquivos para download (.zip, .7z e .rar extraídos automaticamente)",
+            ja: "ダウンロード可能ファイル (.zip / .7z / .rar 自動展開)"
+        )
+    }
+    static var sevenZipNote: String {
+        pick(
+            it: "Archivio .7z: estratto nativamente preservando mod.ini, ModID e cartella game/.",
+            en: ".7z archive: extracted natively preserving mod.ini, ModID and game/ folder.",
+            es: "Archivo .7z: extraído nativamente conservando mod.ini, ModID y game/.",
+            fr: "Archive .7z : extraite nativement avec mod.ini, ModID et le dossier game/.",
+            de: ".7z-Archiv: nativ entpackt inkl. mod.ini, ModID und game/-Ordner.",
+            pt: "Arquivo .7z: extraído nativamente preservando mod.ini, ModID e pasta game/.",
+            ja: ".7zアーカイブ: mod.ini・ModID・game/フォルダを保持してネイティブ展開します。"
+        )
+    }
+    static var rarNote: String {
+        pick(
+            it: "Archivio .rar: estratto nativamente (RAR/RAR5) preservando mod.ini e cartella game/.",
+            en: ".rar archive: extracted natively (RAR/RAR5) preserving mod.ini and game/ folder.",
+            es: "Archivo .rar: extraído nativamente (RAR/RAR5) conservando mod.ini y game/.",
+            fr: "Archive .rar : extraite nativement (RAR/RAR5) avec mod.ini et game/.",
+            de: ".rar-Archiv: nativ entpackt (RAR/RAR5) inkl. mod.ini und game/-Ordner.",
+            pt: "Arquivo .rar: extraído nativamente (RAR/RAR5) preservando mod.ini e pasta game/.",
+            ja: ".rarアーカイブ: RAR/RAR5をネイティブ展開しmod.iniとgame/を保持します。"
+        )
+    }
+    static var downloadAndInstallBtn: String {
+        pick(it: "Scarica e Installa", en: "Download & Install", es: "Descargar e Instalar", fr: "Télécharger & Installer", de: "Herunterladen & Installieren", pt: "Baixar e Instalar", ja: "ダウンロード＆導入")
+    }
+    static var readySaveExportBanner: String {
+        pick(
+            it: "Pronta! Premi SALVA ed esporta in EdgyiOS.",
+            en: "Ready! Tap SAVE and export to EdgyiOS.",
+            es: "¡Listo! Pulsa GUARDAR y exporta a EdgyiOS.",
+            fr: "Prêt ! Touchez SAUVER puis exportez vers EdgyiOS.",
+            de: "Fertig! Tippe auf SPEICHERN und exportiere nach EdgyiOS.",
+            pt: "Pronto! Toque em SALVAR e exporte para o EdgyiOS.",
+            ja: "完了！保存を押してEdgyiOSへ書き出してください。"
+        )
+    }
+
+    // MARK: - Download Phases & Store Messages
+    static var phaseDownloading: String {
+        pick(it: "Scaricamento", en: "Downloading", es: "Descargando", fr: "Téléchargement", de: "Wird geladen", pt: "Baixando", ja: "ダウンロード中")
+    }
+    static var phaseExtractingZip: String {
+        pick(it: "Estrazione ZIP", en: "Extracting ZIP", es: "Extrayendo ZIP", fr: "Extraction ZIP", de: "ZIP entpacken", pt: "Extraindo ZIP", ja: "ZIP展開中")
+    }
+    static var phaseExtracting7z: String {
+        pick(it: "Estrazione .7z", en: "Extracting .7z", es: "Extrayendo .7z", fr: "Extraction .7z", de: ".7z entpacken", pt: "Extraindo .7z", ja: ".7z展開中")
+    }
+    static var phaseExtractingRar: String {
+        pick(it: "Estrazione .rar", en: "Extracting .rar", es: "Extrayendo .rar", fr: "Extraction .rar", de: ".rar entpacken", pt: "Extraindo .rar", ja: ".rar展開中")
+    }
+    static func phaseCompleted(_ fileCount: Int) -> String {
+        pick(
+            it: "Completato (\(fileCount) file)",
+            en: "Completed (\(fileCount) files)",
+            es: "Completado (\(fileCount) archivos)",
+            fr: "Terminé (\(fileCount) fichiers)",
+            de: "Abgeschlossen (\(fileCount) Dateien)",
+            pt: "Concluído (\(fileCount) arquivos)",
+            ja: "完了 (\(fileCount) ファイル)"
+        )
+    }
+    static func saveSummary(mods: Int, codes: Int) -> String {
+        pick(
+            it: "Pacchetto mods/ pronto (\(mods) mod attive, \(codes) codici).\n\nTocca \"Esporta in EdgyiOS\" e salva dentro:\nSu iPhone → EdgyiOS → ShadowRecomp\n(se chiede di sostituire \"mods\", accetta).",
+            en: "mods/ package ready (\(mods) active mods, \(codes) codes).\n\nTap \"Export to EdgyiOS\" and save inside:\nOn My iPhone → EdgyiOS → ShadowRecomp\n(accept if asked to replace \"mods\").",
+            es: "Paquete mods/ listo (\(mods) mods activos, \(codes) códigos).\n\nToca \"Exportar a EdgyiOS\" y guarda en:\nEn mi iPhone → EdgyiOS → ShadowRecomp\n(acepta si pide reemplazar \"mods\").",
+            fr: "Paquet mods/ prêt (\(mods) mods actifs, \(codes) codes).\n\nTouchez « Exporter vers EdgyiOS » et enregistrez dans :\nSur mon iPhone → EdgyiOS → ShadowRecomp\n(acceptez de remplacer « mods »).",
+            de: "mods/-Paket bereit (\(mods) aktive Mods, \(codes) Codes).\n\nTippe auf „Nach EdgyiOS exportieren“ und speichere in:\nAuf meinem iPhone → EdgyiOS → ShadowRecomp\n(Ersetzen von „mods“ bestätigen).",
+            pt: "Pacote mods/ pronto (\(mods) mods ativos, \(codes) códigos).\n\nToque em \"Exportar para EdgyiOS\" e salve em:\nNo Meu iPhone → EdgyiOS → ShadowRecomp\n(aceite se pedir para substituir \"mods\").",
+            ja: "mods/パッケージ準備完了（MOD \(mods)件・コード \(codes)件）。\n\n「EdgyiOSへ書き出す」をタップして保存先を選択:\nこのiPhone内 → EdgyiOS → ShadowRecomp\n（「mods」の置き換えを求められたら許可）。"
+        )
+    }
+    static var modReadyDefaultDesc: String {
+        pick(it: "Mod pronta per EdgyiOS.", en: "Mod ready for EdgyiOS.", es: "Mod listo para EdgyiOS.", fr: "Mod prêt pour EdgyiOS.", de: "Mod bereit für EdgyiOS.", pt: "Mod pronto para EdgyiOS.", ja: "EdgyiOS用MOD。")
+    }
+    static var detailsUnavailable: String {
+        pick(it: "Dettagli non disponibili.", en: "Details unavailable.", es: "Detalles no disponibles.", fr: "Détails indisponibles.", de: "Details nicht verfügbar.", pt: "Detalhes indisponíveis.", ja: "詳細を取得できませんでした。")
+    }
+    static var gameBananaFetchError: String {
+        pick(it: "Impossibile recuperare i file da GameBanana.", en: "Could not fetch files from GameBanana.", es: "No se pudieron obtener los archivos de GameBanana.", fr: "Impossible de récupérer les fichiers depuis GameBanana.", de: "Dateien konnten nicht von GameBanana geladen werden.", pt: "Não foi possível obter os arquivos do GameBanana.", ja: "GameBananaからファイルを取得できませんでした。")
+    }
+    static var installFailedPrefix: String {
+        pick(it: "Installazione fallita:", en: "Installation failed:", es: "Error de instalación:", fr: "Échec de l'installation :", de: "Installation fehlgeschlagen:", pt: "Falha na instalação:", ja: "インストール失敗:")
+    }
+    static var saveErrorPrefix: String {
+        pick(it: "Errore salvataggio:", en: "Save error:", es: "Error al guardar:", fr: "Erreur d'enregistrement :", de: "Speicherfehler:", pt: "Erro ao salvar:", ja: "保存エラー:")
+    }
+    static var noModsFolderToExport: String {
+        pick(it: "Nessuna cartella mods/ trovata da esportare.", en: "No mods/ folder found to export.", es: "No se encontró ninguna carpeta mods/ para exportar.", fr: "Aucun dossier mods/ trouvé à exporter.", de: "Kein Ordner mods/ zum Exportieren gefunden.", pt: "Nenhuma pasta mods/ encontrada para exportar.", ja: "書き出すmods/フォルダが見つかりません。")
+    }
+
+    // MARK: - Archive Extraction Errors
+    static var errInvalidArchive: String {
+        pick(it: "Archivio ZIP non valido o danneggiato.", en: "Invalid or corrupted ZIP archive.", es: "Archivo ZIP inválido o dañado.", fr: "Archive ZIP invalide ou corrompue.", de: "Ungültiges oder beschädigtes ZIP-Archiv.", pt: "Arquivo ZIP inválido ou corrompido.", ja: "無効または破損したZIPアーカイブです。")
+    }
+    static func errUnsupportedCompression(_ method: UInt16) -> String {
+        pick(it: "Metodo di compressione ZIP non supportato (\(method)).", en: "Unsupported ZIP compression method (\(method)).")
+    }
+    static func errUnsupportedFormat(_ ext: String) -> String {
+        pick(
+            it: "Formato archivio .\(ext) non supportato (supportati .zip, .7z e .rar).",
+            en: "Archive format .\(ext) is not supported (.zip, .7z & .rar supported).",
+            es: "Formato .\(ext) no compatible (se admiten .zip, .7z y .rar).",
+            fr: "Format d'archive .\(ext) non pris en charge (.zip, .7z et .rar supportés).",
+            de: "Archivformat .\(ext) wird nicht unterstützt (.zip, .7z & .rar unterstützt).",
+            pt: "Formato .\(ext) não suportado (.zip, .7z e .rar suportados).",
+            ja: "アーカイブ形式 .\(ext) は未対応です（.zip / .7z / .rar 対応）。"
+        )
+    }
+    static var errInflateFailed: String {
+        pick(it: "Impossibile decomprimere un file dell'archivio ZIP.", en: "Failed to decompress a file in the ZIP archive.")
+    }
+    static var errUnsafePath: String {
+        pick(it: "Percorso file non sicuro rilevato nell'archivio.", en: "Unsafe file path detected in archive.")
+    }
+    static var errSevenZipUnavailable: String {
+        pick(it: "Libreria PLzmaSDK non collegata per archivi .7z.", en: "PLzmaSDK library not linked for .7z archives.")
+    }
+    static func errSevenZipFailed(_ reason: String) -> String {
+        pick(it: "Errore estrazione .7z: \(reason)", en: ".7z extraction failed: \(reason)")
+    }
+    static var errRarUnavailable: String {
+        pick(it: "Libreria Unrar non collegata per archivi .rar.", en: "Unrar library not linked for .rar archives.")
+    }
+    static func errRarFailed(_ reason: String) -> String {
+        pick(it: "Errore estrazione .rar: \(reason)", en: ".rar extraction failed: \(reason)")
+    }
+    static var errEmptyArchive: String {
+        pick(it: "L'archivio estratto non contiene alcun file.", en: "The extracted archive contains no files.")
+    }
+    static func errCoordinationFailed(_ reason: String) -> String {
+        pick(it: "Accesso coordinato iOS fallito: \(reason)", en: "iOS coordinated file access failed: \(reason)")
+    }
+    static func errWriteVerificationFailed(_ path: String) -> String {
+        pick(it: "Verifica scrittura fallita: i file non risultano presenti in \(path).", en: "Write verification failed: files were not found in \(path).")
+    }
+
+    // MARK: - ShadowRecomp Built-in Codes
+    static func defaultShadowCodes() -> [ShadowCodeRecord] {
+        [
+            ShadowCodeRecord(
+                id: "QuickBoot",
+                name: pick(it: "Avvio Rapido (Quick Boot)", en: "Quick Boot", es: "Inicio Rápido", fr: "Démarrage Rapide", de: "Schnellstart", pt: "Início Rápido", ja: "クイックブート"),
+                category: pick(it: "Qualità della vita", en: "Quality of Life", es: "Calidad de vida", fr: "Confort", de: "Komfort", pt: "Qualidade de vida", ja: "快適化"),
+                descriptionText: pick(it: "Salta i loghi iniziali e carica subito il menu principale.", en: "Skips startup logos and loads straight to the main menu.", es: "Omite los logos iniciales y carga el menú principal.", fr: "Passe les logos de démarrage vers le menu principal.", de: "Überspringt Startlogos direkt zum Hauptmenü.", pt: "Pula os logos iniciais direto para o menu principal.", ja: "起動ロゴをスキップしてメインメニューへ進みます。"),
+                enabled: false
+            ),
+            ShadowCodeRecord(
+                id: "InfiniteLives",
+                name: pick(it: "Vite Infinite", en: "Infinite Lives", es: "Vidas Infinitas", fr: "Vies Infinies", de: "Unendlich Leben", pt: "Vidas Infinitas", ja: "残機無限"),
+                category: "Gameplay",
+                descriptionText: pick(it: "Mantiene costanti le vite di Shadow durante tutta la partita.", en: "Keeps Shadow's life count constant throughout gameplay.", es: "Mantiene constantes las vidas de Shadow.", fr: "Garde les vies de Shadow constantes.", de: "Hält Shadows Leben dauerhaft konstant.", pt: "Mantém as vidas do Shadow constantes.", ja: "シャドウの残機が減らなくなります。"),
+                enabled: false
+            ),
+            ShadowCodeRecord(
+                id: "InfiniteAmmo",
+                name: pick(it: "Munizioni Infinite", en: "Infinite Ammo", es: "Munición Infinita", fr: "Munitions Infinies", de: "Unendlich Munition", pt: "Munição Infinita", ja: "弾薬無限"),
+                category: "Gameplay",
+                descriptionText: pick(it: "Le armi equipaggiate non consumano mai colpi.", en: "Equipped weapons never consume ammo.", es: "Las armas equipadas nunca consumen balas.", fr: "Les armes équipées ne consomment jamais de munitions.", de: "Ausgerüstete Waffen verbrauchen keine Munition.", pt: "Armas equipadas nunca consomem munição.", ja: "装備した武器の弾薬が減りません。"),
+                enabled: false
+            ),
+            ShadowCodeRecord(
+                id: "AllStagesUnlocked",
+                name: pick(it: "Tutti gli Stage Sbloccati", en: "All Stages Unlocked", es: "Todos los Niveles Desbloqueados", fr: "Tous les Niveaux Débloqués", de: "Alle Level freigeschaltet", pt: "Todas as Fases Desbloqueadas", ja: "全ステージ解放"),
+                category: "Gameplay",
+                descriptionText: pick(it: "Rende subito selezionabili tutti gli stage in Select Mode.", en: "Makes every stage immediately playable in Select Mode.", es: "Permite elegir todos los niveles en Select Mode.", fr: "Rend tous les niveaux jouables dans Select Mode.", de: "Schaltet alle Level sofort im Select Mode frei.", pt: "Libera todas as fases no Select Mode.", ja: "セレクトモードで全ステージを選択可能にします。"),
+                enabled: false
+            ),
+            ShadowCodeRecord(
+                id: "EasyLastStoryUnlock",
+                name: pick(it: "Sblocco Rapido Last Story", en: "Easy Last Story Unlock", es: "Desbloqueo Rápido Last Story", fr: "Déblocage Rapide Last Story", de: "Last Story sofort freischalten", pt: "Desbloqueio Rápido Last Story", ja: "ラストストーリー簡単解放"),
+                category: pick(it: "Qualità della vita", en: "Quality of Life", es: "Calidad de vida", fr: "Confort", de: "Komfort", pt: "Qualidade de vida", ja: "快適化"),
+                descriptionText: pick(it: "Sblocca la Last Story senza completare tutti i 10 finali.", en: "Unlocks Last Story without completing all 10 endings.", es: "Desbloquea Last Story sin completar los 10 finales.", fr: "Débloque la Last Story sans finir les 10 fins.", de: "Schaltet Last Story ohne alle 10 Enden frei.", pt: "Desbloqueia a Last Story sem fazer os 10 finais.", ja: "10エンディング未達成でもラストストーリーを解放します。"),
+                enabled: false
+            ),
+            ShadowCodeRecord(
+                id: "FillChaosControlGaugeOnInput",
+                name: pick(it: "Ricarica Chaos Control", en: "Fill Chaos Control Gauge", es: "Recargar Chaos Control", fr: "Remplir Chaos Control", de: "Chaos Control auffüllen", pt: "Encher Barra Chaos Control", ja: "カオスコントロールゲージ回復"),
+                category: "Gameplay",
+                descriptionText: pick(it: "Permette di riempire la barra Hero (Chaos Control).", en: "Fills the Hero gauge (Chaos Control) on input.", es: "Llena la barra Hero (Chaos Control).", fr: "Remplit la jauge Hero (Chaos Control).", de: "Füllt die Hero-Leiste (Chaos Control).", pt: "Enche a barra Hero (Chaos Control).", ja: "ヒーローゲージ（カオスコントロール）を回復します。"),
+                enabled: false
+            ),
+            ShadowCodeRecord(
+                id: "FillChaosBlastGaugeOnInput",
+                name: pick(it: "Ricarica Chaos Blast", en: "Fill Chaos Blast Gauge", es: "Recargar Chaos Blast", fr: "Remplir Chaos Blast", de: "Chaos Blast auffüllen", pt: "Encher Barra Chaos Blast", ja: "カオスブラストゲージ回復"),
+                category: "Gameplay",
+                descriptionText: pick(it: "Permette di riempire la barra Dark (Chaos Blast).", en: "Fills the Dark gauge (Chaos Blast) on input.", es: "Llena la barra Dark (Chaos Blast).", fr: "Remplit la jauge Dark (Chaos Blast).", de: "Füllt die Dark-Leiste (Chaos Blast).", pt: "Enche a barra Dark (Chaos Blast).", ja: "ダークゲージ（カオスブラスト）を回復します。"),
+                enabled: false
+            ),
+            ShadowCodeRecord(
+                id: "AllPartnersCanHomingAttack",
+                name: pick(it: "Homing Attack per Tutti i Partner", en: "All Partners Can Homing Attack", es: "Homing Attack para Todos los Compañeros", fr: "Homing Attack pour Tous les Partenaires", de: "Homing Attack für alle Partner", pt: "Homing Attack para Todos os Parceiros", ja: "全パートナーのホーミングアタック有効"),
+                category: "Gameplay",
+                descriptionText: pick(it: "Consente a tutti i partner di eseguire l'Homing Attack.", en: "Allows every partner character to perform a Homing Attack.", es: "Permite que todos los compañeros usen Homing Attack.", fr: "Permet à tous les partenaires d'effectuer un Homing Attack.", de: "Ermöglicht allen Partnern den Homing Attack.", pt: "Permite que todos os parceiros façam Homing Attack.", ja: "すべてのパートナーがホーミングアタックを使えます。"),
+                enabled: false
+            )
+        ]
+    }
+}

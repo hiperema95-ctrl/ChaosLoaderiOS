@@ -132,17 +132,8 @@ final class ModManagerStore: ObservableObject {
     @Published var gameFolderURL: URL?
     @Published var mods: [InstalledModRecord] = []
 
-    // Real hidden ShadowRecomp codes from FoxWorkshop/ShadowRecomp/ShadowRecomp/user/config_def.h
-    @Published var codes: [ShadowCodeRecord] = [
-        ShadowCodeRecord(id: "QuickBoot", name: "Avvio Rapido (Quick Boot)", category: "Qualità della vita", descriptionText: "Salta i loghi iniziali e carica subito il menu principale.", enabled: false),
-        ShadowCodeRecord(id: "InfiniteLives", name: "Vite Infinite", category: "Gameplay", descriptionText: "Mantiene costanti le vite di Shadow durante tutta la partita.", enabled: false),
-        ShadowCodeRecord(id: "InfiniteAmmo", name: "Munizioni Infinite", category: "Gameplay", descriptionText: "Le armi equipaggiate non consumano mai colpi.", enabled: false),
-        ShadowCodeRecord(id: "AllStagesUnlocked", name: "Tutti gli Stage Sbloccati", category: "Gameplay", descriptionText: "Rende subito selezionabili tutti gli stage in Select Mode.", enabled: false),
-        ShadowCodeRecord(id: "EasyLastStoryUnlock", name: "Sblocco Rapido Last Story", category: "Qualità della vita", descriptionText: "Sblocca la Last Story senza completare tutti i 10 finali.", enabled: false),
-        ShadowCodeRecord(id: "FillChaosControlGaugeOnInput", name: "Ricarica Chaos Control", category: "Gameplay", descriptionText: "Permette di riempire la barra Hero (Chaos Control).", enabled: false),
-        ShadowCodeRecord(id: "FillChaosBlastGaugeOnInput", name: "Ricarica Chaos Blast", category: "Gameplay", descriptionText: "Permette di riempire la barra Dark (Chaos Blast).", enabled: false),
-        ShadowCodeRecord(id: "AllPartnersCanHomingAttack", name: "Homing Attack per Tutti i Partner", category: "Gameplay", descriptionText: "Consente a tutti i partner di eseguire l'Homing Attack.", enabled: false)
-    ]
+    // Real hidden ShadowRecomp codes from FoxWorkshop/ShadowRecomp/ShadowRecomp/user/config_def.h (localized by iPhone region)
+    @Published var codes: [ShadowCodeRecord] = L10n.defaultShadowCodes()
 
     // GameBanana Catalog & Real-Time Download/Extraction Progress
     @Published var catalogMods: [GBModSummary] = []
@@ -253,7 +244,7 @@ final class ModManagerStore: ObservableObject {
                         name: parsed.name,
                         author: parsed.author,
                         version: parsed.version,
-                        descriptionText: parsed.descriptionText.isEmpty ? "Mod pronta per EdgyiOS." : parsed.descriptionText,
+                        descriptionText: parsed.descriptionText.isEmpty ? L10n.modReadyDefaultDesc : parsed.descriptionText,
                         category: parsed.category,
                         modId: parsed.modId,
                         enabled: enabledOrder.isEmpty ? true : enabledSet.contains(folderName),
@@ -506,14 +497,14 @@ final class ModManagerStore: ObservableObject {
         let fallbackImages = summary.thumbnailUrl.map { [$0] } ?? []
         let endpoint = "https://gamebanana.com/apiv11/\(summary.modelName)/\(summary.id)/ProfilePage"
         guard let url = URL(string: endpoint) else {
-            return GBModDetail(summary: summary, descriptionText: "Dettagli non disponibili.", screenshots: fallbackImages, files: [])
+            return GBModDetail(summary: summary, descriptionText: L10n.detailsUnavailable, screenshots: fallbackImages, files: [])
         }
         do {
             var req = URLRequest(url: url)
-            req.setValue("SonicModiOS/1.5 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
+            req.setValue("SonicModiOS/1.6 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
             let (data, _) = try await URLSession.shared.data(for: req)
             guard let raw = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                return GBModDetail(summary: summary, descriptionText: "Dettagli non disponibili.", screenshots: fallbackImages, files: [])
+                return GBModDetail(summary: summary, descriptionText: L10n.detailsUnavailable, screenshots: fallbackImages, files: [])
             }
             let rawText = (raw["_sText"] as? String) ?? (raw["_sDescription"] as? String) ?? ""
             let cleanDesc = rawText
@@ -543,26 +534,27 @@ final class ModManagerStore: ObservableObject {
                     downloadUrl: dl,
                     isZip: low.hasSuffix(".zip"),
                     isSevenZip: low.hasSuffix(".7z"),
+                    isRar: low.hasSuffix(".rar"),
                     mayContainDll: low.contains("dll")
                 )
             }
             return GBModDetail(
                 summary: summary,
-                descriptionText: cleanDesc.isEmpty ? "Mod compatibile con ShadowRecomp / EdgyiOS." : cleanDesc,
+                descriptionText: cleanDesc.isEmpty ? L10n.modReadyDefaultDesc : cleanDesc,
                 screenshots: screenshots,
                 files: files
             )
         } catch {
             return GBModDetail(
                 summary: summary,
-                descriptionText: "Impossibile recuperare i file da GameBanana.",
+                descriptionText: L10n.gameBananaFetchError,
                 screenshots: fallbackImages,
                 files: []
             )
         }
     }
 
-    /// Streams archive to disk with real 0–100% progress, extracts .zip or .7z natively via PLzmaSDK,
+    /// Streams archive to disk with real 0–100% progress, extracts .zip, .7z (PLzmaSDK), or .rar (Unrar.swift) natively,
     /// writes every file into the persistent workspace, and activates the mod.
     func downloadAndInstallGameBananaMod(summary: GBModSummary, file: GBModFile) async {
         if gameFolderURL == nil {
@@ -572,11 +564,15 @@ final class ModManagerStore: ObservableObject {
         guard let dlURL = URL(string: file.downloadUrl) else { return }
 
         let expectedTotal = Int64(file.filesize)
+        let extractPhaseLabel = file.isRar
+            ? L10n.phaseExtractingRar
+            : (file.isSevenZip ? L10n.phaseExtracting7z : L10n.phaseExtractingZip)
+
         downloadProgress = DownloadProgressInfo(
             modId: summary.id,
             modName: summary.name,
             filename: file.filename,
-            phase: "Scaricamento",
+            phase: L10n.phaseDownloading,
             progress: 0.0,
             downloadedBytes: 0,
             totalBytes: expectedTotal,
@@ -593,7 +589,7 @@ final class ModManagerStore: ObservableObject {
                         modId: summary.id,
                         modName: summary.name,
                         filename: file.filename,
-                        phase: "Scaricamento",
+                        phase: L10n.phaseDownloading,
                         progress: frac,
                         downloadedBytes: written,
                         totalBytes: max(total, written),
@@ -610,7 +606,7 @@ final class ModManagerStore: ObservableObject {
                 modId: summary.id,
                 modName: summary.name,
                 filename: file.filename,
-                phase: file.isSevenZip ? "Estrazione .7z" : "Estrazione ZIP",
+                phase: extractPhaseLabel,
                 progress: 0.02,
                 downloadedBytes: expectedTotal,
                 totalBytes: expectedTotal,
@@ -632,7 +628,7 @@ final class ModManagerStore: ObservableObject {
                             modId: summary.id,
                             modName: summary.name,
                             filename: file.filename,
-                            phase: file.isSevenZip ? "Estrazione .7z" : "Estrazione ZIP",
+                            phase: extractPhaseLabel,
                             progress: extractFrac,
                             downloadedBytes: expectedTotal,
                             totalBytes: expectedTotal,
@@ -663,7 +659,7 @@ final class ModManagerStore: ObservableObject {
                 modId: summary.id,
                 modName: summary.name,
                 filename: file.filename,
-                phase: "Completato (\(archiveResult.copiedFiles) file)",
+                phase: L10n.phaseCompleted(archiveResult.copiedFiles),
                 progress: 1.0,
                 downloadedBytes: expectedTotal,
                 totalBytes: expectedTotal,
@@ -676,14 +672,14 @@ final class ModManagerStore: ObservableObject {
                 modId: summary.id,
                 modName: summary.name,
                 filename: file.filename,
-                phase: "Errore",
+                phase: L10n.errorTitle,
                 progress: 0.0,
                 downloadedBytes: 0,
                 totalBytes: expectedTotal,
                 isFinished: true,
                 errorMessage: error.localizedDescription
             )
-            lastErrorAlert = "Installazione fallita:\n\(error.localizedDescription)"
+            lastErrorAlert = "\(L10n.installFailedPrefix)\n\(error.localizedDescription)"
         }
     }
 
@@ -764,11 +760,11 @@ final class ModManagerStore: ObservableObject {
             hasUnsavedChanges = false
             SA1Feedback.save()
 
-            lastSaveSummary = "Pacchetto mods/ pronto (\(enabledMods.count) mod attive, \(enabledCodes.count) codici).\n\nTocca \"Esporta in EdgyiOS\" e salva dentro:\nSu iPhone → EdgyiOS → ShadowRecomp\n(se chiede di sostituire \"mods\", accetta)."
+            lastSaveSummary = L10n.saveSummary(mods: enabledMods.count, codes: enabledCodes.count)
             showSaveConfirmation = true
         } catch {
             SA1Feedback.error()
-            lastErrorAlert = "Errore salvataggio:\n\(error.localizedDescription)"
+            lastErrorAlert = "\(L10n.saveErrorPrefix)\n\(error.localizedDescription)"
         }
     }
 
@@ -781,7 +777,7 @@ final class ModManagerStore: ObservableObject {
         guard let root = gameFolderURL else { return }
         let modsURL = root.appendingPathComponent("mods", isDirectory: true)
         guard FileManager.default.fileExists(atPath: modsURL.path) else {
-            lastErrorAlert = "Nessuna cartella mods/ trovata da esportare."
+            lastErrorAlert = L10n.noModsFolderToExport
             return
         }
 

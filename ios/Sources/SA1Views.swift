@@ -19,19 +19,19 @@ struct SA1RootContainerView: View {
                 GameBananaScreen()
             }
         }
-        .alert("Modifiche salvate", isPresented: $store.showSaveConfirmation) {
-            Button("Esporta in EdgyiOS") {
+        .alert(L10n.savedAlertTitle, isPresented: $store.showSaveConfirmation) {
+            Button(L10n.exportToEdgyiOS) {
                 store.exportModsFolderNow()
             }
-            Button("OK", role: .cancel) {}
+            Button(L10n.ok, role: .cancel) {}
         } message: {
             Text(store.lastSaveSummary)
         }
-        .alert("Errore", isPresented: Binding(
+        .alert(L10n.errorTitle, isPresented: Binding(
             get: { store.lastErrorAlert != nil },
             set: { if !$0 { store.lastErrorAlert = nil } }
         )) {
-            Button("OK", role: .cancel) {
+            Button(L10n.ok, role: .cancel) {
                 store.lastErrorAlert = nil
             }
         } message: {
@@ -161,11 +161,11 @@ struct Sonic06GameSelectScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Sonic06HeaderChrome(title: "GAME SELECT")
+            Sonic06HeaderChrome(title: L10n.gameSelectHeader)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Text("SCEGLI GIOCO")
+                    Text(L10n.chooseGame)
                         .font(.system(.title3, design: .rounded).weight(.black))
                         .tracking(1.6)
                         .foregroundColor(.white)
@@ -230,7 +230,7 @@ struct Sonic06HubScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Sonic06HeaderChrome(title: "EDGYIOS MENU")
+            Sonic06HeaderChrome(title: L10n.edgyMenuHeader)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
@@ -239,12 +239,12 @@ struct Sonic06HubScreen: View {
                             SA1Feedback.move()
                             store.flowStep = .gameSelect
                         } label: {
-                            Label("Giochi", systemImage: "chevron.left")
+                            Label(L10n.gamesBack, systemImage: "chevron.left")
                                 .font(.caption.weight(.bold))
                                 .foregroundColor(SA1Palette.cyanGlow)
                         }
                         Spacer()
-                        Text("\(store.mods.filter(\.enabled).count)/\(store.mods.count) mod attive")
+                        Text(L10n.activeModsCounter(enabled: store.mods.filter(\.enabled).count, total: store.mods.count))
                             .font(.system(.caption, design: .monospaced).weight(.semibold))
                             .foregroundColor(SA1Palette.mutedSky)
                     }
@@ -252,13 +252,13 @@ struct Sonic06HubScreen: View {
                     EdgyLogoHeaderCard(subtitle: "Shadow The Hedgehog Recompiled · iOS")
 
                     VStack(spacing: 10) {
-                        Sonic06MenuRowButton(title: "MOD INSTALLATE", isHighlighted: selectedIndex == 0) {
+                        Sonic06MenuRowButton(title: L10n.installedModsMenu, isHighlighted: selectedIndex == 0) {
                             selectedIndex = 0
                             SA1Feedback.confirm()
                             store.flowStep = .installedMods
                         }
 
-                        Sonic06MenuRowButton(title: "CATALOGO MOD", isHighlighted: selectedIndex == 1) {
+                        Sonic06MenuRowButton(title: L10n.modCatalogMenu, isHighlighted: selectedIndex == 1) {
                             selectedIndex = 1
                             SA1Feedback.confirm()
                             store.flowStep = .catalog
@@ -270,7 +270,7 @@ struct Sonic06HubScreen: View {
                             SA1Feedback.move()
                             store.exportModsFolderNow()
                         } label: {
-                            Label("Esporta cartella mods/ in EdgyiOS", systemImage: "square.and.arrow.up")
+                            Label(L10n.exportModsFolderBtn, systemImage: "square.and.arrow.up")
                                 .font(.subheadline.weight(.bold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 10)
@@ -296,6 +296,7 @@ private struct Sonic06SubNavBar: View {
     let onBack: () -> Void
     let onSwitch: () -> Void
     let onSave: () -> Void
+    @ObservedObject private var bgm = SA1BackgroundMusic.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -310,7 +311,7 @@ private struct Sonic06SubNavBar: View {
                 Button(action: onBack) {
                     HStack(spacing: 4) {
                         Image(systemName: "chevron.left")
-                        Text("MENU")
+                        Text(L10n.menuBack)
                             .font(.system(.subheadline, design: .rounded).weight(.black))
                     }
                     .foregroundColor(.white)
@@ -318,12 +319,24 @@ private struct Sonic06SubNavBar: View {
 
                 Spacer()
 
+                Button {
+                    bgm.toggleMute()
+                } label: {
+                    Image(systemName: bgm.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(.white)
+                        .frame(width: 30, height: 28)
+                        .background(Color.black.opacity(0.32))
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                .buttonStyle(.plain)
+
                 Button(switchLabel, action: onSwitch)
                     .font(.caption.weight(.bold))
                     .foregroundColor(SA1Palette.cyanGlow)
 
-                Button(hasUnsavedChanges ? "SALVA*" : "SALVA", action: onSave)
-                    .buttonStyle(SA1CobaltButtonStyle())
+                Button(hasUnsavedChanges ? L10n.saveDirty : L10n.save, action: onSave)
+                    .buttonStyle(SA1CobaltButtonStyle(compact: true))
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
@@ -356,7 +369,7 @@ struct InstalledModsScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             Sonic06SubNavBar(
-                switchLabel: "CATALOGO",
+                switchLabel: L10n.catalogShort,
                 hasUnsavedChanges: store.hasUnsavedChanges,
                 onBack: {
                     SA1Feedback.move()
@@ -395,18 +408,18 @@ struct InstalledModsScreen: View {
     private var headerSection: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Mod Installate (\(enabledModCount)/\(store.mods.count))")
+                Text(L10n.installedModsTitle(enabled: enabledModCount, total: store.mods.count))
                     .font(.system(.title3, design: .rounded).weight(.black))
                     .foregroundColor(.white)
-                Text("Riordina, attiva o elimina le mod prima di esportare.")
+                Text(L10n.installedModsSubtitle)
                     .font(.caption2)
                     .foregroundColor(SA1Palette.mutedSky)
             }
             Spacer()
-            Button("Importa") {
+            Button(L10n.importBtn) {
                 showModImporter = true
             }
-            .buttonStyle(SA1CobaltButtonStyle())
+            .buttonStyle(SA1CobaltButtonStyle(compact: true))
         }
     }
 
@@ -414,11 +427,11 @@ struct InstalledModsScreen: View {
     private var modsListSection: some View {
         if store.mods.isEmpty {
             VStack(spacing: 12) {
-                Text("Nessuna mod installata al momento.")
+                Text(L10n.noModsInstalled)
                     .font(.subheadline)
                     .foregroundColor(SA1Palette.mutedSky)
                     .multilineTextAlignment(.center)
-                Button("Apri Catalogo Mod") {
+                Button(L10n.openCatalogBtn) {
                     store.flowStep = .catalog
                 }
                 .buttonStyle(SA1GoldButtonStyle())
@@ -457,7 +470,7 @@ struct InstalledModsScreen: View {
             HStack {
                 Image(systemName: "slider.horizontal.3")
                     .foregroundColor(SA1Palette.cyanGlow)
-                Text("Cheat & Codici ShadowRecomp (\(enabledCodeCount) attivi)")
+                Text(L10n.codesSectionTitle(enabledCodeCount))
                     .font(.subheadline.weight(.bold))
                     .foregroundColor(.white)
             }
@@ -474,7 +487,7 @@ struct InstalledModsScreen: View {
                 SA1Feedback.move()
                 store.exportModsFolderNow()
             } label: {
-                Label("Esporta cartella mods/ in EdgyiOS → ShadowRecomp", systemImage: "square.and.arrow.up")
+                Label(L10n.exportModsFolderFullBtn, systemImage: "square.and.arrow.up")
                     .font(.caption.weight(.bold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
@@ -495,8 +508,8 @@ private struct InstalledModRowCard: View {
     let onRemove: () -> Void
 
     private var folderSummary: String {
-        let iniState = mod.hasModIni ? "mod.ini ✓" : "mod.ini mancante"
-        return "mods/\(mod.folderName) · \(mod.fileCount) file · \(iniState)"
+        let iniState = mod.hasModIni ? L10n.modIniOk : L10n.modIniMissing
+        return "mods/\(mod.folderName) · \(L10n.filesCount(mod.fileCount)) · \(iniState)"
     }
 
     var body: some View {
@@ -519,12 +532,12 @@ private struct InstalledModRowCard: View {
                         .font(.system(.caption2, design: .monospaced))
                         .foregroundColor(SA1Palette.mutedSky)
                     if let mid = mod.modId, !mid.isEmpty {
-                        Text("ModID: \(mid) (patch nativa attiva)")
+                        Text(L10n.modIdNativePatch(mid))
                             .font(.system(.caption2, design: .monospaced).weight(.semibold))
                             .foregroundColor(SA1Palette.emerald)
                     }
                     if !mod.hasPlayableAssets {
-                        Text("Avviso: cartella senza game/ o replace.ini — riscarica la mod dal Catalogo per estrarre l'archivio.")
+                        Text(L10n.missingAssetsWarning)
                             .font(.caption2.weight(.semibold))
                             .foregroundColor(.yellow)
                     }
@@ -534,13 +547,13 @@ private struct InstalledModRowCard: View {
 
             HStack(spacing: 12) {
                 Button(action: onMoveUp) {
-                    Label("Su", systemImage: "arrow.up")
+                    Label(L10n.moveUp, systemImage: "arrow.up")
                         .font(.caption.weight(.semibold))
                 }
                 .disabled(!canMoveUp)
 
                 Button(action: onMoveDown) {
-                    Label("Giù", systemImage: "arrow.down")
+                    Label(L10n.moveDown, systemImage: "arrow.down")
                         .font(.caption.weight(.semibold))
                 }
                 .disabled(!canMoveDown)
@@ -548,7 +561,7 @@ private struct InstalledModRowCard: View {
                 Spacer()
 
                 Button(role: .destructive, action: onRemove) {
-                    Label("Rimuovi", systemImage: "trash")
+                    Label(L10n.remove, systemImage: "trash")
                         .font(.caption.weight(.semibold))
                 }
             }
@@ -597,7 +610,7 @@ struct GameBananaScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             Sonic06SubNavBar(
-                switchLabel: "MOD (\(store.mods.count))",
+                switchLabel: L10n.modsShort(store.mods.count),
                 hasUnsavedChanges: store.hasUnsavedChanges,
                 onBack: {
                     SA1Feedback.move()
@@ -647,23 +660,23 @@ struct GameBananaScreen: View {
 
     private var searchFiltersPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Catalogo Mod GameBanana")
+            Text(L10n.catalogTitle)
                 .font(.system(.title3, design: .rounded).weight(.heavy))
                 .foregroundColor(.white)
 
             Picker("Hub GameBanana", selection: $store.catalogGameId) {
                 Text("ShadowRecomp PC (26416)").tag(26416)
-                Text("Hub Classico (6218)").tag(6218)
+                Text(L10n.classicHub).tag(6218)
             }
             .pickerStyle(.segmented)
             .onChange(of: store.catalogGameId) { _, _ in
                 Task { await store.fetchGameBananaCatalog(search: searchText, page: 1, append: false) }
             }
 
-            Picker("Ordina per", selection: $store.catalogSort) {
-                Text("Più scaricate").tag("Generic_MostDownloaded")
-                Text("Più apprezzate").tag("Generic_MostLiked")
-                Text("Più recenti").tag("Generic_Newest")
+            Picker("Sort", selection: $store.catalogSort) {
+                Text(L10n.sortMostDownloaded).tag("Generic_MostDownloaded")
+                Text(L10n.sortMostLiked).tag("Generic_MostLiked")
+                Text(L10n.sortNewest).tag("Generic_Newest")
             }
             .pickerStyle(.segmented)
             .onChange(of: store.catalogSort) { _, _ in
@@ -671,19 +684,19 @@ struct GameBananaScreen: View {
             }
 
             HStack(spacing: 8) {
-                TextField("Cerca nome, ID (741459) o link...", text: $searchText)
+                TextField(L10n.searchPlaceholder, text: $searchText)
                     .textFieldStyle(.roundedBorder)
                     .submitLabel(.search)
                     .onSubmit {
                         Task { await store.fetchGameBananaCatalog(search: searchText, page: 1, append: false) }
                     }
-                Button("Cerca") {
+                Button(L10n.searchBtn) {
                     Task { await store.fetchGameBananaCatalog(search: searchText, page: 1, append: false) }
                 }
                 .buttonStyle(SA1GoldButtonStyle())
             }
 
-            Text("Mostrate \(store.catalogMods.count) di \(max(store.catalogTotalCount, store.catalogMods.count)) mod · Supporto nativo .zip e .7z")
+            Text(L10n.catalogCountSummary(shown: store.catalogMods.count, total: max(store.catalogTotalCount, store.catalogMods.count)))
                 .font(.caption2)
                 .foregroundColor(SA1Palette.mutedSky)
         }
@@ -694,7 +707,7 @@ struct GameBananaScreen: View {
     @ViewBuilder
     private var catalogContentSection: some View {
         if store.isLoadingCatalog && store.catalogMods.isEmpty {
-            ProgressView("Caricamento catalogo GameBanana...")
+            ProgressView(L10n.loadingCatalog)
                 .tint(SA1Palette.cyanGlow)
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity)
@@ -711,7 +724,7 @@ struct GameBananaScreen: View {
             }
 
             if !store.catalogIsComplete {
-                Button("Carica Altre Mod") {
+                Button(L10n.loadMoreMods) {
                     Task {
                         await store.fetchGameBananaCatalog(search: searchText, page: store.catalogPage + 1, append: true)
                     }
@@ -726,7 +739,7 @@ struct GameBananaScreen: View {
     private func startQuickDownload(for mod: GBModSummary) {
         Task {
             let detail = await store.fetchGameBananaDetail(for: mod)
-            if let first = detail.files.first(where: { $0.isZip || $0.isSevenZip }) ?? detail.files.first {
+            if let first = detail.files.first(where: { $0.isZip || $0.isSevenZip || $0.isRar }) ?? detail.files.first {
                 await store.downloadAndInstallGameBananaMod(summary: mod, file: first)
             } else {
                 selectedDetail = detail
@@ -777,7 +790,7 @@ private struct GameBananaDownloadBanner: View {
                 statusSubtitle
                 Spacer()
                 if progress.isFinished {
-                    Button("Chiudi", action: onDismiss)
+                    Button(L10n.close, action: onDismiss)
                         .font(.caption2.weight(.bold))
                         .foregroundColor(.white)
                 }
@@ -795,7 +808,7 @@ private struct GameBananaDownloadBanner: View {
                 .font(.caption2)
                 .foregroundColor(.red)
         } else if progress.isFinished {
-            Text("Pronta! Premi SALVA ed esporta in EdgyiOS.")
+            Text(L10n.readySaveExportBanner)
                 .font(.caption2.weight(.semibold))
                 .foregroundColor(SA1Palette.emerald)
         } else if progress.totalBytes > 0 {
@@ -822,13 +835,13 @@ private struct GameBananaCatalogRowCard: View {
 
     private var downloadLabel: String {
         if let dl = activeDownload, dl.modId == mod.id, !dl.isFinished {
-            return "\(dl.phase) \(dl.percent)%"
+            return "\(dl.percent)%"
         }
-        return "Scarica"
+        return L10n.downloadBtn
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 if let thumb = mod.thumbnailUrl, let url = URL(string: thumb) {
                     AsyncImage(url: url) { phase in
@@ -845,7 +858,7 @@ private struct GameBananaCatalogRowCard: View {
                             }
                         }
                     }
-                    .frame(width: 72, height: 54)
+                    .frame(width: 76, height: 56)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -858,20 +871,26 @@ private struct GameBananaCatalogRowCard: View {
                         .font(.headline)
                         .foregroundColor(.white)
                         .lineLimit(2)
-                    Text("\(mod.author) · \(mod.category) · ID \(mod.id) · \(mod.likes) like")
+                    Text("\(mod.author) · \(mod.category) · ID \(mod.id) · ♥ \(mod.likes)")
                         .font(.caption)
                         .foregroundColor(SA1Palette.mutedSky)
                         .lineLimit(2)
                 }
             }
 
-            HStack(spacing: 10) {
-                Button(downloadLabel, action: onDownload)
-                    .buttonStyle(SA1GoldButtonStyle())
-                    .disabled(isBusy)
+            HStack(spacing: 12) {
+                Button(action: onDownload) {
+                    Text(downloadLabel)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(SA1GoldButtonStyle())
+                .disabled(isBusy)
 
-                Button("Dettagli", action: onDetails)
-                    .buttonStyle(SA1CobaltButtonStyle())
+                Button(action: onDetails) {
+                    Text(L10n.detailsBtn)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(SA1CobaltButtonStyle())
             }
         }
         .padding(14)
@@ -932,7 +951,7 @@ private struct ModScreenshotsCarousel: View {
                         Image(systemName: "photo.trianglebadge.exclamationmark")
                             .font(.title2)
                             .foregroundColor(SA1Palette.mutedSky)
-                        Text("Anteprima non disponibile")
+                        Text(L10n.previewUnavailable)
                             .font(.caption2)
                             .foregroundColor(SA1Palette.mutedSky)
                     }
@@ -969,13 +988,13 @@ private struct ModDetailSheet: View {
                         .font(.subheadline)
                         .foregroundColor(SA1Palette.mutedSky)
 
-                    Text("File scaricabili (.zip e .7z estratti automaticamente)")
+                    Text(L10n.downloadableFilesHeader)
                         .font(.headline)
                         .foregroundColor(.white)
                         .padding(.top, 6)
 
                     ForEach(detail.files) { file in
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 8) {
                             Text(file.filename)
                                 .font(.system(.caption, design: .monospaced).weight(.semibold))
                                 .foregroundColor(.white)
@@ -983,12 +1002,19 @@ private struct ModDetailSheet: View {
                                 .font(.caption2)
                                 .foregroundColor(SA1Palette.mutedSky)
                             if file.isSevenZip {
-                                Text("Archivio .7z: estratto nativamente con PLzmaSDK preservando mod.ini, ModID e cartella game/.")
+                                Text(L10n.sevenZipNote)
+                                    .font(.caption2)
+                                    .foregroundColor(SA1Palette.cyanGlow)
+                            } else if file.isRar {
+                                Text(L10n.rarNote)
                                     .font(.caption2)
                                     .foregroundColor(SA1Palette.cyanGlow)
                             }
-                            Button("Scarica e Installa") {
+                            Button {
                                 onInstallFile(file)
+                            } label: {
+                                Text(L10n.downloadAndInstallBtn)
+                                    .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(SA1GoldButtonStyle())
                             .disabled(isDownloadBusy)
@@ -1001,11 +1027,11 @@ private struct ModDetailSheet: View {
                 .padding(18)
             }
             .background(SA1Palette.abyss.ignoresSafeArea())
-            .navigationTitle("Dettagli Mod")
+            .navigationTitle(L10n.modDetailsTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Chiudi") {
+                    Button(L10n.close) {
                         dismiss()
                     }
                     .foregroundColor(SA1Palette.cyanGlow)

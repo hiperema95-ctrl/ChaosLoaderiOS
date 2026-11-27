@@ -209,6 +209,7 @@ async function startServer() {
           md5: String(f._sMd5Checksum ?? ''),
           isZip: low.endsWith('.zip'),
           isSevenZip: low.endsWith('.7z'),
+          isRar: low.endsWith('.rar'),
           mayContainDll: low.includes('dll'),
         };
       });

@@ -1,4 +1,5 @@
 import AudioToolbox
+import AVFoundation
 import SwiftUI
 import UIKit
 
@@ -69,6 +70,7 @@ struct Sonic06ChevronBackground: View {
 
 struct Sonic06HeaderChrome: View {
     let title: String
+    @ObservedObject private var bgm = SA1BackgroundMusic.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -86,6 +88,17 @@ struct Sonic06HeaderChrome: View {
                     .foregroundColor(.white)
                     .shadow(color: .black.opacity(0.75), radius: 2, y: 1)
                 Spacer()
+                Button {
+                    bgm.toggleMute()
+                } label: {
+                    Image(systemName: bgm.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(.callout.weight(.bold))
+                        .foregroundColor(.white)
+                        .frame(width: 34, height: 30)
+                        .background(Color.black.opacity(0.35))
+                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                }
+                .buttonStyle(.plain)
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 9)
@@ -105,11 +118,14 @@ struct Sonic06HeaderChrome: View {
 struct SA1GoldButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(.callout, design: .rounded).weight(.heavy))
-            .tracking(0.8)
+            .font(.system(.body, design: .rounded).weight(.heavy))
+            .tracking(0.6)
+            .lineLimit(1)
+            .minimumScaleFactor(0.82)
             .foregroundColor(.white)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 11)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 13)
+            .frame(minHeight: 48)
             .background(
                 LinearGradient(
                     colors: [SA1Palette.crimsonLight, SA1Palette.crimson, SA1Palette.crimsonDark],
@@ -117,9 +133,9 @@ struct SA1GoldButtonStyle: ButtonStyle {
                     endPoint: .bottom
                 )
             )
-            .clipShape(SA1BevelShape(slant: 10))
+            .clipShape(SA1BevelShape(slant: 8))
             .overlay(
-                SA1BevelShape(slant: 10)
+                SA1BevelShape(slant: 8)
                     .stroke(Color.white.opacity(0.45), lineWidth: 1)
             )
             .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
@@ -128,12 +144,17 @@ struct SA1GoldButtonStyle: ButtonStyle {
 }
 
 struct SA1CobaltButtonStyle: ButtonStyle {
+    var compact: Bool = false
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(.callout, design: .rounded).weight(.bold))
+            .font(.system(compact ? .callout : .body, design: .rounded).weight(.bold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.82)
             .foregroundColor(.white)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 11)
+            .padding(.horizontal, compact ? 14 : 20)
+            .padding(.vertical, compact ? 9 : 13)
+            .frame(minHeight: compact ? 38 : 48)
             .background(
                 LinearGradient(
                     colors: [Color(red: 0.075, green: 0.329, blue: 0.788), Color(red: 0.020, green: 0.122, blue: 0.361)],
@@ -141,9 +162,9 @@ struct SA1CobaltButtonStyle: ButtonStyle {
                     endPoint: .bottom
                 )
             )
-            .clipShape(SA1BevelShape(slant: 10))
+            .clipShape(SA1BevelShape(slant: compact ? 7 : 8))
             .overlay(
-                SA1BevelShape(slant: 10)
+                SA1BevelShape(slant: compact ? 7 : 8)
                     .stroke(SA1Palette.cyanGlow.opacity(0.55), lineWidth: 1)
             )
             .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
@@ -175,6 +196,83 @@ extension View {
     }
 }
 
+@MainActor
+final class SA1BackgroundMusic: ObservableObject {
+    static let shared = SA1BackgroundMusic()
+    private static let mutedPrefKey = "sonicmodios_bgm_muted"
+
+    @Published var isMuted: Bool {
+        didSet {
+            UserDefaults.standard.set(isMuted, forKey: Self.mutedPrefKey)
+            if isMuted {
+                player?.pause()
+            } else {
+                ensureStarted()
+            }
+        }
+    }
+
+    private var player: AVAudioPlayer?
+
+    private init() {
+        self.isMuted = UserDefaults.standard.bool(forKey: Self.mutedPrefKey)
+    }
+
+    func start() {
+        guard !isMuted else { return }
+        ensureStarted()
+    }
+
+    func toggleMute() {
+        isMuted.toggle()
+    }
+
+    func handleScenePhase(_ phase: ScenePhase) {
+        switch phase {
+        case .active:
+            if !isMuted {
+                ensureStarted()
+            }
+        case .background, .inactive:
+            player?.pause()
+        @unknown default:
+            break
+        }
+    }
+
+    private func ensureStarted() {
+        if let existing = player {
+            if !existing.isPlaying {
+                existing.play()
+            }
+            return
+        }
+
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+            try session.setActive(true)
+        } catch {
+            // Continue attempting playback even if audio session configuration is restricted
+        }
+
+        guard let url = Bundle.main.url(forResource: "bgm_lofi", withExtension: "mp3") else {
+            return
+        }
+
+        do {
+            let audioPlayer = try AVAudioPlayer(contentsOf: url)
+            audioPlayer.numberOfLoops = -1
+            audioPlayer.volume = 0.38
+            audioPlayer.prepareToPlay()
+            audioPlayer.play()
+            self.player = audioPlayer
+        } catch {
+            self.player = nil
+        }
+    }
+}
+
 enum SA1Feedback {
     static func move() {
         let gen = UIImpactFeedbackGenerator(style: .light)
@@ -188,10 +286,10 @@ enum SA1Feedback {
         AudioServicesPlaySystemSound(1057)
     }
 
+    /// Silent haptic-only confirmation on save (save chime removed per user request).
     static func save() {
         let gen = UINotificationFeedbackGenerator()
         gen.notificationOccurred(.success)
-        AudioServicesPlaySystemSound(1025)
     }
 
     static func error() {

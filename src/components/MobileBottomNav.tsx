@@ -1,4 +1,5 @@
 import {Globe, Layers} from 'lucide-react';
+import {getTranslations} from '../core/i18n';
 import type {ActiveTab} from '../core/types';
 
 interface MobileBottomNavProps {
@@ -6,19 +7,20 @@ interface MobileBottomNavProps {
   onSelectTab: (tab: ActiveTab) => void;
 }
 
-const ITEMS: Array<{id: ActiveTab; label: string; icon: typeof Layers}> = [
-  {id: 'mods', label: 'Mod Installate', icon: Layers},
-  {id: 'catalog', label: 'Catalogo Mod', icon: Globe},
-];
-
 export function MobileBottomNav({activeTab, onSelectTab}: MobileBottomNavProps) {
+  const t = getTranslations();
+  const items: Array<{id: ActiveTab; label: string; icon: typeof Layers}> = [
+    {id: 'mods', label: t.installedModsLabel, icon: Layers},
+    {id: 'catalog', label: t.modCatalogLabel, icon: Globe},
+  ];
+
   return (
     <nav
-      aria-label="Navigazione mobile"
+      aria-label="Mobile navigation"
       className="fixed bottom-0 left-0 right-0 z-40 border-t border-slate-300/30 bg-[#02091d]/95 backdrop-blur-md md:hidden"
     >
       <div className="grid h-14 grid-cols-2 items-center pb-safe">
-        {ITEMS.map((item) => {
+        {items.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
           return (

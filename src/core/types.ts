@@ -145,6 +145,7 @@ export interface GameBananaFile {
   md5: string;
   isZip: boolean;
   isSevenZip?: boolean;
+  isRar?: boolean;
   mayContainDll: boolean;
 }
 

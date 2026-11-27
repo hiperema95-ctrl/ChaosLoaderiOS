@@ -154,7 +154,25 @@ test('stageInstallMod prevents duplicate folders when reinstalling same GameBana
   assert.equal(updated[0].version, '1.2.2');
 });
 
-test('repository contains native iOS PLzmaSDK .7z extractor, direct persistent workspace, screenshot previews, stable detail sheet, and ONLY EdgyiOS', async () => {
+test('region-based localization resolves IT, EN, ES, FR, DE, PT, JA and multi-lingual CH/CA cleanly', async () => {
+  const {resolveLanguageFromLocale, getTranslations} = await import('./i18n');
+  assert.equal(resolveLanguageFromLocale('it-IT'), 'it');
+  assert.equal(resolveLanguageFromLocale('en-IT'), 'it');
+  assert.equal(resolveLanguageFromLocale('en-US'), 'en');
+  assert.equal(resolveLanguageFromLocale('en-GB'), 'en');
+  assert.equal(resolveLanguageFromLocale('es-ES'), 'es');
+  assert.equal(resolveLanguageFromLocale('es-MX'), 'es');
+  assert.equal(resolveLanguageFromLocale('fr-FR'), 'fr');
+  assert.equal(resolveLanguageFromLocale('de-DE'), 'de');
+  assert.equal(resolveLanguageFromLocale('pt-BR'), 'pt');
+  assert.equal(resolveLanguageFromLocale('ja-JP'), 'ja');
+  assert.equal(resolveLanguageFromLocale('it-CH'), 'it');
+  assert.equal(resolveLanguageFromLocale('fr-CA'), 'fr');
+  assert.equal(getTranslations('en').downloadBtn, 'Download');
+  assert.equal(getTranslations('it').downloadBtn, 'Scarica');
+});
+
+test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, region L10n, BGM MP3, silent save, and ONLY EdgyiOS', async () => {
   const fs = await import('node:fs');
   const required = [
     '.github/workflows/build-ios-ipa.yml',
@@ -162,7 +180,9 @@ test('repository contains native iOS PLzmaSDK .7z extractor, direct persistent w
     'ios/Info.plist',
     'ios/Entitlements.plist',
     'ios/AppIcon.jpg',
+    'ios/Resources/bgm_lofi.mp3',
     'ios/Sources/SonicModManagerApp.swift',
+    'ios/Sources/Localization.swift',
     'ios/Sources/SA1Theme.swift',
     'ios/Sources/Models.swift',
     'ios/Sources/ZipHelper.swift',
@@ -176,15 +196,21 @@ test('repository contains native iOS PLzmaSDK .7z extractor, direct persistent w
 
   const yml = fs.readFileSync('.github/workflows/build-ios-ipa.yml', 'utf8');
   assert.ok(yml.includes('PLzmaSDK'), 'Workflow must fetch PLzmaSDK for native .7z extraction');
+  assert.ok(yml.includes('Unrar.swift'), 'Workflow must fetch Unrar.swift for native .rar extraction');
+  assert.ok(yml.includes('bgm_lofi.mp3'), 'Workflow must ensure bgm_lofi.mp3 is bundled');
   assert.ok(yml.includes('xcodegen generate'));
   assert.ok(yml.includes('plutil -replace CFBundleExecutable'));
 
   const projectYml = fs.readFileSync('ios/project.yml', 'utf8');
   assert.ok(projectYml.includes('PLzmaSDK'));
+  assert.ok(projectYml.includes('Unrar'));
+  assert.ok(projectYml.includes('Resources'));
   assert.equal(/\n\s+info:\s*\n/.test(projectYml), false);
 
   const zipHelperSwift = fs.readFileSync('ios/Sources/ZipHelper.swift', 'utf8');
   assert.ok(zipHelperSwift.includes('PLzmaSDK.Decoder'), 'ZipHelper must decode .7z archives via PLzmaSDK');
+  assert.ok(zipHelperSwift.includes('Unrar.Archive'), 'ZipHelper must decode .rar archives via Unrar.swift');
+  assert.ok(zipHelperSwift.includes('0x52, bytes[1] == 0x61, bytes[2] == 0x72'), 'ZipHelper must detect RAR4/RAR5 magic bytes');
   assert.ok(zipHelperSwift.includes('breadthFirstFindModIni'), 'ZipHelper must normalize nested mod.ini root');
   assert.ok(zipHelperSwift.includes('NSFileCoordinator'), 'ZipHelper must use NSFileCoordinator for safe writes');
 
@@ -192,6 +218,7 @@ test('repository contains native iOS PLzmaSDK .7z extractor, direct persistent w
   assert.ok(modelsSwift.includes('struct GBModDetail: Identifiable'), 'GBModDetail must conform directly to Identifiable');
   assert.ok(modelsSwift.includes('var id: Int { summary.id }'), 'GBModDetail must use stable summary.id');
   assert.ok(modelsSwift.includes('let screenshots: [String]'), 'GBModDetail must carry preview screenshots');
+  assert.ok(modelsSwift.includes('let isRar: Bool'), 'GBModFile must track .rar archives');
   assert.equal(modelsSwift.includes('case folderSelect'), false, 'Step 2 folderSelect must be eliminated');
 
   const storeSwift = fs.readFileSync('ios/Sources/ModManagerStore.swift', 'utf8');
@@ -208,6 +235,11 @@ test('repository contains native iOS PLzmaSDK .7z extractor, direct persistent w
   assert.ok(docPickerSwift.includes('NativeDocumentPickerPresenter'), 'DocumentPicker must present directly via UIKit root VC');
   assert.ok(docPickerSwift.includes('forExporting:'), 'DocumentPicker must provide native forExporting support');
 
+  const themeSwift = fs.readFileSync('ios/Sources/SA1Theme.swift', 'utf8');
+  assert.ok(themeSwift.includes('AVAudioPlayer'), 'SA1Theme must play bundled Lo-fi BGM via AVAudioPlayer');
+  assert.ok(themeSwift.includes('bgm_lofi'), 'SA1Theme must load bgm_lofi.mp3');
+  assert.equal(themeSwift.includes('AudioServicesPlaySystemSound(1025)'), false, 'Save system chime (1025) must be removed');
+
   const viewsSwift = fs.readFileSync('ios/Sources/SA1Views.swift', 'utf8');
   assert.ok(viewsSwift.includes('Sonic06GameSelectScreen'));
   assert.ok(viewsSwift.includes('Sonic06HubScreen'));
@@ -220,12 +252,21 @@ test('repository contains native iOS PLzmaSDK .7z extractor, direct persistent w
   assert.equal(viewsSwift.includes('Sonic06BottomDescriptionBar'), false, 'Home bottom description bar must be removed');
 
   // Verify every SA1Palette.<member> used in ios/Sources exists in SA1Theme.swift
-  const themeSwift = fs.readFileSync('ios/Sources/SA1Theme.swift', 'utf8');
   const definedColors = new Set(Array.from(themeSwift.matchAll(/static let (\w+)/g), (m) => m[1]));
   for (const file of ['ios/Sources/SA1Theme.swift', 'ios/Sources/SA1Views.swift']) {
     const content = fs.readFileSync(file, 'utf8');
     for (const match of content.matchAll(/SA1Palette\.(\w+)/g)) {
       assert.ok(definedColors.has(match[1]), `Undefined SA1Palette member "${match[1]}" in ${file}`);
+    }
+  }
+
+  // Verify every L10n.<member> used across ios/Sources exists in Localization.swift
+  const l10nSwift = fs.readFileSync('ios/Sources/Localization.swift', 'utf8');
+  const definedL10n = new Set(Array.from(l10nSwift.matchAll(/static (?:var|func) (\w+)/g), (m) => m[1]));
+  for (const file of ['ios/Sources/ZipHelper.swift', 'ios/Sources/ModManagerStore.swift', 'ios/Sources/SA1Views.swift']) {
+    const content = fs.readFileSync(file, 'utf8');
+    for (const match of content.matchAll(/L10n\.(\w+)/g)) {
+      assert.ok(definedL10n.has(match[1]), `Undefined L10n member "${match[1]}" in ${file}`);
     }
   }
 

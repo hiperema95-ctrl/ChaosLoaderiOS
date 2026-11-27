@@ -3,6 +3,9 @@ import Foundation
 #if canImport(PLzmaSDK)
 import PLzmaSDK
 #endif
+#if canImport(Unrar)
+import Unrar
+#endif
 
 enum ZipExtractionError: Error, LocalizedError {
     case invalidArchive
@@ -12,22 +15,26 @@ enum ZipExtractionError: Error, LocalizedError {
     case unsafePath
     case sevenZipUnavailable
     case sevenZipFailed(String)
+    case rarUnavailable
+    case rarFailed(String)
     case emptyArchive
     case coordinationFailed(String)
     case writeVerificationFailed(String)
 
     var errorDescription: String? {
         switch self {
-        case .invalidArchive: return "Archivio ZIP non valido o danneggiato."
-        case .unsupportedCompression(let method): return "Metodo di compressione ZIP non supportato (\(method))."
-        case .unsupportedArchiveFormat(let ext): return "Formato archivio .\(ext) non supportato (supportati .zip e .7z)."
-        case .inflateFailed: return "Impossibile decomprimere un file dell'archivio ZIP."
-        case .unsafePath: return "Percorso file non sicuro rilevato nell'archivio."
-        case .sevenZipUnavailable: return "Libreria PLzmaSDK non collegata per archivi .7z."
-        case .sevenZipFailed(let reason): return "Errore estrazione .7z: \(reason)"
-        case .emptyArchive: return "L'archivio estratto non contiene alcun file."
-        case .coordinationFailed(let reason): return "Accesso coordinato iOS fallito: \(reason)"
-        case .writeVerificationFailed(let path): return "Verifica scrittura fallita: i file non risultano presenti in \(path)."
+        case .invalidArchive: return L10n.errInvalidArchive
+        case .unsupportedCompression(let method): return L10n.errUnsupportedCompression(method)
+        case .unsupportedArchiveFormat(let ext): return L10n.errUnsupportedFormat(ext)
+        case .inflateFailed: return L10n.errInflateFailed
+        case .unsafePath: return L10n.errUnsafePath
+        case .sevenZipUnavailable: return L10n.errSevenZipUnavailable
+        case .sevenZipFailed(let reason): return L10n.errSevenZipFailed(reason)
+        case .rarUnavailable: return L10n.errRarUnavailable
+        case .rarFailed(let reason): return L10n.errRarFailed(reason)
+        case .emptyArchive: return L10n.errEmptyArchive
+        case .coordinationFailed(let reason): return L10n.errCoordinationFailed(reason)
+        case .writeVerificationFailed(let path): return L10n.errWriteVerificationFailed(path)
         }
     }
 }
@@ -201,17 +208,20 @@ private final class SevenZipProgressBridge: PLzmaSDK.DecoderDelegate {
 }
 #endif
 
-/// Unified native archive installer supporting both .7z (via streaming PLzmaSDK) and .zip (via PureSwiftZipExtractor).
-/// Uses NSFileCoordinator + file-by-file verified writing so external iOS FileProvider folders
-/// (like Feather's `Su iPhone -> EdgyiOS -> ShadowRecomp/mods`) always receive every real mod file cleanly.
+/// Unified native archive installer supporting .7z (PLzmaSDK), .rar/.rar5 (Unrar.swift), and .zip (PureSwiftZipExtractor).
+/// Uses NSFileCoordinator + file-by-file verified writing so external iOS folders always receive every real mod file cleanly.
 enum ModArchiveInstaller {
     static func detectArchiveKind(url: URL) -> String {
         if let handle = try? FileHandle(forReadingFrom: url) {
-            let header = (try? handle.read(upToCount: 6)) ?? Data()
+            let header = (try? handle.read(upToCount: 8)) ?? Data()
             try? handle.close()
             let bytes = [UInt8](header)
             if bytes.count >= 6, bytes[0] == 0x37, bytes[1] == 0x7A, bytes[2] == 0xBC, bytes[3] == 0xAF, bytes[4] == 0x27, bytes[5] == 0x1C {
                 return "7z"
+            }
+            // RAR4 ("Rar!\x1A\x07\x00") and RAR5 ("Rar!\x1A\x07\x01\x00")
+            if bytes.count >= 6, bytes[0] == 0x52, bytes[1] == 0x61, bytes[2] == 0x72, bytes[3] == 0x21, bytes[4] == 0x1A, bytes[5] == 0x07 {
+                return "rar"
             }
             if bytes.count >= 4, bytes[0] == 0x50, bytes[1] == 0x4B {
                 return "zip"
@@ -220,7 +230,7 @@ enum ModArchiveInstaller {
         return url.pathExtension.lowercased()
     }
 
-    /// Extracts `.7z` or `.zip` into a temporary directory, locates the true `mod.ini` folder,
+    /// Extracts `.7z`, `.rar`, or `.zip` into a temporary directory, locates the true `mod.ini` folder,
     /// copies every file using NSFileCoordinator into `modsRoot/<folderName>`, and verifies on disk.
     static func extractAndInstall(
         archiveURL: URL,
@@ -248,11 +258,11 @@ enum ModArchiveInstaller {
                 let decoder = try PLzmaSDK.Decoder(stream: inStream, fileType: .sevenZ, delegate: bridge)
                 let opened = try decoder.open()
                 guard opened else {
-                    throw ZipExtractionError.sevenZipFailed("Impossibile aprire l'archivio .7z")
+                    throw ZipExtractionError.sevenZipFailed("Open failed")
                 }
                 let ok = try decoder.extract(to: outPath)
                 guard ok else {
-                    throw ZipExtractionError.sevenZipFailed("Estrazione .7z interrotta")
+                    throw ZipExtractionError.sevenZipFailed("Extraction interrupted")
                 }
             } catch let err as ZipExtractionError {
                 throw err
@@ -262,13 +272,73 @@ enum ModArchiveInstaller {
             #else
             throw ZipExtractionError.sevenZipUnavailable
             #endif
+        } else if kind == "rar" {
+            #if canImport(Unrar)
+            do {
+                let archive = try Unrar.Archive(fileURL: archiveURL)
+                let allEntries = try archive.entries()
+                let fileEntries = allEntries.filter { entry in
+                    if entry.directory { return false }
+                    let norm = entry.fileName.replacingOccurrences(of: "\\", with: "/")
+                    return !norm.isEmpty && !norm.hasPrefix("__MACOSX/") && !norm.hasSuffix("/.DS_Store") && norm != ".DS_Store"
+                }
+
+                let canonicalStaging = stagingDir.standardizedFileURL.path
+                let total = max(1, fileEntries.count)
+
+                for (idx, entry) in fileEntries.enumerated() {
+                    var rel = entry.fileName.replacingOccurrences(of: "\\", with: "/")
+                    while rel.hasPrefix("/") { rel.removeFirst() }
+                    if rel.isEmpty || rel.contains("..") {
+                        throw ZipExtractionError.unsafePath
+                    }
+
+                    let outURL = stagingDir.appendingPathComponent(rel).standardizedFileURL
+                    guard outURL.path.hasPrefix(canonicalStaging) else {
+                        throw ZipExtractionError.unsafePath
+                    }
+
+                    try fm.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    fm.createFile(atPath: outURL.path, contents: nil)
+                    let handle = try FileHandle(forWritingTo: outURL)
+                    var writeError: Error?
+
+                    do {
+                        try archive.extract(entry) { chunk, _ in
+                            guard writeError == nil, !chunk.isEmpty else { return }
+                            do {
+                                try handle.write(contentsOf: chunk)
+                            } catch {
+                                writeError = error
+                            }
+                        }
+                    } catch {
+                        try? handle.close()
+                        throw error
+                    }
+
+                    try handle.close()
+                    if let writeError = writeError {
+                        throw writeError
+                    }
+
+                    onProgress((Double(idx + 1) / Double(total)) * 0.72)
+                }
+            } catch let err as ZipExtractionError {
+                throw err
+            } catch {
+                throw ZipExtractionError.rarFailed(error.localizedDescription)
+            }
+            #else
+            throw ZipExtractionError.rarUnavailable
+            #endif
         } else if kind == "zip" {
             let data = try Data(contentsOf: archiveURL, options: .mappedIfSafe)
             _ = try PureSwiftZipExtractor.extractZip(data: data, to: stagingDir) { frac in
                 onProgress(frac * 0.72)
             }
         } else {
-            throw ZipExtractionError.unsupportedArchiveFormat(kind.isEmpty ? "sconosciuto" : kind)
+            throw ZipExtractionError.unsupportedArchiveFormat(kind.isEmpty ? "unknown" : kind)
         }
 
         // Locate the real mod root directory (where `mod.ini` lives), even if wrapped in `ShadowReloaded/` or `mods/ShadowReloaded/`

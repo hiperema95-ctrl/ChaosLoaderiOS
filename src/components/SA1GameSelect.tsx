@@ -1,6 +1,7 @@
 import {Volume2, VolumeX} from 'lucide-react';
 import {useEffect, useState} from 'react';
 import {COVER_IMAGES, SUPPORTED_GAMES} from '../core/games';
+import {getTranslations} from '../core/i18n';
 import {sa1Audio} from '../core/sa1Audio';
 import type {AppFlowStep, GameProfile} from '../core/types';
 
@@ -44,6 +45,7 @@ export function SA1GameSelect({
   onOpenInstalledMods,
   onOpenCatalog,
 }: Sonic06SequentialMenuProps) {
+  const t = getTranslations();
   const edgyGame = SUPPORTED_GAMES[0];
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [logoSrc, setLogoSrc] = useState<string>(COVER_IMAGES.edgyiosLogoLocal);
@@ -52,7 +54,7 @@ export function SA1GameSelect({
     setFocusedIndex(0);
   }, [step]);
 
-  const headerTitle = step === 'game-select' ? 'GAME SELECT' : 'EDGYIOS MENU';
+  const headerTitle = step === 'game-select' ? t.gameSelectHeader : t.edgyMenuHeader;
 
   const stepOptions: MenuOption[] =
     step === 'game-select'
@@ -70,7 +72,7 @@ export function SA1GameSelect({
       : [
           {
             id: 'installed-mods',
-            label: 'MOD INSTALLATE',
+            label: t.installedModsMenu,
             action: () => {
               sa1Audio.play('confirm');
               onOpenInstalledMods();
@@ -78,7 +80,7 @@ export function SA1GameSelect({
           },
           {
             id: 'catalog',
-            label: 'CATALOGO MOD',
+            label: t.modCatalogMenu,
             action: () => {
               sa1Audio.play('confirm');
               onOpenCatalog();
@@ -139,10 +141,10 @@ export function SA1GameSelect({
                     sa1Audio.play('back');
                     onBackToGameSelect();
                   }}
-                  aria-label="Indietro"
+                  aria-label={t.backHint}
                   className="rounded border border-white/35 bg-black/45 px-2 py-1 text-xs font-bold tracking-wider text-white hover:bg-black/70 whitespace-nowrap shrink-0 sm:px-2.5"
                 >
-                  ←<span className="hidden sm:inline"> GIOCHI</span>
+                  ←<span className="hidden sm:inline"> {t.gamesBack}</span>
                 </button>
               )}
               <h1 className="truncate whitespace-nowrap font-display text-sm font-extrabold tracking-[0.12em] text-white drop-shadow-[0_2px_3px_rgba(0,0,0,0.75)] sm:text-2xl sm:tracking-[0.14em]">
@@ -154,11 +156,11 @@ export function SA1GameSelect({
               <button
                 type="button"
                 onClick={onToggleSound}
-                aria-label={soundMuted ? 'Attiva suoni menu' : 'Silenzia suoni menu'}
+                aria-label={soundMuted ? t.audioOn : t.audioOff}
                 className="flex min-h-[32px] items-center gap-1.5 rounded border border-white/30 bg-black/45 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-black/70 whitespace-nowrap shrink-0 sm:min-h-[34px] sm:px-3"
               >
                 {soundMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-                <span className="hidden sm:inline">{soundMuted ? 'Audio Off' : 'Audio'}</span>
+                <span className="hidden sm:inline">{soundMuted ? t.audioOff : t.audioOn}</span>
               </button>
             </div>
           </div>
@@ -174,11 +176,11 @@ export function SA1GameSelect({
           <section className={step === 'game-select' ? 'mx-auto w-full max-w-2xl lg:col-span-12' : 'lg:col-span-7'} aria-label={headerTitle}>
             <div className="mb-5 pl-1">
               <p className="font-display text-xl font-extrabold tracking-[0.14em] text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.65)] sm:text-2xl">
-                {step === 'game-select' ? 'SCEGLI GIOCO' : 'EDGYIOS'}
+                {step === 'game-select' ? t.chooseGame : 'EDGYIOS'}
               </p>
               {step === 'hub' && (
                 <p className="mt-0.5 text-xs font-medium text-sky-100/85 tabular-nums">
-                  {enabledModsCount} mod attive su {installedModsCount}
+                  {t.activeModsOf(enabledModsCount, installedModsCount)}
                 </p>
               )}
             </div>
@@ -276,14 +278,14 @@ export function SA1GameSelect({
                 <span className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-sky-400/70 bg-sky-950 text-[10px] font-bold text-sky-300">
                   A
                 </span>
-                Seleziona
+                {t.selectHint}
               </span>
               {step === 'hub' && (
                 <span className="inline-flex items-center gap-1.5 text-slate-300">
                   <span className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-rose-400/70 bg-rose-950 text-[10px] font-bold text-rose-300">
                     B
                   </span>
-                  Indietro
+                  {t.backHint}
                 </span>
               )}
             </div>
