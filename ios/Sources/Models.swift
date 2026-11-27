@@ -58,6 +58,7 @@ struct DownloadProgressInfo: Equatable {
     let progress: Double // 0.0 ... 1.0
     let downloadedBytes: Int64
     let totalBytes: Int64
+    let bytesPerSecond: Double
     let isFinished: Bool
     let errorMessage: String?
 
@@ -191,5 +192,13 @@ enum ModIniParser {
         let kb = Double(bytes) / 1024.0
         if kb < 1024.0 { return String(format: "%.1f KB", kb) }
         return String(format: "%.2f MB", kb / 1024.0)
+    }
+
+    static func formatSpeed(_ bytesPerSecond: Double) -> String {
+        guard bytesPerSecond.isFinite, bytesPerSecond > 0 else { return "0 KB/s" }
+        let kb = bytesPerSecond / 1024.0
+        if kb < 1.0 { return "\(Int(bytesPerSecond.rounded())) B/s" }
+        if kb < 1024.0 { return String(format: "%.0f KB/s", kb) }
+        return String(format: "%.2f MB/s", kb / 1024.0)
     }
 }

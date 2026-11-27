@@ -219,12 +219,21 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   assert.ok(modelsSwift.includes('var id: Int { summary.id }'), 'GBModDetail must use stable summary.id');
   assert.ok(modelsSwift.includes('let screenshots: [String]'), 'GBModDetail must carry preview screenshots');
   assert.ok(modelsSwift.includes('let isRar: Bool'), 'GBModFile must track .rar archives');
+  assert.ok(modelsSwift.includes('let bytesPerSecond: Double'), 'DownloadProgressInfo must track download speed');
+  assert.ok(modelsSwift.includes('static func formatSpeed'), 'ModIniParser must format download speed');
   assert.equal(modelsSwift.includes('case folderSelect'), false, 'Step 2 folderSelect must be eliminated');
+
+  const appSwift = fs.readFileSync('ios/Sources/SonicModManagerApp.swift', 'utf8');
+  assert.ok(appSwift.includes('handleEventsForBackgroundURLSession'), 'AppDelegate must handle background URLSession completion events');
 
   const storeSwift = fs.readFileSync('ios/Sources/ModManagerStore.swift', 'utf8');
   assert.equal(storeSwift.includes('UIApplication.shared.open'), false);
   assert.equal(storeSwift.includes('Sonic Adventure DX'), false);
   assert.equal(storeSwift.includes('UnleashedRecomp'), false);
+  assert.ok(storeSwift.includes('URLSessionConfiguration.background'), 'iOS downloader must use background URLSession so downloads survive screen lock/backgrounding');
+  assert.ok(storeSwift.includes('isDiscretionary = false'), 'Background URLSession must be non-discretionary for full speed');
+  assert.ok(storeSwift.includes('beginBackgroundTask'), 'iOS installer must request UIBackgroundTask execution time');
+  assert.ok(storeSwift.includes('NSURLSessionDownloadTaskResumeData'), 'iOS downloader must auto-resume interrupted downloads');
   assert.ok(storeSwift.includes('URLSessionDownloadDelegate'), 'iOS downloader must stream with real progress %');
   assert.ok(storeSwift.includes('connectLocalExportWorkspace'), 'iOS store must auto-activate persistent workspace');
   assert.ok(storeSwift.includes('enterEdgyiOSHub'), 'iOS store must navigate straight from Game Select to Hub');
@@ -243,6 +252,10 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   const viewsSwift = fs.readFileSync('ios/Sources/SA1Views.swift', 'utf8');
   assert.ok(viewsSwift.includes('Sonic06GameSelectScreen'));
   assert.ok(viewsSwift.includes('Sonic06HubScreen'));
+  assert.ok(viewsSwift.includes('Sonic06BottomTabBar'), 'iOS views must navigate via clean bottom tab bar');
+  assert.ok(viewsSwift.includes('ModIniParser.formatSpeed'), 'Download banner must display live download speed');
+  assert.equal(viewsSwift.includes('L10n.menuBack'), false, 'Top-bar MENU button must be removed');
+  assert.equal(viewsSwift.includes('L10n.catalogShort'), false, 'Top-bar CATALOGO button must be removed');
   assert.ok(viewsSwift.includes('ModScreenshotsCarousel'), 'ModDetailSheet must display preview screenshots');
   assert.ok(viewsSwift.includes('.sheet(item: $selectedDetail)'), 'Must bind sheet directly to stable GBModDetail');
   assert.equal(viewsSwift.includes('DetailWrapper'), false, 'DetailWrapper with random UUID() must not exist');

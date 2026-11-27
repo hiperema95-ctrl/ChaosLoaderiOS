@@ -231,6 +231,9 @@ export function GameBananaBrowser({
     const chunks: Uint8Array[] = [];
     let loadedBytes = 0;
     let lastReport = 0;
+    let lastSpeedTime = performance.now();
+    let lastSpeedBytes = 0;
+    let smoothedSpeed = 0;
 
     while (true) {
       const {done, value} = await reader.read();
@@ -239,7 +242,14 @@ export function GameBananaBrowser({
         chunks.push(value);
         loadedBytes += value.byteLength;
         const now = performance.now();
-        if (now - lastReport > 60 || (totalBytes > 0 && loadedBytes >= totalBytes)) {
+        const dtSec = (now - lastSpeedTime) / 1000;
+        if (dtSec >= 0.25) {
+          const instant = (loadedBytes - lastSpeedBytes) / dtSec;
+          smoothedSpeed = smoothedSpeed <= 0 ? instant : smoothedSpeed * 0.6 + instant * 0.4;
+          lastSpeedTime = now;
+          lastSpeedBytes = loadedBytes;
+        }
+        if (now - lastReport > 100 || (totalBytes > 0 && loadedBytes >= totalBytes)) {
           lastReport = now;
           const pct = totalBytes > 0 ? Math.min(99, Math.round((loadedBytes / totalBytes) * 100)) : 50;
           setDownloadProgress({
@@ -250,6 +260,7 @@ export function GameBananaBrowser({
             percent: pct,
             loadedBytes,
             totalBytes: Math.max(totalBytes, loadedBytes),
+            bytesPerSecond: smoothedSpeed,
           });
         }
       }
@@ -263,6 +274,7 @@ export function GameBananaBrowser({
       percent: 100,
       loadedBytes,
       totalBytes: Math.max(totalBytes, loadedBytes),
+      bytesPerSecond: 0,
       message: 'Analisi ed estrazione pacchetto mod...',
     });
 
@@ -481,9 +493,16 @@ export function GameBananaBrowser({
             </div>
 
             <div className="flex items-center gap-3">
-              <span className="font-display text-xl font-black text-sky-300 tabular-nums" data-testid="download-percent">
-                {downloadProgress.percent}%
-              </span>
+              <div className="text-right">
+                <span className="block font-display text-xl font-black text-sky-300 tabular-nums leading-none" data-testid="download-percent">
+                  {downloadProgress.percent}%
+                </span>
+                {downloadProgress.phase === 'downloading' && (downloadProgress.bytesPerSecond ?? 0) > 0 && (
+                  <span className="mt-1 block font-mono text-[11px] font-bold text-cyan-200 tabular-nums">
+                    {formatBytes(downloadProgress.bytesPerSecond ?? 0)}/s
+                  </span>
+                )}
+              </div>
               {(downloadProgress.phase === 'done' || downloadProgress.phase === 'error') && (
                 <button
                   type="button"
@@ -515,7 +534,7 @@ export function GameBananaBrowser({
             <span>
               {downloadProgress.message ||
                 (downloadProgress.totalBytes > 0
-                  ? `${formatBytes(downloadProgress.loadedBytes)} / ${formatBytes(downloadProgress.totalBytes)}`
+                  ? `${formatBytes(downloadProgress.loadedBytes)} / ${formatBytes(downloadProgress.totalBytes)}${(downloadProgress.bytesPerSecond ?? 0) > 0 ? ` · ${formatBytes(downloadProgress.bytesPerSecond ?? 0)}/s` : ''}`
                   : 'Connessione al server GameBanana...')}
             </span>
             {downloadProgress.phase === 'done' && (

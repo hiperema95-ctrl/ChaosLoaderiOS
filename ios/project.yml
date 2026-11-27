@@ -40,5 +40,5 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: Info.plist
         CODE_SIGN_ENTITLEMENTS: Entitlements.plist
-        MARKETING_VERSION: "1.6.0"
-        CURRENT_PROJECT_VERSION: "7"
+        MARKETING_VERSION: "1.7.0"
+        CURRENT_PROJECT_VERSION: "8"

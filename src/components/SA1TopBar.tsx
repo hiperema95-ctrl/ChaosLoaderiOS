@@ -1,4 +1,5 @@
-import {ArrowLeft, Save} from 'lucide-react';
+import {Save} from 'lucide-react';
+import {COVER_IMAGES} from '../core/games';
 import {getTranslations} from '../core/i18n';
 import type {ActiveTab} from '../core/types';
 
@@ -30,18 +31,22 @@ export function SA1TopBar({
       {/* Thin Sonic '06 Brushed Silver-Chrome Top Trim */}
       <div className="s06-chrome-bar h-2 w-full" />
 
-      {/* Sonic '06 Metallic Crimson Top Bar (Strict 3-Zone Contract) */}
+      {/* Sonic '06 Metallic Crimson Top Bar */}
       <div className="s06-crimson-strip border-b border-slate-300/35">
         <div className="mx-auto flex h-13 max-w-7xl items-center justify-between gap-3 px-4 sm:h-15 sm:px-6 md:gap-8">
-          {/* Zone 1: Back to EdgyiOS Menu */}
+          {/* Zone 1: Clean EdgyiOS Brand Mark */}
           <button
             type="button"
             onClick={onReturnToHub}
-            className="flex items-center gap-2 font-display text-sm font-extrabold tracking-[0.12em] text-white drop-shadow-[0_2px_3px_rgba(0,0,0,0.7)] transition-colors hover:text-sky-200 whitespace-nowrap shrink-0 sm:text-base"
-            title={t.edgyMenuHeader}
+            className="flex items-center gap-2.5 font-display text-sm font-extrabold tracking-[0.14em] text-white drop-shadow-[0_2px_3px_rgba(0,0,0,0.7)] transition-colors hover:text-sky-200 whitespace-nowrap shrink-0 sm:text-base"
+            title="EdgyiOS"
           >
-            <ArrowLeft className="h-4 w-4 shrink-0" />
-            <span>{t.edgyMenuHeader}</span>
+            <img
+              src={COVER_IMAGES.edgyiosLogoLocal}
+              alt="EdgyiOS"
+              className="h-7 w-7 rounded-md border border-slate-200/60 object-cover shadow"
+            />
+            <span>EDGYIOS</span>
           </button>
 
           {/* Zone 2: Strictly 2 main workspace sections */}

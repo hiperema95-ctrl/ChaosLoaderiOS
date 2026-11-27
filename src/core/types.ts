@@ -117,6 +117,7 @@ export interface DownloadProgressState {
   percent: number;
   loadedBytes: number;
   totalBytes: number;
+  bytesPerSecond?: number;
   message?: string;
 }
 

@@ -1,7 +1,19 @@
 import SwiftUI
+import UIKit
+
+final class SonicModAppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping () -> Void
+    ) {
+        BackgroundModDownloader.shared.registerBackgroundCompletionHandler(completionHandler)
+    }
+}
 
 @main
 struct SonicModManagerApp: App {
+    @UIApplicationDelegateAdaptor(SonicModAppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var store = ModManagerStore()
 

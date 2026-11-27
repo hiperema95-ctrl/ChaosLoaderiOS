@@ -288,13 +288,11 @@ struct Sonic06HubScreen: View {
     }
 }
 
-// MARK: - Shared Crimson Navigation Strip
+// MARK: - Shared Crimson Navigation Strip (Clean: Brand + Audio + Save only — NO MENU / CATALOGO clutter)
 
 private struct Sonic06SubNavBar: View {
-    let switchLabel: String
     let hasUnsavedChanges: Bool
-    let onBack: () -> Void
-    let onSwitch: () -> Void
+    let onBrandTap: () -> Void
     let onSave: () -> Void
     @ObservedObject private var bgm = SA1BackgroundMusic.shared
 
@@ -308,14 +306,17 @@ private struct Sonic06SubNavBar: View {
             .frame(height: 8)
 
             HStack(spacing: 10) {
-                Button(action: onBack) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.left")
-                        Text(L10n.menuBack)
-                            .font(.system(.subheadline, design: .rounded).weight(.black))
+                Button(action: onBrandTap) {
+                    HStack(spacing: 8) {
+                        EdgyLogoImage(size: 28, cornerRadius: 7)
+                        Text("EDGYIOS")
+                            .font(.system(.headline, design: .rounded).weight(.black))
+                            .tracking(1.4)
+                            .foregroundColor(.white)
+                            .shadow(color: .black.opacity(0.65), radius: 2, y: 1)
                     }
-                    .foregroundColor(.white)
                 }
+                .buttonStyle(.plain)
 
                 Spacer()
 
@@ -325,15 +326,11 @@ private struct Sonic06SubNavBar: View {
                     Image(systemName: bgm.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                         .font(.caption.weight(.bold))
                         .foregroundColor(.white)
-                        .frame(width: 30, height: 28)
+                        .frame(width: 34, height: 32)
                         .background(Color.black.opacity(0.32))
-                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 }
                 .buttonStyle(.plain)
-
-                Button(switchLabel, action: onSwitch)
-                    .font(.caption.weight(.bold))
-                    .foregroundColor(SA1Palette.cyanGlow)
 
                 Button(hasUnsavedChanges ? L10n.saveDirty : L10n.save, action: onSave)
                     .buttonStyle(SA1CobaltButtonStyle(compact: true))
@@ -348,6 +345,71 @@ private struct Sonic06SubNavBar: View {
                 )
             )
         }
+    }
+}
+
+private struct Sonic06BottomTabBar: View {
+    let activeStep: AppFlowStep
+    let modCount: Int
+    let onSelect: (AppFlowStep) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            LinearGradient(
+                colors: [SA1Palette.chromeLight.opacity(0.6), SA1Palette.chromeDark.opacity(0.5)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 1.5)
+
+            HStack(spacing: 0) {
+                tabItem(
+                    step: .installedMods,
+                    icon: "square.stack.3d.up.fill",
+                    title: modCount > 0 ? "\(L10n.installedModsMenu) (\(modCount))" : L10n.installedModsMenu
+                )
+
+                tabItem(
+                    step: .catalog,
+                    icon: "globe",
+                    title: L10n.modCatalogMenu
+                )
+            }
+            .background(SA1Palette.abyss.opacity(0.96))
+        }
+    }
+
+    private func tabItem(step: AppFlowStep, icon: String, title: String) -> some View {
+        let isSelected = activeStep == step
+        return Button {
+            if !isSelected {
+                SA1Feedback.move()
+                onSelect(step)
+            }
+        } label: {
+            VStack(spacing: 4) {
+                Rectangle()
+                    .fill(isSelected ? SA1Palette.cyanGlow : Color.clear)
+                    .frame(height: 2.5)
+                    .shadow(color: isSelected ? SA1Palette.cyanGlow.opacity(0.85) : .clear, radius: 4)
+
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(isSelected ? SA1Palette.cyanGlow : SA1Palette.mutedSky.opacity(0.75))
+                    .padding(.top, 5)
+
+                Text(title)
+                    .font(.system(size: 10, weight: .heavy, design: .rounded))
+                    .tracking(0.5)
+                    .foregroundColor(isSelected ? SA1Palette.cyanGlow : SA1Palette.mutedSky.opacity(0.8))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .padding(.bottom, 8)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -369,20 +431,21 @@ struct InstalledModsScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             Sonic06SubNavBar(
-                switchLabel: L10n.catalogShort,
                 hasUnsavedChanges: store.hasUnsavedChanges,
-                onBack: {
+                onBrandTap: {
                     SA1Feedback.move()
                     store.flowStep = .hub
-                },
-                onSwitch: {
-                    SA1Feedback.move()
-                    store.flowStep = .catalog
                 },
                 onSave: {
                     store.saveChanges()
                 }
             )
+
+            if let dl = store.downloadProgress {
+                GameBananaDownloadBanner(progress: dl) {
+                    store.downloadProgress = nil
+                }
+            }
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -392,6 +455,13 @@ struct InstalledModsScreen: View {
                     footerActionsSection
                 }
                 .padding(16)
+            }
+
+            Sonic06BottomTabBar(
+                activeStep: .installedMods,
+                modCount: store.mods.count
+            ) { next in
+                store.flowStep = next
             }
         }
         .fileImporter(
@@ -610,15 +680,10 @@ struct GameBananaScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             Sonic06SubNavBar(
-                switchLabel: L10n.modsShort(store.mods.count),
                 hasUnsavedChanges: store.hasUnsavedChanges,
-                onBack: {
+                onBrandTap: {
                     SA1Feedback.move()
                     store.flowStep = .hub
-                },
-                onSwitch: {
-                    SA1Feedback.move()
-                    store.flowStep = .installedMods
                 },
                 onSave: {
                     store.saveChanges()
@@ -637,6 +702,13 @@ struct GameBananaScreen: View {
                     catalogContentSection
                 }
                 .padding(16)
+            }
+
+            Sonic06BottomTabBar(
+                activeStep: .catalog,
+                modCount: store.mods.count
+            ) { next in
+                store.flowStep = next
             }
         }
         .task {
@@ -766,7 +838,7 @@ private struct GameBananaDownloadBanner: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(progress.phase.uppercased())
                         .font(.system(.caption2, design: .rounded).weight(.black))
@@ -777,10 +849,18 @@ private struct GameBananaDownloadBanner: View {
                         .lineLimit(1)
                 }
                 Spacer()
-                Text("\(progress.percent)%")
-                    .font(.system(.title2, design: .rounded).weight(.black))
-                    .foregroundColor(SA1Palette.cyanGlow)
-                    .monospacedDigit()
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text("\(progress.percent)%")
+                        .font(.system(.title2, design: .rounded).weight(.black))
+                        .foregroundColor(SA1Palette.cyanGlow)
+                        .monospacedDigit()
+                    if !progress.isFinished && progress.errorMessage == nil && progress.bytesPerSecond > 0 {
+                        Text(ModIniParser.formatSpeed(progress.bytesPerSecond))
+                            .font(.system(.caption2, design: .monospaced).weight(.bold))
+                            .foregroundColor(SA1Palette.cyanGlow.opacity(0.95))
+                            .monospacedDigit()
+                    }
+                }
             }
 
             ProgressView(value: progress.progress)
@@ -814,7 +894,8 @@ private struct GameBananaDownloadBanner: View {
         } else if progress.totalBytes > 0 {
             let downloaded = ModIniParser.formatBytes(progress.downloadedBytes)
             let total = ModIniParser.formatBytes(progress.totalBytes)
-            Text("\(downloaded) / \(total) · \(progress.filename)")
+            let speedSuffix = progress.bytesPerSecond > 0 ? " · \(ModIniParser.formatSpeed(progress.bytesPerSecond))" : ""
+            Text("\(downloaded) / \(total)\(speedSuffix) · \(progress.filename)")
                 .font(.system(.caption2, design: .monospaced))
                 .foregroundColor(SA1Palette.mutedSky)
                 .lineLimit(1)

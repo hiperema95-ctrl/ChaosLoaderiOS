@@ -25,7 +25,7 @@ on:
 env:
   APP_NAME: "SonicModiOS"
   BUNDLE_ID: "com.hiperema.sonicmodios.ios"
-  APP_VERSION: "1.6.0"
+  APP_VERSION: "1.7.0"
   IOS_DEPLOYMENT_TARGET: "17.0"
 
 jobs:

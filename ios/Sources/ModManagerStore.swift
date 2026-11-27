@@ -1,46 +1,100 @@
 import Foundation
 import SwiftUI
+import UIKit
 
-/// Streaming URLSession downloader that writes directly to disk (zero RAM spike on 120MB+ mods like Reloaded)
-/// and reports throttled real-time download progress (0.0 ... 1.0, bytes downloaded / total bytes).
-private final class StreamingFileDownloader: NSObject, URLSessionDownloadDelegate {
-    private var continuation: CheckedContinuation<URL, Error>?
-    private let onProgress: (Int64, Int64) -> Void
-    private var session: URLSession?
+/// Persistent iOS background URLSession downloader (`nsurlsessiond`) that keeps downloading
+/// even when the iPhone screen locks or the user switches apps, automatically resumes on transient
+/// connection drops, runs at maximum non-discretionary priority, and reports smooth real-time speed (bytes/sec).
+final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
+    static let shared = BackgroundModDownloader()
+
     private let lock = NSLock()
+    private var activeTaskId: Int?
+    private var continuation: CheckedContinuation<URL, Error>?
+    private var onProgress: ((Int64, Int64, Double) -> Void)?
+    private var backgroundCompletionHandler: (() -> Void)?
+    private var currentSourceURL: URL?
+    private var retryCount: Int = 0
+
     private var lastReportedTime: CFAbsoluteTime = 0
     private var lastReportedPercent: Int = -1
+    private var lastSpeedSampleTime: CFAbsoluteTime = 0
+    private var lastSpeedSampleBytes: Int64 = -1
+    private var smoothedSpeed: Double = 0
 
-    init(onProgress: @escaping (Int64, Int64) -> Void) {
-        self.onProgress = onProgress
+    private lazy var backgroundSession: URLSession = {
+        let bundleId = Bundle.main.bundleIdentifier ?? "com.hiperema.sonicmodios.ios"
+        let config = URLSessionConfiguration.background(withIdentifier: "\(bundleId).bgdownload.v1")
+        config.isDiscretionary = false
+        config.sessionSendsLaunchEvents = true
+        config.shouldUseExtendedBackgroundIdleMode = true
+        config.waitsForConnectivity = true
+        config.allowsCellularAccess = true
+        config.allowsExpensiveNetworkAccess = true
+        config.allowsConstrainedNetworkAccess = true
+        config.networkServiceType = .responsiveData
+        config.timeoutIntervalForRequest = 120
+        config.timeoutIntervalForResource = 60 * 60
+        config.httpMaximumConnectionsPerHost = 6
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
+    }()
+
+    private override init() {
+        super.init()
     }
 
-    func download(from url: URL) async throws -> URL {
+    func registerBackgroundCompletionHandler(_ handler: @escaping () -> Void) {
+        lock.lock()
+        backgroundCompletionHandler = handler
+        lock.unlock()
+        // Touch lazy backgroundSession so iOS reconnects delegate events immediately
+        _ = backgroundSession
+    }
+
+    func download(from url: URL, onProgress: @escaping (Int64, Int64, Double) -> Void) async throws -> URL {
         try await withCheckedThrowingContinuation { cont in
-            self.lock.lock()
-            self.continuation = cont
-            self.lock.unlock()
-
-            let config = URLSessionConfiguration.default
-            config.waitsForConnectivity = true
-            let s = URLSession(configuration: config, delegate: self, delegateQueue: nil)
-            self.session = s
-
+            let now = CFAbsoluteTimeGetCurrent()
             var req = URLRequest(url: url)
-            req.setValue("SonicModiOS/1.5 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
-            let task = s.downloadTask(with: req)
+            req.cachePolicy = .reloadIgnoringLocalCacheData
+            req.timeoutInterval = 120
+            req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) SonicModiOS/1.7", forHTTPHeaderField: "User-Agent")
+            req.setValue("*/*", forHTTPHeaderField: "Accept")
+            req.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+
+            let task = backgroundSession.downloadTask(with: req)
+            task.priority = URLSessionTask.highPriority
+
+            lock.lock()
+            self.continuation = cont
+            self.onProgress = onProgress
+            self.currentSourceURL = url
+            self.retryCount = 0
+            self.activeTaskId = task.taskIdentifier
+            self.lastReportedTime = 0
+            self.lastReportedPercent = -1
+            self.lastSpeedSampleTime = now
+            self.lastSpeedSampleBytes = 0
+            self.smoothedSpeed = 0
+            lock.unlock()
+
             task.resume()
         }
     }
 
-    private func finish(with result: Result<URL, Error>) {
+    private func finish(taskId: Int, with result: Result<URL, Error>) {
         lock.lock()
+        guard activeTaskId == taskId || activeTaskId == nil else {
+            lock.unlock()
+            return
+        }
         let cont = continuation
         continuation = nil
+        onProgress = nil
+        activeTaskId = nil
+        currentSourceURL = nil
+        retryCount = 0
         lock.unlock()
-
-        session?.finishTasksAndInvalidate()
-        session = nil
 
         guard let cont = cont else { return }
         switch result {
@@ -61,16 +115,38 @@ private final class StreamingFileDownloader: NSObject, URLSessionDownloadDelegat
             ? Int((Double(totalBytesWritten) / Double(totalBytesExpectedToWrite) * 100.0).rounded())
             : -1
 
+        var callback: ((Int64, Int64, Double) -> Void)?
+        var speedToEmit: Double = 0
+        var shouldEmit = false
+
         lock.lock()
-        let shouldEmit = (pct != lastReportedPercent) || (now - lastReportedTime >= 0.12) || (totalBytesExpectedToWrite > 0 && totalBytesWritten >= totalBytesExpectedToWrite)
-        if shouldEmit {
-            lastReportedTime = now
-            lastReportedPercent = pct
+        if activeTaskId == downloadTask.taskIdentifier {
+            if lastSpeedSampleBytes < 0 {
+                lastSpeedSampleBytes = totalBytesWritten
+                lastSpeedSampleTime = now
+            } else {
+                let dt = now - lastSpeedSampleTime
+                if dt >= 0.25 {
+                    let delta = max(0, totalBytesWritten - lastSpeedSampleBytes)
+                    let instant = Double(delta) / dt
+                    smoothedSpeed = smoothedSpeed <= 0 ? instant : (smoothedSpeed * 0.6 + instant * 0.4)
+                    lastSpeedSampleTime = now
+                    lastSpeedSampleBytes = totalBytesWritten
+                }
+            }
+
+            if (pct != lastReportedPercent) || (now - lastReportedTime >= 0.2) || (totalBytesExpectedToWrite > 0 && totalBytesWritten >= totalBytesExpectedToWrite) {
+                lastReportedTime = now
+                lastReportedPercent = pct
+                shouldEmit = true
+                callback = onProgress
+                speedToEmit = smoothedSpeed
+            }
         }
         lock.unlock()
 
-        if shouldEmit {
-            onProgress(totalBytesWritten, totalBytesExpectedToWrite)
+        if shouldEmit, let cb = callback {
+            cb(totalBytesWritten, totalBytesExpectedToWrite, speedToEmit)
         }
     }
 
@@ -79,6 +155,16 @@ private final class StreamingFileDownloader: NSObject, URLSessionDownloadDelegat
         downloadTask: URLSessionDownloadTask,
         didFinishDownloadingTo location: URL
     ) {
+        if let http = downloadTask.response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            let err = NSError(
+                domain: NSURLErrorDomain,
+                code: http.statusCode,
+                userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"]
+            )
+            finish(taskId: downloadTask.taskIdentifier, with: .failure(err))
+            return
+        }
+
         let fm = FileManager.default
         let ext = downloadTask.response?.suggestedFilename.flatMap { URL(fileURLWithPath: $0).pathExtension } ?? ""
         let fileName = "SonicModDL_\(UUID().uuidString)\(ext.isEmpty ? "" : ".\(ext)")"
@@ -88,15 +174,66 @@ private final class StreamingFileDownloader: NSObject, URLSessionDownloadDelegat
                 try fm.removeItem(at: stableTemp)
             }
             try fm.moveItem(at: location, to: stableTemp)
-            finish(with: .success(stableTemp))
+            finish(taskId: downloadTask.taskIdentifier, with: .success(stableTemp))
         } catch {
-            finish(with: .failure(error))
+            finish(taskId: downloadTask.taskIdentifier, with: .failure(error))
         }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        if let error = error {
-            finish(with: .failure(error))
+        guard let error = error else { return }
+        let nsErr = error as NSError
+
+        // Attempt seamless resume from partial data if the connection dropped or app transitioned to background
+        lock.lock()
+        let isCurrent = (activeTaskId == task.taskIdentifier)
+        let canRetry = isCurrent && retryCount < 3
+        let srcURL = currentSourceURL
+        if canRetry {
+            if let resumeData = nsErr.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
+                retryCount += 1
+                let resumed = session.downloadTask(withResumeData: resumeData)
+                resumed.priority = URLSessionTask.highPriority
+                activeTaskId = resumed.taskIdentifier
+                lastSpeedSampleBytes = -1
+                lastSpeedSampleTime = CFAbsoluteTimeGetCurrent()
+                lock.unlock()
+                resumed.resume()
+                return
+            } else if nsErr.code == NSURLErrorNetworkConnectionLost, let url = srcURL {
+                retryCount += 1
+                var req = URLRequest(url: url)
+                req.cachePolicy = .reloadIgnoringLocalCacheData
+                req.timeoutInterval = 120
+                req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) SonicModiOS/1.7", forHTTPHeaderField: "User-Agent")
+                req.setValue("*/*", forHTTPHeaderField: "Accept")
+                req.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+                let restarted = session.downloadTask(with: req)
+                restarted.priority = URLSessionTask.highPriority
+                activeTaskId = restarted.taskIdentifier
+                lastSpeedSampleBytes = 0
+                lastSpeedSampleTime = CFAbsoluteTimeGetCurrent()
+                smoothedSpeed = 0
+                lock.unlock()
+                restarted.resume()
+                return
+            }
+        }
+        lock.unlock()
+
+        finish(taskId: task.taskIdentifier, with: .failure(error))
+    }
+
+    func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        lock.lock()
+        let handler = backgroundCompletionHandler
+        backgroundCompletionHandler = nil
+        lock.unlock()
+
+        if let handler = handler {
+            DispatchQueue.main.async {
+                handler()
+            }
         }
     }
 }
@@ -150,8 +287,26 @@ final class ModManagerStore: ObservableObject {
     @Published var lastSaveSummary: String = ""
     @Published var lastErrorAlert: String?
 
+    private var activeBackgroundTaskId: UIBackgroundTaskIdentifier = .invalid
+
     init() {
         connectLocalExportWorkspace(navigateToHub: false)
+    }
+
+    private func beginInstallBackgroundTask() {
+        endInstallBackgroundTask()
+        activeBackgroundTaskId = UIApplication.shared.beginBackgroundTask(withName: "SonicModInstall") { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.endInstallBackgroundTask()
+            }
+        }
+    }
+
+    private func endInstallBackgroundTask() {
+        if activeBackgroundTaskId != .invalid {
+            UIApplication.shared.endBackgroundTask(activeBackgroundTaskId)
+            activeBackgroundTaskId = .invalid
+        }
     }
 
     var isDownloadingOrExtracting: Bool {
@@ -568,6 +723,14 @@ final class ModManagerStore: ObservableObject {
             ? L10n.phaseExtractingRar
             : (file.isSevenZip ? L10n.phaseExtracting7z : L10n.phaseExtractingZip)
 
+        // Keep screen awake during active download/extraction and ask iOS for extra background execution time
+        UIApplication.shared.isIdleTimerDisabled = true
+        beginInstallBackgroundTask()
+        defer {
+            UIApplication.shared.isIdleTimerDisabled = false
+            endInstallBackgroundTask()
+        }
+
         downloadProgress = DownloadProgressInfo(
             modId: summary.id,
             modName: summary.name,
@@ -576,12 +739,13 @@ final class ModManagerStore: ObservableObject {
             progress: 0.0,
             downloadedBytes: 0,
             totalBytes: expectedTotal,
+            bytesPerSecond: 0,
             isFinished: false,
             errorMessage: nil
         )
 
         do {
-            let downloader = StreamingFileDownloader { [weak self] written, expected in
+            let downloadedFileURL = try await BackgroundModDownloader.shared.download(from: dlURL) { [weak self] written, expected, speed in
                 let total = expected > 0 ? expected : expectedTotal
                 let frac = total > 0 ? min(0.99, Double(written) / Double(total)) : 0.25
                 Task { @MainActor [weak self] in
@@ -593,13 +757,12 @@ final class ModManagerStore: ObservableObject {
                         progress: frac,
                         downloadedBytes: written,
                         totalBytes: max(total, written),
+                        bytesPerSecond: speed,
                         isFinished: false,
                         errorMessage: nil
                     )
                 }
             }
-
-            let downloadedFileURL = try await downloader.download(from: dlURL)
             defer { try? FileManager.default.removeItem(at: downloadedFileURL) }
 
             downloadProgress = DownloadProgressInfo(
@@ -610,6 +773,7 @@ final class ModManagerStore: ObservableObject {
                 progress: 0.02,
                 downloadedBytes: expectedTotal,
                 totalBytes: expectedTotal,
+                bytesPerSecond: 0,
                 isFinished: false,
                 errorMessage: nil
             )
@@ -632,6 +796,7 @@ final class ModManagerStore: ObservableObject {
                             progress: extractFrac,
                             downloadedBytes: expectedTotal,
                             totalBytes: expectedTotal,
+                            bytesPerSecond: 0,
                             isFinished: false,
                             errorMessage: nil
                         )
@@ -663,6 +828,7 @@ final class ModManagerStore: ObservableObject {
                 progress: 1.0,
                 downloadedBytes: expectedTotal,
                 totalBytes: expectedTotal,
+                bytesPerSecond: 0,
                 isFinished: true,
                 errorMessage: nil
             )
@@ -676,6 +842,7 @@ final class ModManagerStore: ObservableObject {
                 progress: 0.0,
                 downloadedBytes: 0,
                 totalBytes: expectedTotal,
+                bytesPerSecond: 0,
                 isFinished: true,
                 errorMessage: error.localizedDescription
             )
