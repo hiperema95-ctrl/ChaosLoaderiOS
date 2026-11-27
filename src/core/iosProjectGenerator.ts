@@ -345,10 +345,6 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: Sources
-    info:
-      path: Info.plist
-    entitlements:
-      path: Entitlements.plist
     settings:
       base:
         PRODUCT_NAME: SonicModiOS
@@ -359,6 +355,7 @@ targets:
         AD_HOC_CODE_SIGNING_ALLOWED: NO
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: Info.plist
+        CODE_SIGN_ENTITLEMENTS: Entitlements.plist
 `;
 
   const entitlementsPlist = `<?xml version="1.0" encoding="UTF-8"?>
@@ -430,6 +427,9 @@ jobs:
           rm -rf Payload && mkdir -p "Payload/\${APP_NAME}.app"
           cp -R "\${APP_BUNDLE}/." "Payload/\${APP_NAME}.app/"
           cp ios/Info.plist "Payload/\${APP_NAME}.app/Info.plist"
+          plutil -replace CFBundleExecutable -string "\${APP_NAME}" "Payload/\${APP_NAME}.app/Info.plist"
+          plutil -replace CFBundleName -string "\${APP_NAME}" "Payload/\${APP_NAME}.app/Info.plist"
+          plutil -replace CFBundleDisplayName -string "\${APP_NAME}" "Payload/\${APP_NAME}.app/Info.plist"
           rm -rf "Payload/\${APP_NAME}.app/_CodeSignature"
           ldid -Sios/Entitlements.plist "Payload/\${APP_NAME}.app/\${APP_NAME}"
           zip -qry "\${APP_NAME}-iOS-v\${APP_VERSION}-Unsigned.ipa" Payload

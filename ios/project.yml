@@ -12,10 +12,6 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: Sources
-    info:
-      path: Info.plist
-    entitlements:
-      path: Entitlements.plist
     settings:
       base:
         PRODUCT_NAME: SonicModiOS
@@ -30,5 +26,6 @@ targets:
         ENABLE_BITCODE: NO
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: Info.plist
+        CODE_SIGN_ENTITLEMENTS: Entitlements.plist
         MARKETING_VERSION: "1.0.0"
         CURRENT_PROJECT_VERSION: "1"

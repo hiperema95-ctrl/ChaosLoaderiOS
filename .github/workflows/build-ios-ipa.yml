@@ -90,9 +90,25 @@ jobs:
           cp -R "${APP_BUNDLE}/." "Payload/${APP_NAME}.app/"
 
           cp ios/Info.plist "Payload/${APP_NAME}.app/Info.plist"
+          plutil -replace CFBundleExecutable -string "${APP_NAME}" "Payload/${APP_NAME}.app/Info.plist"
+          plutil -replace CFBundleName -string "${APP_NAME}" "Payload/${APP_NAME}.app/Info.plist"
+          plutil -replace CFBundleDisplayName -string "${APP_NAME}" "Payload/${APP_NAME}.app/Info.plist"
           plutil -replace CFBundleShortVersionString -string "${APP_VERSION}" "Payload/${APP_NAME}.app/Info.plist"
           plutil -replace CFBundleVersion -string "${GITHUB_RUN_NUMBER:-1}" "Payload/${APP_NAME}.app/Info.plist"
           plutil -replace CFBundleIdentifier -string "${BUNDLE_ID}" "Payload/${APP_NAME}.app/Info.plist"
+
+          # Verifica rigorosa: nessuna variabile Xcode non espansa (es. $(EXECUTABLE_NAME)) in Info.plist
+          if grep -q '\$(' "Payload/${APP_NAME}.app/Info.plist"; then
+            echo "::error::Trovata variabile Xcode non espansa in Payload/${APP_NAME}.app/Info.plist!"
+            cat "Payload/${APP_NAME}.app/Info.plist"
+            exit 1
+          fi
+          EXEC_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "Payload/${APP_NAME}.app/Info.plist")"
+          if [ "${EXEC_NAME}" != "${APP_NAME}" ] || [ ! -f "Payload/${APP_NAME}.app/${EXEC_NAME}" ]; then
+            echo "::error::CFBundleExecutable='${EXEC_NAME}' non corrisponde al binario in Payload/${APP_NAME}.app/"
+            ls -la "Payload/${APP_NAME}.app/"
+            exit 1
+          fi
 
           # Genera icone iOS PNG opache + Assets.car (SpringBoard + LiveContainer / Feather), come in EdgyiOS
           ICON_SRC=""

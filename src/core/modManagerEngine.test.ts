@@ -196,9 +196,17 @@ test('repository contains complete EdgyiOS-style GitHub Actions IPA workflow and
   assert.ok(yml.includes('workflow_dispatch'));
   assert.ok(yml.includes('xcodegen generate'));
   assert.ok(yml.includes('CODE_SIGNING_ALLOWED=NO'));
+  assert.ok(yml.includes('plutil -replace CFBundleExecutable'));
   assert.ok(yml.includes('ldid -Sios/Entitlements.plist'));
   assert.ok(yml.includes('actions/upload-artifact@v4'));
   assert.ok(yml.includes('gh release create'));
+
+  const projectYml = fs.readFileSync('ios/project.yml', 'utf8');
+  assert.equal(/\n\s+info:\s*\n/.test(projectYml), false, 'ios/project.yml must not declare an info: block that overwrites Info.plist');
+
+  const infoPlist = fs.readFileSync('ios/Info.plist', 'utf8');
+  assert.equal(infoPlist.includes('$('), false, 'ios/Info.plist must not contain unexpanded Xcode variables');
+  assert.ok(infoPlist.includes('<string>SonicModiOS</string>'));
 
   const storeSwift = fs.readFileSync('ios/Sources/ModManagerStore.swift', 'utf8');
   assert.equal(storeSwift.includes('UIApplication.shared.open'), false);
