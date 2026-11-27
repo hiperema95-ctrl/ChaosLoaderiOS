@@ -10,15 +10,10 @@ import {SaveConfirmModal} from './components/SaveConfirmModal';
 import {COVER_IMAGES, getGameProfile} from './core/games';
 import {
   buildShadowRecompFiles,
-  createBaseBackupSnapshot,
   createDemoEdgyWorkspace,
   createInitialDisconnectedState,
-  detectEdgyIOSFiles,
-  detectSentinelFile,
-  parseModIni,
   removeMod,
   reorderMod,
-  restoreToBaseVersion,
   stageInstallMod,
   toggleCode,
   toggleMod,
@@ -27,7 +22,23 @@ import {sa1Audio} from './core/sa1Audio';
 import type {ActiveTab, AppFlowStep, GameProfile, InstalledMod, WorkspaceState} from './core/types';
 import {useOnlineStatus} from './hooks/usePWAInstall';
 
-const STORAGE_KEY = 'sonic_ios_mod_manager_state_v2';
+const STORAGE_KEY = 'sonic_ios_mod_manager_state_v3';
+
+function createPersistentWorkspace(): WorkspaceState {
+  const base = createInitialDisconnectedState();
+  return {
+    ...base,
+    directory: {
+      ...base.directory,
+      connected: true,
+      mode: 'folder',
+      folderLabel: 'Area Persistente EdgyiOS',
+      resolvedSubpath: 'ShadowRecomp',
+      containerPathHint: 'Area Persistente (Feather & LiveContainer)',
+      confidence: 'high',
+    },
+  };
+}
 
 function loadPersistedState(): WorkspaceState | null {
   try {
@@ -35,7 +46,14 @@ function loadPersistedState(): WorkspaceState | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as WorkspaceState;
     if (parsed && parsed.directory && Array.isArray(parsed.mods) && Array.isArray(parsed.codes)) {
-      return parsed;
+      return {
+        ...parsed,
+        directory: {
+          ...parsed.directory,
+          connected: true,
+          folderLabel: parsed.directory.folderLabel || 'Area Persistente EdgyiOS',
+        },
+      };
     }
   } catch {
     // Ignore storage read errors
@@ -43,26 +61,8 @@ function loadPersistedState(): WorkspaceState | null {
   return null;
 }
 
-async function writeTextToNestedPath(
-  root: FileSystemDirectoryHandle,
-  segments: string[],
-  filename: string,
-  content: string,
-) {
-  let dir = root;
-  for (const seg of segments) {
-    if (!seg) continue;
-    dir = await dir.getDirectoryHandle(seg, {create: true});
-  }
-  const fileHandle = await dir.getFileHandle(filename, {create: true});
-  const writable = await fileHandle.createWritable();
-  await writable.write(content);
-  await writable.close();
-}
-
 export default function App() {
   const isOnline = useOnlineStatus();
-  const dirHandleRef = useRef<FileSystemDirectoryHandle | null>(null);
   const stagedBlobsRef = useRef<Map<string, Blob>>(new Map());
 
   const [workspace, setWorkspace] = useState<WorkspaceState>(() => {
@@ -72,7 +72,7 @@ export default function App() {
       const params = new URLSearchParams(window.location.search);
       if (params.get('autostart') === '1') return createDemoEdgyWorkspace();
     }
-    return createInitialDisconnectedState();
+    return createPersistentWorkspace();
   });
 
   const [flowStep, setFlowStep] = useState<AppFlowStep>(() => {
@@ -85,7 +85,6 @@ export default function App() {
 
   const [soundMuted, setSoundMuted] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
-  const [wroteDirectlyToDisk, setWroteDirectlyToDisk] = useState(false);
   const [downloadingZip, setDownloadingZip] = useState(false);
 
   const activeGame = getGameProfile(workspace.activeGameId);
@@ -106,148 +105,23 @@ export default function App() {
     if (!next) sa1Audio.play('move');
   };
 
-  // Step 1 -> Step 2 (sequential flow)
+  // Step 1 -> EdgyiOS Hub directly (auto persistent workspace, no Step 2 folder picker)
   const handleSelectGame = (_game: GameProfile) => {
-    setFlowStep('folder-select');
-  };
-
-  // Step 2 -> Step 3 (folder connected -> create SINGLE base backup once -> enter 2-option Hub)
-  const handleConnectFolderFiles = async (
-    folderName: string,
-    files: FileList | Array<{relativePath: string; file: File}>,
-    dirHandle?: FileSystemDirectoryHandle,
-  ) => {
-    dirHandleRef.current = dirHandle ?? null;
-    const entries: Array<{relativePath: string; file: File}> = Array.isArray(files)
-      ? files
-      : Array.from(files).map((f) => ({
-          relativePath: (f as File & {webkitRelativePath?: string}).webkitRelativePath || f.name,
-          file: f,
-        }));
-
-    const detection = detectEdgyIOSFiles(
-      folderName,
-      entries.map((e) => e.relativePath),
+    setWorkspace((prev) =>
+      prev.directory.connected
+        ? prev
+        : {
+            ...prev,
+            directory: {
+              ...prev.directory,
+              connected: true,
+              mode: 'folder',
+              folderLabel: 'Area Persistente EdgyiOS',
+              resolvedSubpath: 'ShadowRecomp',
+              confidence: 'high',
+            },
+          },
     );
-
-    let enabledFolders = new Set<string>();
-    let enabledCodeIds = new Set<string>();
-    let configTomlText = workspace.originalConfigToml;
-
-    const defaultJsonEntry = entries.find((e) =>
-      e.relativePath.toLowerCase().endsWith('mods/.modloader/profiles/default.json'),
-    );
-    if (defaultJsonEntry) {
-      try {
-        const parsed = JSON.parse(await defaultJsonEntry.file.text()) as {
-          EnabledMods?: string[];
-          EnabledCodes?: string[];
-        };
-        if (Array.isArray(parsed.EnabledMods)) enabledFolders = new Set(parsed.EnabledMods);
-        if (Array.isArray(parsed.EnabledCodes)) enabledCodeIds = new Set(parsed.EnabledCodes);
-      } catch {
-        // Ignore malformed JSON
-      }
-    }
-
-    const configEntry = entries.find((e) => e.relativePath.toLowerCase().endsWith('config.toml'));
-    if (configEntry) {
-      try {
-        configTomlText = await configEntry.file.text();
-      } catch {
-        // Ignore unreadable config
-      }
-    }
-
-    const discoveredMods: InstalledMod[] = [];
-    for (const modFolder of detection.detectedModFolders) {
-      const iniEntry = entries.find((e) =>
-        e.relativePath.toLowerCase().endsWith(`mods/${modFolder.toLowerCase()}/mod.ini`),
-      );
-      const rawIni = iniEntry ? await iniEntry.file.text() : '';
-      const parsedIni = parseModIni(rawIni, modFolder);
-      const folderFiles = entries.filter((e) =>
-        e.relativePath.toLowerCase().includes(`mods/${modFolder.toLowerCase()}/`),
-      );
-      const hasDll =
-        Boolean(parsedIni.dllFile) ||
-        folderFiles.some((e) => e.relativePath.toLowerCase().endsWith('.dll'));
-
-      discoveredMods.push({
-        id: `mod_disk_${modFolder}`,
-        folderName: modFolder,
-        name: parsedIni.name,
-        author: parsedIni.author,
-        version: parsedIni.version,
-        description: parsedIni.description || 'Mod rilevata nella cartella EdgyiOS.',
-        category: parsedIni.category,
-        modId: parsedIni.modId,
-        enabled: enabledFolders.size > 0 ? enabledFolders.has(modFolder) : true,
-        source: 'existing',
-        gameBananaId: parsedIni.gameBananaItemId,
-        installedAt: new Date().toISOString(),
-        fileCount: Math.max(1, folderFiles.length),
-        sizeBytes: folderFiles.reduce((acc, f) => acc + f.file.size, 0),
-        hasDll,
-        hasPlayableAssets:
-          Boolean(parsedIni.modId) ||
-          folderFiles.some((e) => /\/(game\/|replace\.ini|colors\.ini)/i.test(e.relativePath)),
-        iosCompatibility: hasDll ? 'partial-no-dll' : 'full',
-        modIniRaw: rawIni,
-        assetPaths: folderFiles.map((f) => f.relativePath).slice(0, 30),
-      });
-    }
-
-    const updatedCodes = workspace.codes.map((c) => ({
-      ...c,
-      enabled: enabledCodeIds.size > 0 ? enabledCodeIds.has(c.id) : false,
-    }));
-
-    sa1Audio.play('confirm');
-    setWorkspace((prev) => ({
-      ...prev,
-      directory: detection,
-      mods: discoveredMods,
-      codes: updatedCodes,
-      baseBackup: prev.baseBackup ?? createBaseBackupSnapshot(configTomlText),
-      originalConfigToml: configTomlText,
-      hasUnsavedChanges: false,
-    }));
-    setFlowStep('hub');
-  };
-
-  const handleConnectSentinelFile = async (file: File) => {
-    const result = detectSentinelFile(file.name);
-    if (!result.valid || !result.detection) {
-      sa1Audio.play('error');
-      return {valid: false, message: result.reason};
-    }
-
-    let configTomlText = workspace.originalConfigToml;
-    if (file.name.toLowerCase().endsWith('.toml')) {
-      try {
-        configTomlText = await file.text();
-      } catch {
-        // Keep default
-      }
-    }
-
-    sa1Audio.play('confirm');
-    setWorkspace((prev) => ({
-      ...prev,
-      directory: result.detection!,
-      baseBackup: prev.baseBackup ?? createBaseBackupSnapshot(configTomlText),
-      originalConfigToml: configTomlText,
-      hasUnsavedChanges: false,
-    }));
-    setFlowStep('hub');
-    return {valid: true, message: result.reason};
-  };
-
-  const handleLoadDemo = () => {
-    dirHandleRef.current = null;
-    sa1Audio.play('confirm');
-    setWorkspace(createDemoEdgyWorkspace());
     setFlowStep('hub');
   };
 
@@ -299,100 +173,10 @@ export default function App() {
     }));
   };
 
-  const handleRestoreBaseVersion = async () => {
-    const restored = restoreToBaseVersion(workspace.codes, workspace.baseBackup);
-    stagedBlobsRef.current.clear();
-
-    if (dirHandleRef.current) {
-      try {
-        const subSegments = workspace.directory.resolvedSubpath
-          ? workspace.directory.resolvedSubpath.split('/').filter(Boolean)
-          : [];
-        const baseFiles = buildShadowRecompFiles([], restored.codes);
-        await writeTextToNestedPath(
-          dirHandleRef.current,
-          [...subSegments, 'mods', '.modloader', 'profiles'],
-          'profiles.json',
-          baseFiles.profilesJson,
-        );
-        await writeTextToNestedPath(
-          dirHandleRef.current,
-          [...subSegments, 'mods', '.modloader', 'profiles'],
-          'Default.json',
-          baseFiles.defaultProfileJson,
-        );
-        await writeTextToNestedPath(dirHandleRef.current, subSegments, 'ModsConfig.toml', baseFiles.modsConfigToml);
-        if (restored.configToml) {
-          await writeTextToNestedPath(dirHandleRef.current, subSegments, 'config.toml', restored.configToml);
-        }
-      } catch {
-        // Keep state restored cleanly
-      }
-    }
-
-    sa1Audio.play('save');
-    setWorkspace((prev) => ({
-      ...prev,
-      mods: restored.mods,
-      codes: restored.codes,
-      hasUnsavedChanges: false,
-      lastSavedAt: new Date().toISOString(),
-    }));
-  };
-
   const handleSaveChanges = async () => {
-    if (!workspace.directory.connected) return;
-
-    const generated = buildShadowRecompFiles(workspace.mods, workspace.codes);
-    const singleBase = workspace.baseBackup ?? createBaseBackupSnapshot(workspace.originalConfigToml);
-    let diskWriteOk = false;
-
-    if (dirHandleRef.current) {
-      try {
-        const subSegments = workspace.directory.resolvedSubpath
-          ? workspace.directory.resolvedSubpath.split('/').filter(Boolean)
-          : [];
-
-        // Preserve single Base Backup on disk
-        await writeTextToNestedPath(
-          dirHandleRef.current,
-          [...subSegments, 'mods', '.modloader', 'backup_base'],
-          'backup_base.json',
-          JSON.stringify(singleBase, null, 2),
-        );
-        await writeTextToNestedPath(
-          dirHandleRef.current,
-          [...subSegments, 'mods', '.modloader', 'profiles'],
-          'profiles.json',
-          generated.profilesJson,
-        );
-        await writeTextToNestedPath(
-          dirHandleRef.current,
-          [...subSegments, 'mods', '.modloader', 'profiles'],
-          'Default.json',
-          generated.defaultProfileJson,
-        );
-        await writeTextToNestedPath(dirHandleRef.current, subSegments, 'ModsConfig.toml', generated.modsConfigToml);
-
-        for (const mod of workspace.mods) {
-          await writeTextToNestedPath(
-            dirHandleRef.current,
-            [...subSegments, 'mods', mod.folderName],
-            'mod.ini',
-            mod.modIniRaw,
-          );
-        }
-        diskWriteOk = true;
-      } catch {
-        diskWriteOk = false;
-      }
-    }
-
     sa1Audio.play('save');
-    setWroteDirectlyToDisk(diskWriteOk);
     setWorkspace((prev) => ({
       ...prev,
-      baseBackup: singleBase,
       hasUnsavedChanges: false,
       lastSavedAt: new Date().toISOString(),
     }));
@@ -408,10 +192,6 @@ export default function App() {
       zip.file('mods/.modloader/profiles/profiles.json', generated.profilesJson);
       zip.file('mods/.modloader/profiles/Default.json', generated.defaultProfileJson);
       zip.file('ModsConfig.toml', generated.modsConfigToml);
-
-      if (workspace.baseBackup) {
-        zip.file('mods/.modloader/backup_base/backup_base.json', JSON.stringify(workspace.baseBackup, null, 2));
-      }
 
       for (const mod of workspace.mods) {
         const blob = stagedBlobsRef.current.get(mod.folderName);
@@ -444,28 +224,19 @@ export default function App() {
     }
   };
 
-  // Steps 1, 2, 3: Sequential Sonic '06 Screens (Game Select -> Folder Select -> 2-Option Hub)
-  if (flowStep === 'game-select' || flowStep === 'folder-select' || flowStep === 'hub') {
+  // Sequential Sonic '06 Screens: Game Select -> EdgyiOS Hub (auto persistent area)
+  if (flowStep === 'game-select' || flowStep === 'hub') {
     return (
       <SA1GameSelect
         step={flowStep}
-        directory={workspace.directory}
         installedModsCount={workspace.mods.length}
         enabledModsCount={workspace.mods.filter((m) => m.enabled).length}
-        hasBaseBackup={Boolean(workspace.baseBackup)}
-        baseBackupDate={workspace.baseBackup?.createdAt ?? null}
         soundMuted={soundMuted}
         onToggleSound={handleToggleSound}
         onSelectGame={handleSelectGame}
-        onConnectFolderFiles={handleConnectFolderFiles}
-        onConnectSentinelFile={handleConnectSentinelFile}
-        onLoadDemo={handleLoadDemo}
-        onProceedToHub={() => setFlowStep('hub')}
         onBackToGameSelect={() => setFlowStep('game-select')}
-        onChangeFolder={() => setFlowStep('folder-select')}
         onOpenInstalledMods={() => setFlowStep('mods')}
         onOpenCatalog={() => setFlowStep('catalog')}
-        onRestoreBaseVersion={() => void handleRestoreBaseVersion()}
       />
     );
   }
@@ -502,7 +273,7 @@ export default function App() {
                 {activeTab === 'mods' ? 'MOD INSTALLATE' : 'CATALOGO MOD'} · {activeGame.title.toUpperCase()}
               </h1>
               <p className="mt-0.5 truncate text-xs text-sky-200/85 tabular-nums">
-                {workspace.directory.folderLabel} · {workspace.mods.filter((m) => m.enabled).length} mod attive
+                {workspace.mods.filter((m) => m.enabled).length} mod attive su {workspace.mods.length}
                 {workspace.hasUnsavedChanges ? ' · Modifiche da salvare' : ''}
               </p>
             </div>
@@ -532,7 +303,6 @@ export default function App() {
               onRemoveMod={handleRemoveMod}
               onImportMod={handleInstallOrImportMod}
               onToggleCode={handleToggleCode}
-              onRestoreBaseVersion={() => void handleRestoreBaseVersion()}
               onGoToCatalog={() => {
                 sa1Audio.play('move');
                 setFlowStep('catalog');
@@ -576,7 +346,7 @@ export default function App() {
         onDownloadBundleZip={handleDownloadBundleZip}
         enabledModsCount={workspace.mods.filter((m) => m.enabled).length}
         enabledCodesCount={workspace.codes.filter((c) => c.enabled).length}
-        wroteDirectlyToDisk={wroteDirectlyToDisk}
+        wroteDirectlyToDisk={false}
         downloadingZip={downloadingZip}
       />
     </div>

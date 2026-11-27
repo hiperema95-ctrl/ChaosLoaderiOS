@@ -9,7 +9,6 @@ import {
   Code2,
   ExternalLink,
   FileArchive,
-  RotateCcw,
   Search,
   SlidersHorizontal,
   Trash2,
@@ -34,7 +33,6 @@ interface InstalledModsViewProps {
   onRemoveMod: (id: string) => void;
   onImportMod: (mod: InstalledMod, archiveBlob?: Blob) => void;
   onToggleCode: (id: string) => void;
-  onRestoreBaseVersion: () => void;
   onGoToCatalog: () => void;
 }
 
@@ -47,7 +45,6 @@ export function InstalledModsView({
   onRemoveMod,
   onImportMod,
   onToggleCode,
-  onRestoreBaseVersion,
   onGoToCatalog,
 }: InstalledModsViewProps) {
   const zipInputRef = useRef<HTMLInputElement>(null);
@@ -55,7 +52,6 @@ export function InstalledModsView({
   const [filterMode, setFilterMode] = useState<'all' | 'enabled' | 'disabled'>('all');
   const [showConfigPreview, setShowConfigPreview] = useState(false);
   const [showCodesSection, setShowCodesSection] = useState(false);
-  const [confirmRestoreOpen, setConfirmRestoreOpen] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
 
@@ -464,58 +460,6 @@ export function InstalledModsView({
           </div>
         )}
       </section>
-
-      {/* Single Base Restore Footer Strip (No backup list!) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-400/25 bg-[#031032]/75 px-5 py-3.5">
-        <p className="text-xs text-sky-200/80">
-          Vuoi tornare al gioco pulito? Esiste un solo backup base per ripristinare EdgyiOS senza mod né cheat.
-        </p>
-        <button
-          type="button"
-          onClick={() => setConfirmRestoreOpen(true)}
-          className="flex min-h-[40px] items-center gap-1.5 rounded-lg border border-rose-400/50 bg-rose-950/65 px-4 py-1.5 text-xs font-bold text-rose-100 hover:bg-rose-900/80 whitespace-nowrap"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          <span>Ripristina Versione Base</span>
-        </button>
-      </div>
-
-      {confirmRestoreOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="mods-restore-base-title"
-            className="s06-panel w-full max-w-md rounded-xl p-6"
-          >
-            <h3 id="mods-restore-base-title" className="font-display text-lg font-extrabold tracking-wide text-white">
-              RIPRISTINA VERSIONE BASE
-            </h3>
-            <p className="mt-2.5 text-sm leading-relaxed text-sky-100/85">
-              Rimuoverà tutte le mod e disattiverà tutti i cheat per riportare EdgyiOS allo stato originale pulito. Le mod potrai riscaricarle quando vuoi.
-            </p>
-            <div className="mt-6 flex items-center justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setConfirmRestoreOpen(false)}
-                className="min-h-[42px] rounded-lg border border-sky-400/35 px-4 py-2 text-xs font-semibold text-sky-100 hover:bg-sky-900/50"
-              >
-                Annulla
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onRestoreBaseVersion();
-                  setConfirmRestoreOpen(false);
-                }}
-                className="s06-crimson-btn min-h-[42px] px-5 py-2 text-xs font-bold text-white"
-              >
-                Conferma Ripristino
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

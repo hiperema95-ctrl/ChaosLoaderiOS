@@ -11,8 +11,6 @@ struct SA1RootContainerView: View {
             switch store.flowStep {
             case .gameSelect:
                 Sonic06GameSelectScreen()
-            case .folderSelect:
-                Sonic06FolderSelectScreen()
             case .hub:
                 Sonic06HubScreen()
             case .installedMods:
@@ -21,38 +19,18 @@ struct SA1RootContainerView: View {
                 GameBananaScreen()
             }
         }
-        .alert("Modifiche salvate e verificate", isPresented: $store.showSaveConfirmation) {
-            if store.isLocalExportMode {
-                Button("Esporta in EdgyiOS") {
-                    store.exportModsFolderNow()
-                }
+        .alert("Modifiche salvate", isPresented: $store.showSaveConfirmation) {
+            Button("Esporta in EdgyiOS") {
+                store.exportModsFolderNow()
             }
             Button("OK", role: .cancel) {}
         } message: {
-            Text(store.lastSaveSummary.isEmpty
-                 ? "Profilo salvato in \(store.resolvedModsPathDisplay). Apri EdgyiOS manualmente per giocare."
-                 : store.lastSaveSummary)
+            Text(store.lastSaveSummary)
         }
-        .alert("Versione Base Ripristinata", isPresented: $store.showRestoreConfirmationAlert) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("EdgyiOS è stato riportato allo stato originale pulito (senza mod né cheat attivi). Potrai riscaricarli in qualsiasi momento.")
-        }
-        .alert("Errore Scrittura / Permessi iOS", isPresented: Binding(
+        .alert("Errore", isPresented: Binding(
             get: { store.lastErrorAlert != nil },
             set: { if !$0 { store.lastErrorAlert = nil } }
         )) {
-            if store.offerLocalExportOnError {
-                Button("Usa Area Persistente + Esporta") {
-                    store.lastErrorAlert = nil
-                    store.connectLocalExportWorkspace()
-                }
-            } else if !store.mods.isEmpty {
-                Button("Esporta cartella mods/") {
-                    store.lastErrorAlert = nil
-                    store.exportModsFolderNow()
-                }
-            }
             Button("OK", role: .cancel) {
                 store.lastErrorAlert = nil
             }
@@ -62,43 +40,16 @@ struct SA1RootContainerView: View {
     }
 }
 
-// MARK: - Reusable Sonic '06 Bottom Description & Chrome Bar
+// MARK: - Reusable Sonic '06 Chrome Footer & Menu Components
 
-private struct Sonic06BottomDescriptionBar: View {
-    let text: String
-
+private struct Sonic06ChromeFooter: View {
     var body: some View {
-        VStack(spacing: 0) {
-            Text(text)
-                .font(.caption.weight(.medium))
-                .foregroundColor(.white)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(
-                    LinearGradient(
-                        colors: [SA1Palette.deepCobalt, SA1Palette.royalBlue.opacity(0.85), SA1Palette.deepCobalt],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .stroke(SA1Palette.cyanGlow.opacity(0.45), lineWidth: 1)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(Color.black.opacity(0.88))
-
-            LinearGradient(
-                colors: [SA1Palette.chromeLight, SA1Palette.chromeMid, SA1Palette.chromeDark],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: 10)
-        }
+        LinearGradient(
+            colors: [SA1Palette.chromeLight, SA1Palette.chromeMid, SA1Palette.chromeDark],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .frame(height: 10)
     }
 }
 
@@ -151,33 +102,42 @@ private struct Sonic06MenuRowButton: View {
     }
 }
 
+private struct EdgyLogoImage: View {
+    let size: CGFloat
+    let cornerRadius: CGFloat
+
+    var body: some View {
+        AsyncImage(url: ModManagerStore.edgyLogoURL) { phase in
+            switch phase {
+            case .success(let image):
+                image
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            default:
+                ZStack {
+                    SA1Palette.panelTop
+                    Image(systemName: "bolt.shield.fill")
+                        .font(.title2)
+                        .foregroundColor(SA1Palette.crimsonLight)
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .stroke(SA1Palette.chromeLight.opacity(0.7), lineWidth: 1.5)
+        )
+        .shadow(color: .black.opacity(0.55), radius: 8, y: 4)
+    }
+}
+
 private struct EdgyLogoHeaderCard: View {
     let subtitle: String
 
     var body: some View {
         HStack(spacing: 14) {
-            AsyncImage(url: ModManagerStore.edgyLogoURL) { phase in
-                switch phase {
-                case .success(let image):
-                    image
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                default:
-                    ZStack {
-                        SA1Palette.panelTop
-                        Image(systemName: "bolt.shield.fill")
-                            .font(.title)
-                            .foregroundColor(SA1Palette.crimsonLight)
-                    }
-                }
-            }
-            .frame(width: 68, height: 68)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(SA1Palette.chromeLight.opacity(0.7), lineWidth: 1.5)
-            )
-            .shadow(color: .black.opacity(0.55), radius: 8, y: 4)
+            EdgyLogoImage(size: 64, cornerRadius: 14)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text("EDGYIOS")
@@ -194,159 +154,92 @@ private struct EdgyLogoHeaderCard: View {
     }
 }
 
-// MARK: - STEP 1: GAME SELECT (ONLY EdgyiOS)
+// MARK: - STEP 1: GAME SELECT (Clean, no pre-selected EdgyiOS top header, no bottom description bar)
 
 struct Sonic06GameSelectScreen: View {
     @EnvironmentObject var store: ModManagerStore
 
     var body: some View {
         VStack(spacing: 0) {
-            Sonic06HeaderChrome(title: "GAME SELECT · 1/3")
+            Sonic06HeaderChrome(title: "GAME SELECT")
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    EdgyLogoHeaderCard(subtitle: "Shadow The Hedgehog Recompiled · iOS")
-                        .padding(.top, 8)
-
+                VStack(alignment: .leading, spacing: 20) {
                     Text("SCEGLI GIOCO")
                         .font(.system(.title3, design: .rounded).weight(.black))
                         .tracking(1.6)
                         .foregroundColor(.white)
+                        .padding(.top, 10)
 
-                    Sonic06MenuRowButton(title: "EDGYIOS", isHighlighted: true) {
-                        SA1Feedback.confirm()
-                        store.flowStep = .folderSelect
-                    }
-
-                    Button("SELEZIONA EDGYIOS") {
-                        SA1Feedback.confirm()
-                        store.flowStep = .folderSelect
-                    }
-                    .buttonStyle(SA1GoldButtonStyle())
-                    .padding(.top, 4)
-                }
-                .padding(20)
-            }
-
-            Sonic06BottomDescriptionBar(
-                text: "EdgyiOS: Seleziona il gioco per collegare la cartella su Feather, LiveContainer o App File."
-            )
-        }
-    }
-}
-
-// MARK: - STEP 2: UNIVERSAL FOLDER SELECT (Feather / LiveContainer / App File)
-
-struct Sonic06FolderSelectScreen: View {
-    @EnvironmentObject var store: ModManagerStore
-    @State private var showFolderPicker = false
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Sonic06HeaderChrome(title: "SELECT FOLDER · 2/3")
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
                     Button {
-                        SA1Feedback.move()
-                        store.flowStep = .gameSelect
+                        store.enterEdgyiOSHub()
                     } label: {
-                        Label("Indietro", systemImage: "chevron.left")
-                            .font(.caption.weight(.bold))
-                            .foregroundColor(SA1Palette.cyanGlow)
-                    }
+                        HStack(spacing: 14) {
+                            Text(">>>")
+                                .font(.system(.callout, design: .monospaced).weight(.black))
+                                .foregroundColor(SA1Palette.cyanGlow)
 
-                    EdgyLogoHeaderCard(subtitle: "Compatibile con Feather e LiveContainer")
+                            EdgyLogoImage(size: 54, cornerRadius: 12)
 
-                    Text(store.statusBanner)
-                        .font(.caption)
-                        .foregroundColor(SA1Palette.mutedSky)
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .sa1Panel()
-
-                    VStack(spacing: 10) {
-                        if store.detectedLiveContainerURL != nil {
-                            Sonic06MenuRowButton(title: "EDGYIOS RILEVATO IN LIVECONTAINER", isHighlighted: true) {
-                                store.connectDetectedLiveContainer()
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("EDGYIOS")
+                                    .font(.system(.headline, design: .rounded).weight(.black))
+                                    .tracking(1.4)
+                                    .foregroundColor(.white)
+                                Text("Shadow The Hedgehog Recompiled · iOS")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundColor(SA1Palette.mutedSky)
                             }
-                        }
 
-                        if store.isConnected && store.isWriteVerified {
-                            Sonic06MenuRowButton(title: "CONTINUA (\(store.connectedFolderDisplayName))", isHighlighted: store.detectedLiveContainerURL == nil) {
-                                SA1Feedback.confirm()
-                                store.scanGameFolder()
-                                store.flowStep = .hub
-                            }
-                        }
+                            Spacer()
 
-                        Sonic06MenuRowButton(
-                            title: "SELEZIONA CARTELLA EDGYIOS (FEATHER)",
-                            isHighlighted: store.detectedLiveContainerURL == nil && !(store.isConnected && store.isWriteVerified)
-                        ) {
-                            SA1Feedback.confirm()
-                            showFolderPicker = true
+                            Image(systemName: "chevron.right")
+                                .font(.callout.weight(.bold))
+                                .foregroundColor(SA1Palette.cyanGlow)
                         }
-
-                        Sonic06MenuRowButton(
-                            title: "AREA PERSISTENTE + ESPORTA IN EDGYIOS",
-                            isHighlighted: false
-                        ) {
-                            store.connectLocalExportWorkspace()
-                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 14)
+                        .background(
+                            LinearGradient(
+                                colors: [Color.black.opacity(0.92), SA1Palette.abyss.opacity(0.88), SA1Palette.deepCobalt.opacity(0.55)],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .clipShape(SA1BevelShape(slant: 10))
+                        .overlay(
+                            SA1BevelShape(slant: 10)
+                                .stroke(SA1Palette.cyanGlow.opacity(0.6), lineWidth: 1.2)
+                        )
                     }
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Come collegare EdgyiOS su Feather e LiveContainer")
-                            .font(.caption.weight(.bold))
-                            .foregroundColor(.white)
-                        Text("• Feather: tocca \"SELEZIONA CARTELLA EDGYIOS\", entra dentro \"Su iPhone → EdgyiOS\" (o \"ShadowRecomp\") e tocca \"Apri\" in alto a destra (i file dentro sono grigi perché stai selezionando la cartella).\n• LiveContainer: se EdgyiOS è in LiveContainer viene rilevato automaticamente qui sopra; se invece EdgyiOS è su Feather e SonicModiOS è in LiveContainer, usa \"AREA PERSISTENTE + ESPORTA IN EDGYIOS\" per scaricare/estrarre le mod e salvarle in 1 tap dentro EdgyiOS → ShadowRecomp.")
-                            .font(.caption2)
-                            .foregroundColor(SA1Palette.mutedSky)
-                    }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .sa1Panel()
+                    .buttonStyle(.plain)
                 }
                 .padding(20)
             }
 
-            Sonic06BottomDescriptionBar(
-                text: "Su Feather entra in EdgyiOS e tocca Apri in alto a destra · Su LiveContainer usa rilevamento automatico o Esporta."
-            )
-        }
-        .onAppear {
-            store.autoDetectLiveContainerEdgyiOS()
-        }
-        .fileImporter(
-            isPresented: $showFolderPicker,
-            allowedContentTypes: [.folder],
-            allowsMultipleSelection: false
-        ) { result in
-            store.handleFolderImporterResult(result)
+            Sonic06ChromeFooter()
         }
     }
 }
 
-// MARK: - STEP 3: EDGYIOS MENU (2 MAIN OPTIONS + 1 SINGLE BASE RESTORE BUTTON)
+// MARK: - STEP 2: EDGYIOS MENU (Direct Persistent Area, 2 Clean Options, No Disk Banner / No Backup Card)
 
 struct Sonic06HubScreen: View {
     @EnvironmentObject var store: ModManagerStore
     @State private var selectedIndex: Int = 0
-    @State private var confirmRestore = false
 
     var body: some View {
         VStack(spacing: 0) {
-            Sonic06HeaderChrome(title: "EDGYIOS MENU · 3/3")
+            Sonic06HeaderChrome(title: "EDGYIOS MENU")
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     HStack {
                         Button {
                             SA1Feedback.move()
-                            store.flowStep = .folderSelect
+                            store.flowStep = .gameSelect
                         } label: {
-                            Label("Cambia Cartella", systemImage: "folder")
+                            Label("Giochi", systemImage: "chevron.left")
                                 .font(.caption.weight(.bold))
                                 .foregroundColor(SA1Palette.cyanGlow)
                         }
@@ -356,21 +249,8 @@ struct Sonic06HubScreen: View {
                             .foregroundColor(SA1Palette.mutedSky)
                     }
 
-                    EdgyLogoHeaderCard(subtitle: store.resolvedModsPathDisplay)
+                    EdgyLogoHeaderCard(subtitle: "Shadow The Hedgehog Recompiled · iOS")
 
-                    HStack(spacing: 8) {
-                        Image(systemName: store.isWriteVerified ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
-                            .foregroundColor(store.isWriteVerified ? SA1Palette.emerald : .yellow)
-                        Text(writeStatusText)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundColor(.white)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .sa1Panel()
-
-                    // STRICTLY TWO MAIN OPTIONS
                     VStack(spacing: 10) {
                         Sonic06MenuRowButton(title: "MOD INSTALLATE", isHighlighted: selectedIndex == 0) {
                             selectedIndex = 0
@@ -385,63 +265,26 @@ struct Sonic06HubScreen: View {
                         }
                     }
 
-                    // SINGLE BASE RESTORE BUTTON (No separate backup menu or list!)
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Backup di ripristino unico")
-                            .font(.caption.weight(.bold))
-                            .foregroundColor(.white)
-                        Text("Riporta EdgyiOS alla versione base pulita rimuovendo mod e cheat. Potrai riscaricarli in qualsiasi momento.")
-                            .font(.caption2)
-                            .foregroundColor(SA1Palette.mutedSky)
-
-                        Button(role: .destructive) {
+                    if !store.mods.isEmpty {
+                        Button {
                             SA1Feedback.move()
-                            confirmRestore = true
+                            store.exportModsFolderNow()
                         } label: {
-                            Label("Ripristina Versione Base", systemImage: "arrow.counterclockwise")
+                            Label("Esporta cartella mods/ in EdgyiOS", systemImage: "square.and.arrow.up")
                                 .font(.subheadline.weight(.bold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 10)
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(SA1Palette.crimson)
+                        .tint(SA1Palette.royalBlue)
+                        .padding(.top, 6)
                     }
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .sa1Panel()
-                    .padding(.top, 6)
                 }
                 .padding(20)
             }
 
-            Sonic06BottomDescriptionBar(
-                text: selectedIndex == 0
-                    ? "Mod Installate: Gestisci, attiva, riordina, salva le mod e gli eventuali codici di EdgyiOS."
-                    : "Catalogo Mod: Sfoglia GameBanana (inclusa Reloaded 741459) e scarica con avanzamento in percentuale."
-            )
+            Sonic06ChromeFooter()
         }
-        .confirmationDialog(
-            "Ripristinare EdgyiOS alla versione base?",
-            isPresented: $confirmRestore,
-            titleVisibility: .visible
-        ) {
-            Button("Conferma Ripristino Base", role: .destructive) {
-                store.restoreBaseVersion()
-            }
-            Button("Annulla", role: .cancel) {}
-        } message: {
-            Text("Tutte le mod installate e i cheat attivi verranno rimossi per tornare alla versione pulita.")
-        }
-    }
-
-    private var writeStatusText: String {
-        guard store.isWriteVerified else {
-            return "Verifica scrittura non confermata — riseleziona la cartella."
-        }
-        let detail = store.detectedSentinels.isEmpty
-            ? "cartella ShadowRecomp pronta"
-            : store.detectedSentinels.prefix(2).joined(separator: " · ")
-        return "Scrittura su disco verificata (\(detail))"
     }
 }
 
@@ -495,13 +338,12 @@ private struct Sonic06SubNavBar: View {
     }
 }
 
-// MARK: - SUB-VIEW A: INSTALLED MODS (+ Collapsible Codes + Save + Single Base Restore)
+// MARK: - SUB-VIEW A: INSTALLED MODS (Direct Delete per Mod, Collapsible Codes, Export to EdgyiOS)
 
 struct InstalledModsScreen: View {
     @EnvironmentObject var store: ModManagerStore
     @State private var showModImporter = false
     @State private var showCodes = false
-    @State private var confirmRestore = false
 
     private var enabledModCount: Int {
         store.mods.filter(\.enabled).count
@@ -548,18 +390,6 @@ struct InstalledModsScreen: View {
                 store.importLocalModURLs(urls)
             }
         }
-        .confirmationDialog(
-            "Ripristinare EdgyiOS alla versione base?",
-            isPresented: $confirmRestore,
-            titleVisibility: .visible
-        ) {
-            Button("Conferma Ripristino Base", role: .destructive) {
-                store.restoreBaseVersion()
-            }
-            Button("Annulla", role: .cancel) {}
-        } message: {
-            Text("Rimuoverà tutte le mod e i cheat attivi tornando alla versione pulita.")
-        }
     }
 
     private var headerSection: some View {
@@ -568,9 +398,9 @@ struct InstalledModsScreen: View {
                 Text("Mod Installate (\(enabledModCount)/\(store.mods.count))")
                     .font(.system(.title3, design: .rounded).weight(.black))
                     .foregroundColor(.white)
-                Text(store.resolvedModsPathDisplay)
-                    .font(.system(.caption2, design: .monospaced))
-                    .foregroundColor(SA1Palette.cyanGlow)
+                Text("Riordina, attiva o elimina le mod prima di esportare.")
+                    .font(.caption2)
+                    .foregroundColor(SA1Palette.mutedSky)
             }
             Spacer()
             Button("Importa") {
@@ -584,7 +414,7 @@ struct InstalledModsScreen: View {
     private var modsListSection: some View {
         if store.mods.isEmpty {
             VStack(spacing: 12) {
-                Text("Nessuna mod trovata in ShadowRecomp/mods/.")
+                Text("Nessuna mod installata al momento.")
                     .font(.subheadline)
                     .foregroundColor(SA1Palette.mutedSky)
                     .multilineTextAlignment(.center)
@@ -640,14 +470,11 @@ struct InstalledModsScreen: View {
     @ViewBuilder
     private var footerActionsSection: some View {
         if !store.mods.isEmpty {
-            let exportTitle = store.isLocalExportMode
-                ? "Esporta cartella mods/ in EdgyiOS → ShadowRecomp"
-                : "Esporta cartella mods/ (Copia su App File)"
             Button {
                 SA1Feedback.move()
                 store.exportModsFolderNow()
             } label: {
-                Label(exportTitle, systemImage: "square.and.arrow.up")
+                Label("Esporta cartella mods/ in EdgyiOS → ShadowRecomp", systemImage: "square.and.arrow.up")
                     .font(.caption.weight(.bold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
@@ -655,17 +482,6 @@ struct InstalledModsScreen: View {
             .buttonStyle(.borderedProminent)
             .tint(SA1Palette.royalBlue)
         }
-
-        Button(role: .destructive) {
-            confirmRestore = true
-        } label: {
-            Label("Ripristina Versione Base", systemImage: "arrow.counterclockwise")
-                .font(.subheadline.weight(.bold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
-        }
-        .buttonStyle(.borderedProminent)
-        .tint(SA1Palette.crimson)
     }
 }
 
@@ -771,7 +587,7 @@ private struct ShadowCodeRow: View {
     }
 }
 
-// MARK: - SUB-VIEW B: GAMEBANANA CATALOG WITH REAL 0–100% DOWNLOAD & EXTRACTION PROGRESS
+// MARK: - SUB-VIEW B: GAMEBANANA CATALOG WITH STABLE DETAIL SHEET & SCREENSHOT PREVIEWS
 
 struct GameBananaScreen: View {
     @EnvironmentObject var store: ModManagerStore
@@ -815,21 +631,18 @@ struct GameBananaScreen: View {
                 await store.fetchGameBananaCatalog(page: 1, append: false)
             }
         }
-        .sheet(item: detailSheetBinding) { wrapper in
-            ModDetailSheet(detail: wrapper.detail) { file in
+        // Uses GBModDetail's stable `id` (summary.id) directly — never recreates UUID() on download ticks!
+        .sheet(item: $selectedDetail) { detail in
+            ModDetailSheet(
+                detail: detail,
+                isDownloadBusy: store.isDownloadingOrExtracting
+            ) { file in
                 selectedDetail = nil
                 Task {
-                    await store.downloadAndInstallGameBananaMod(summary: wrapper.detail.summary, file: file)
+                    await store.downloadAndInstallGameBananaMod(summary: detail.summary, file: file)
                 }
             }
         }
-    }
-
-    private var detailSheetBinding: Binding<DetailWrapper?> {
-        Binding(
-            get: { selectedDetail.map { DetailWrapper(detail: $0) } },
-            set: { if $0 == nil { selectedDetail = nil } }
-        )
     }
 
     private var searchFiltersPanel: some View {
@@ -923,7 +736,8 @@ struct GameBananaScreen: View {
 
     private func loadModDetails(for mod: GBModSummary) {
         Task {
-            selectedDetail = await store.fetchGameBananaDetail(for: mod)
+            let fetched = await store.fetchGameBananaDetail(for: mod)
+            selectedDetail = fetched
         }
     }
 }
@@ -981,7 +795,7 @@ private struct GameBananaDownloadBanner: View {
                 .font(.caption2)
                 .foregroundColor(.red)
         } else if progress.isFinished {
-            Text("Pronta! Premi SALVA per applicarla a EdgyiOS.")
+            Text("Pronta! Premi SALVA ed esporta in EdgyiOS.")
                 .font(.caption2.weight(.semibold))
                 .foregroundColor(SA1Palette.emerald)
         } else if progress.totalBytes > 0 {
@@ -1014,13 +828,42 @@ private struct GameBananaCatalogRowCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(mod.name)
-                .font(.headline)
-                .foregroundColor(.white)
-            Text("\(mod.author) · \(mod.category) · ID \(mod.id) · \(mod.likes) like")
-                .font(.caption)
-                .foregroundColor(SA1Palette.mutedSky)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                if let thumb = mod.thumbnailUrl, let url = URL(string: thumb) {
+                    AsyncImage(url: url) { phase in
+                        switch phase {
+                        case .success(let image):
+                            image
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                        default:
+                            ZStack {
+                                SA1Palette.abyss
+                                Image(systemName: "photo")
+                                    .foregroundColor(SA1Palette.mutedSky.opacity(0.5))
+                            }
+                        }
+                    }
+                    .frame(width: 72, height: 54)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .stroke(SA1Palette.borderSky, lineWidth: 1)
+                    )
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(mod.name)
+                        .font(.headline)
+                        .foregroundColor(.white)
+                        .lineLimit(2)
+                    Text("\(mod.author) · \(mod.category) · ID \(mod.id) · \(mod.likes) like")
+                        .font(.caption)
+                        .foregroundColor(SA1Palette.mutedSky)
+                        .lineLimit(2)
+                }
+            }
 
             HStack(spacing: 10) {
                 Button(downloadLabel, action: onDownload)
@@ -1037,26 +880,92 @@ private struct GameBananaCatalogRowCard: View {
     }
 }
 
-private struct DetailWrapper: Identifiable {
-    let id = UUID()
-    let detail: GBModDetail
+private struct ModScreenshotsCarousel: View {
+    let screenshots: [String]
+    @State private var currentIndex: Int = 0
+
+    var body: some View {
+        if !screenshots.isEmpty {
+            ZStack(alignment: .bottomTrailing) {
+                TabView(selection: $currentIndex) {
+                    ForEach(Array(screenshots.enumerated()), id: \.offset) { idx, urlString in
+                        screenshotSlide(urlString: urlString)
+                            .tag(idx)
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: screenshots.count > 1 ? .automatic : .never))
+                .frame(height: 215)
+                .background(Color.black.opacity(0.45))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(SA1Palette.borderSky, lineWidth: 1)
+                )
+
+                if screenshots.count > 1 {
+                    Text("\(currentIndex + 1) / \(screenshots.count)")
+                        .font(.system(.caption2, design: .monospaced).weight(.bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.black.opacity(0.72))
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .padding(10)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func screenshotSlide(urlString: String) -> some View {
+        if let url = URL(string: urlString) {
+            AsyncImage(url: url) { phase in
+                switch phase {
+                case .success(let image):
+                    image
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
+                case .failure:
+                    VStack(spacing: 6) {
+                        Image(systemName: "photo.trianglebadge.exclamationmark")
+                            .font(.title2)
+                            .foregroundColor(SA1Palette.mutedSky)
+                        Text("Anteprima non disponibile")
+                            .font(.caption2)
+                            .foregroundColor(SA1Palette.mutedSky)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                default:
+                    ProgressView()
+                        .tint(SA1Palette.cyanGlow)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+        }
+    }
 }
 
 private struct ModDetailSheet: View {
+    @Environment(\.dismiss) private var dismiss
     let detail: GBModDetail
+    let isDownloadBusy: Bool
     let onInstallFile: (GBModFile) -> Void
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    ModScreenshotsCarousel(screenshots: detail.screenshots)
+
                     Text(detail.summary.name)
                         .font(.system(.title2, design: .rounded).weight(.black))
                         .foregroundColor(.white)
                     Text("\(detail.summary.author) · \(detail.summary.category) · ID \(detail.summary.id)")
                         .font(.caption)
                         .foregroundColor(SA1Palette.cyanGlow)
-                    Text(detail.descriptionText.prefix(500))
+                    Text(detail.descriptionText.prefix(700))
                         .font(.subheadline)
                         .foregroundColor(SA1Palette.mutedSky)
 
@@ -1082,6 +991,7 @@ private struct ModDetailSheet: View {
                                 onInstallFile(file)
                             }
                             .buttonStyle(SA1GoldButtonStyle())
+                            .disabled(isDownloadBusy)
                         }
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1093,6 +1003,14 @@ private struct ModDetailSheet: View {
             .background(SA1Palette.abyss.ignoresSafeArea())
             .navigationTitle("Dettagli Mod")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Chiudi") {
+                        dismiss()
+                    }
+                    .foregroundColor(SA1Palette.cyanGlow)
+                }
+            }
         }
     }
 }

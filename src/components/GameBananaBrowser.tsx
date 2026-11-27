@@ -2,6 +2,8 @@ import JSZip from 'jszip';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
   ExternalLink,
   Image as ImageIcon,
@@ -11,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import {useCallback, useEffect, useMemo, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {
   FALLBACK_GAMEBANANA_MODS,
   formatBytes,
@@ -59,6 +62,7 @@ export function GameBananaBrowser({
   // Detail modal & live download progress state
   const [selectedMod, setSelectedMod] = useState<GameBananaMod | null>(null);
   const [detail, setDetail] = useState<GameBananaModDetail | null>(null);
+  const [activeScreenshotIndex, setActiveScreenshotIndex] = useState(0);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgressState | null>(null);
   const [installNotice, setInstallNotice] = useState<string | null>(null);
@@ -161,6 +165,7 @@ export function GameBananaBrowser({
   const openModDetail = async (mod: GameBananaMod) => {
     setSelectedMod(mod);
     setDetail(null);
+    setActiveScreenshotIndex(0);
     setLoadingDetail(true);
     try {
       const res = await fetch(`/api/gamebanana/mod/${mod.id}?model=${encodeURIComponent(mod.modelName)}`);
@@ -786,9 +791,10 @@ export function GameBananaBrowser({
         </>
       )}
 
-      {/* Mod Detail Modal with Real GameBanana Files */}
-      {selectedMod && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+      {/* Mod Detail Modal with Real GameBanana Files & Screenshot Previews */}
+      {selectedMod &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div
             role="dialog"
             aria-modal="true"
@@ -820,10 +826,84 @@ export function GameBananaBrowser({
             {loadingDetail ? (
               <div className="flex items-center justify-center gap-3 py-12 text-sm text-sky-200">
                 <Loader2 className="h-5 w-5 animate-spin text-sky-300" />
-                <span>Recupero file e descrizione da GameBanana...</span>
+                <span>Recupero anteprime, file e descrizione da GameBanana...</span>
               </div>
             ) : (
               <div className="mt-5 space-y-5">
+                {(() => {
+                  const gallery =
+                    detail?.screenshots && detail.screenshots.length > 0
+                      ? detail.screenshots
+                      : selectedMod.thumbnailUrl
+                        ? [selectedMod.thumbnailUrl]
+                        : [];
+                  if (gallery.length === 0) return null;
+                  const safeIndex = Math.min(activeScreenshotIndex, gallery.length - 1);
+                  const activeUrl = gallery[safeIndex];
+                  return (
+                    <div className="space-y-2.5" data-testid="mod-detail-gallery">
+                      <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-sky-400/30 bg-[#020a1f]">
+                        <img
+                          src={activeUrl}
+                          alt={`Anteprima ${safeIndex + 1} di ${selectedMod.name}`}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
+                        {gallery.length > 1 && (
+                          <>
+                            <button
+                              type="button"
+                              aria-label="Immagine precedente"
+                              onClick={() =>
+                                setActiveScreenshotIndex((prev) => (prev - 1 + gallery.length) % gallery.length)
+                              }
+                              className="absolute left-2.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-white/30 bg-black/65 text-white hover:bg-black/85"
+                            >
+                              <ChevronLeft className="h-5 w-5" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Immagine successiva"
+                              onClick={() => setActiveScreenshotIndex((prev) => (prev + 1) % gallery.length)}
+                              className="absolute right-2.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-white/30 bg-black/65 text-white hover:bg-black/85"
+                            >
+                              <ChevronRight className="h-5 w-5" />
+                            </button>
+                            <span className="absolute bottom-2.5 right-2.5 rounded-md bg-black/75 px-2.5 py-1 font-mono text-xs font-bold text-white tabular-nums">
+                              {safeIndex + 1} / {gallery.length}
+                            </span>
+                          </>
+                        )}
+                      </div>
+
+                      {gallery.length > 1 && (
+                        <div className="flex gap-2 overflow-x-auto pb-1">
+                          {gallery.map((src, idx) => (
+                            <button
+                              key={`${src}-${idx}`}
+                              type="button"
+                              aria-label={`Seleziona anteprima ${idx + 1}`}
+                              onClick={() => setActiveScreenshotIndex(idx)}
+                              className={`h-14 w-24 shrink-0 overflow-hidden rounded-lg border-2 transition-opacity ${
+                                idx === safeIndex
+                                  ? 'border-sky-300 opacity-100'
+                                  : 'border-sky-400/25 opacity-65 hover:opacity-100'
+                              }`}
+                            >
+                              <img
+                                src={src}
+                                alt={`Miniatura ${idx + 1}`}
+                                referrerPolicy="no-referrer"
+                                className="h-full w-full object-cover"
+                              />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 <p className="whitespace-pre-line text-sm leading-relaxed text-sky-100/85">
                   {(detail?.description || 'Nessuna descrizione disponibile.').slice(0, 700)}
                 </p>
@@ -894,8 +974,9 @@ export function GameBananaBrowser({
               </div>
             )}
           </div>
-        </div>
-      )}
+        </div>,
+          document.body,
+        )}
     </div>
   );
 }

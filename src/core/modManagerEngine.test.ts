@@ -154,7 +154,7 @@ test('stageInstallMod prevents duplicate folders when reinstalling same GameBana
   assert.equal(updated[0].version, '1.2.2');
 });
 
-test('repository contains native iOS PLzmaSDK .7z extractor, sequential flow, single base restore, and ONLY EdgyiOS', async () => {
+test('repository contains native iOS PLzmaSDK .7z extractor, direct persistent workspace, screenshot previews, stable detail sheet, and ONLY EdgyiOS', async () => {
   const fs = await import('node:fs');
   const required = [
     '.github/workflows/build-ios-ipa.yml',
@@ -186,21 +186,22 @@ test('repository contains native iOS PLzmaSDK .7z extractor, sequential flow, si
   const zipHelperSwift = fs.readFileSync('ios/Sources/ZipHelper.swift', 'utf8');
   assert.ok(zipHelperSwift.includes('PLzmaSDK.Decoder'), 'ZipHelper must decode .7z archives via PLzmaSDK');
   assert.ok(zipHelperSwift.includes('breadthFirstFindModIni'), 'ZipHelper must normalize nested mod.ini root');
-  assert.ok(zipHelperSwift.includes('NSFileCoordinator'), 'ZipHelper must use NSFileCoordinator for external iOS FileProvider writes');
+  assert.ok(zipHelperSwift.includes('NSFileCoordinator'), 'ZipHelper must use NSFileCoordinator for safe writes');
+
+  const modelsSwift = fs.readFileSync('ios/Sources/Models.swift', 'utf8');
+  assert.ok(modelsSwift.includes('struct GBModDetail: Identifiable'), 'GBModDetail must conform directly to Identifiable');
+  assert.ok(modelsSwift.includes('var id: Int { summary.id }'), 'GBModDetail must use stable summary.id');
+  assert.ok(modelsSwift.includes('let screenshots: [String]'), 'GBModDetail must carry preview screenshots');
+  assert.equal(modelsSwift.includes('case folderSelect'), false, 'Step 2 folderSelect must be eliminated');
 
   const storeSwift = fs.readFileSync('ios/Sources/ModManagerStore.swift', 'utf8');
   assert.equal(storeSwift.includes('UIApplication.shared.open'), false);
   assert.equal(storeSwift.includes('Sonic Adventure DX'), false);
   assert.equal(storeSwift.includes('UnleashedRecomp'), false);
   assert.ok(storeSwift.includes('URLSessionDownloadDelegate'), 'iOS downloader must stream with real progress %');
-  assert.ok(storeSwift.includes('resolveEdgyGameRoot'), 'iOS store must resolve Feather & LiveContainer paths');
-  assert.ok(storeSwift.includes('autoDetectLiveContainerEdgyiOS'), 'iOS store must auto-detect EdgyiOS inside LiveContainer');
-  assert.ok(storeSwift.includes('connectLocalExportWorkspace'), 'iOS store must provide persistent local workspace + export mode');
-  assert.ok(storeSwift.includes('restoreBaseVersion'), 'iOS store must support single base restore');
-  assert.ok(storeSwift.includes('NSFileCoordinator'), 'iOS store must coordinate reads/writes with NSFileCoordinator');
-  assert.ok(storeSwift.includes('detectTemporaryCopyTrap'), 'iOS store must detect LiveContainer/iOS -Inbox temporary copies');
-  assert.ok(storeSwift.includes('verifyFolderIsWritable'), 'iOS store must verify real disk write permissions on connect');
-  assert.ok(storeSwift.includes('retainSecurityScope'), 'iOS store must hold security-scoped access alive');
+  assert.ok(storeSwift.includes('connectLocalExportWorkspace'), 'iOS store must auto-activate persistent workspace');
+  assert.ok(storeSwift.includes('enterEdgyiOSHub'), 'iOS store must navigate straight from Game Select to Hub');
+  assert.ok(storeSwift.includes('extractPreviewImages'), 'iOS store must parse GameBanana preview screenshots');
   assert.ok(storeSwift.includes('apiv11/Mod/Index'));
 
   const docPickerSwift = fs.readFileSync('ios/Sources/DocumentPicker.swift', 'utf8');
@@ -209,11 +210,24 @@ test('repository contains native iOS PLzmaSDK .7z extractor, sequential flow, si
 
   const viewsSwift = fs.readFileSync('ios/Sources/SA1Views.swift', 'utf8');
   assert.ok(viewsSwift.includes('Sonic06GameSelectScreen'));
-  assert.ok(viewsSwift.includes('Sonic06FolderSelectScreen'));
   assert.ok(viewsSwift.includes('Sonic06HubScreen'));
-  assert.ok(viewsSwift.includes('.fileImporter('), 'SA1Views must use native SwiftUI .fileImporter instead of nested .sheet DocumentPicker');
-  assert.equal(viewsSwift.includes('BackupScreen'), false, 'Separate BackupScreen menu must not exist');
-  assert.equal(viewsSwift.includes('SCEGLI FILE MARCATORE'), false, 'Broken iOS single-file picker must not appear on iOS');
+  assert.ok(viewsSwift.includes('ModScreenshotsCarousel'), 'ModDetailSheet must display preview screenshots');
+  assert.ok(viewsSwift.includes('.sheet(item: $selectedDetail)'), 'Must bind sheet directly to stable GBModDetail');
+  assert.equal(viewsSwift.includes('DetailWrapper'), false, 'DetailWrapper with random UUID() must not exist');
+  assert.equal(viewsSwift.includes('Sonic06FolderSelectScreen'), false, 'Step 2 folder select screen must be removed');
+  assert.equal(viewsSwift.includes('Ripristina Versione Base'), false, 'Backup restore UI must be removed');
+  assert.equal(viewsSwift.includes('Scrittura su disco verificata'), false, 'Disk verification banner must be removed');
+  assert.equal(viewsSwift.includes('Sonic06BottomDescriptionBar'), false, 'Home bottom description bar must be removed');
+
+  // Verify every SA1Palette.<member> used in ios/Sources exists in SA1Theme.swift
+  const themeSwift = fs.readFileSync('ios/Sources/SA1Theme.swift', 'utf8');
+  const definedColors = new Set(Array.from(themeSwift.matchAll(/static let (\w+)/g), (m) => m[1]));
+  for (const file of ['ios/Sources/SA1Theme.swift', 'ios/Sources/SA1Views.swift']) {
+    const content = fs.readFileSync(file, 'utf8');
+    for (const match of content.matchAll(/SA1Palette\.(\w+)/g)) {
+      assert.ok(definedColors.has(match[1]), `Undefined SA1Palette member "${match[1]}" in ${file}`);
+    }
+  }
 
   const {SUPPORTED_GAMES} = await import('./games');
   assert.equal(SUPPORTED_GAMES.length, 1);

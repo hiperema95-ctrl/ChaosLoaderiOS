@@ -197,11 +197,11 @@
 }
 
 .sa1-panel-enter {
-  animation: sa1PanelEnter 170ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: sa1PanelEnter 170ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .sa1-spotlight-enter {
-  animation: sa1SpotlightEnter 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: sa1SpotlightEnter 180ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 @media (prefers-reduced-motion: reduce) {

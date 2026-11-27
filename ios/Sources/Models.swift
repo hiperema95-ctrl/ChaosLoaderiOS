@@ -2,7 +2,6 @@ import Foundation
 
 enum AppFlowStep: Equatable {
     case gameSelect
-    case folderSelect
     case hub
     case installedMods
     case catalog
@@ -51,11 +50,6 @@ struct ShadowCodeRecord: Identifiable, Codable, Equatable {
     var enabled: Bool
 }
 
-struct BaseBackupRecord: Codable, Equatable {
-    let createdAt: Date
-    let originalConfigToml: String?
-}
-
 struct DownloadProgressInfo: Equatable {
     let modId: Int
     let modName: String
@@ -94,9 +88,11 @@ struct GBModFile: Identifiable, Equatable {
     let mayContainDll: Bool
 }
 
-struct GBModDetail: Equatable {
+struct GBModDetail: Identifiable, Equatable {
+    var id: Int { summary.id }
     let summary: GBModSummary
     let descriptionText: String
+    let screenshots: [String]
     let files: [GBModFile]
 }
 
