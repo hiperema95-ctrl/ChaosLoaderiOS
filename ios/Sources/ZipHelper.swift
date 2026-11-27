@@ -1,24 +1,32 @@
 import Compression
 import Foundation
+#if canImport(PLzmaSDK)
+import PLzmaSDK
+#endif
 
 enum ZipExtractionError: Error, LocalizedError {
     case invalidArchive
     case unsupportedCompression(UInt16)
+    case unsupportedArchiveFormat(String)
     case inflateFailed
     case unsafePath
+    case sevenZipUnavailable
+    case sevenZipFailed(String)
 
     var errorDescription: String? {
         switch self {
         case .invalidArchive: return "Archivio ZIP non valido o danneggiato."
         case .unsupportedCompression(let method): return "Metodo di compressione ZIP non supportato (\(method))."
+        case .unsupportedArchiveFormat(let ext): return "Formato archivio .\(ext) non supportato (supportati .zip e .7z)."
         case .inflateFailed: return "Impossibile decomprimere un file dell'archivio ZIP."
-        case .unsafePath: return "Percorso file non sicuro rilevato nell'archivio ZIP."
+        case .unsafePath: return "Percorso file non sicuro rilevato nell'archivio."
+        case .sevenZipUnavailable: return "Libreria PLzmaSDK non collegata per archivi .7z."
+        case .sevenZipFailed(let reason): return "Errore estrazione .7z: \(reason)"
         }
     }
 }
 
 /// Pure Swift ZIP extractor using Apple's built-in Compression framework (Store + Raw Deflate).
-/// Zero third-party SPM dependencies required for offline GitHub Actions builds.
 enum PureSwiftZipExtractor {
     struct Entry {
         let relativePath: String
@@ -28,32 +36,21 @@ enum PureSwiftZipExtractor {
         let localHeaderOffset: Int
     }
 
-    static func extractZip(data: Data, to destinationDirectory: URL) throws -> [String] {
+    static func extractZip(data: Data, to destinationDirectory: URL, onProgress: ((Double) -> Void)? = nil) throws -> [String] {
         let entries = try parseCentralDirectory(data: data)
         let fm = FileManager.default
         try fm.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
 
-        // Strip a redundant single top-level directory if every entry shares it
-        let nonDirPaths = entries
-            .map { $0.relativePath }
-            .filter { !$0.hasSuffix("/") && !$0.hasPrefix("__MACOSX/") }
-        let topRoots = Set(nonDirPaths.compactMap { $0.split(separator: "/").first.map(String.init) })
-        let stripPrefix: String? = (topRoots.count == 1 && nonDirPaths.allSatisfy { $0.contains("/") })
-            ? (topRoots.first! + "/")
-            : nil
-
         var writtenFiles: [String] = []
         let canonicalDest = destinationDirectory.standardizedFileURL.path
+        let total = max(1, entries.count)
 
-        for entry in entries {
+        for (index, entry) in entries.enumerated() {
             if entry.relativePath.hasPrefix("__MACOSX/") || entry.relativePath.hasSuffix("/") {
                 continue
             }
 
-            var rel = entry.relativePath
-            if let prefix = stripPrefix, rel.hasPrefix(prefix) {
-                rel = String(rel.dropFirst(prefix.count))
-            }
+            let rel = entry.relativePath
             if rel.isEmpty || rel.contains("..") {
                 throw ZipExtractionError.unsafePath
             }
@@ -67,6 +64,10 @@ enum PureSwiftZipExtractor {
             try fm.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             try fileData.write(to: outURL, options: .atomic)
             writtenFiles.append(rel)
+
+            if let onProgress = onProgress {
+                onProgress(Double(index + 1) / Double(total))
+            }
         }
 
         return writtenFiles
@@ -177,5 +178,152 @@ enum PureSwiftZipExtractor {
             return output
         }
         throw ZipExtractionError.unsupportedCompression(entry.compressionMethod)
+    }
+}
+
+#if canImport(PLzmaSDK)
+private final class SevenZipProgressBridge: PLzmaSDK.DecoderDelegate {
+    let onProgress: (Double) -> Void
+
+    init(onProgress: @escaping (Double) -> Void) {
+        self.onProgress = onProgress
+    }
+
+    func decoder(decoder: PLzmaSDK.Decoder, path: String, progress: Double) {
+        onProgress(max(0.0, min(1.0, progress)))
+    }
+}
+#endif
+
+/// Unified native archive installer supporting both .7z (via streaming PLzmaSDK) and .zip (via PureSwiftZipExtractor).
+/// Automatically locates the real `mod.ini` root inside nested archive folders so ShadowRecomp/EdgyiOS loads
+/// `mod.ini` (including `ModID=shthr.reloaded`), `game/`, `replace.ini`, `colors.ini`, and `config.ini` cleanly!
+enum ModArchiveInstaller {
+    static func detectArchiveKind(url: URL) -> String {
+        if let handle = try? FileHandle(forReadingFrom: url) {
+            let header = (try? handle.read(upToCount: 6)) ?? Data()
+            try? handle.close()
+            let bytes = [UInt8](header)
+            if bytes.count >= 6, bytes[0] == 0x37, bytes[1] == 0x7A, bytes[2] == 0xBC, bytes[3] == 0xAF, bytes[4] == 0x27, bytes[5] == 0x1C {
+                return "7z"
+            }
+            if bytes.count >= 4, bytes[0] == 0x50, bytes[1] == 0x4B {
+                return "zip"
+            }
+        }
+        return url.pathExtension.lowercased()
+    }
+
+    /// Extracts `.7z` or `.zip` into a temporary directory, locates the true `mod.ini` folder,
+    /// and installs it directly into `modsRoot/<folderName>` preserving all original mod files.
+    static func extractAndInstall(
+        archiveURL: URL,
+        intoModsRoot modsRoot: URL,
+        preferredFolderName: String,
+        onProgress: @escaping (Double) -> Void
+    ) throws -> String {
+        let fm = FileManager.default
+        let stagingDir = fm.temporaryDirectory.appendingPathComponent("SonicModExtract_\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+        defer {
+            try? fm.removeItem(at: stagingDir)
+        }
+
+        let kind = detectArchiveKind(url: archiveURL)
+        if kind == "7z" {
+            #if canImport(PLzmaSDK)
+            do {
+                let inPath = try PLzmaSDK.Path(archiveURL.path)
+                let outPath = try PLzmaSDK.Path(stagingDir.path)
+                let inStream = try PLzmaSDK.InStream(path: inPath)
+                let bridge = SevenZipProgressBridge(onProgress: onProgress)
+                let decoder = try PLzmaSDK.Decoder(stream: inStream, fileType: .sevenZ, delegate: bridge)
+                let opened = try decoder.open()
+                guard opened else {
+                    throw ZipExtractionError.sevenZipFailed("Impossibile aprire l'archivio .7z")
+                }
+                let ok = try decoder.extract(to: outPath)
+                guard ok else {
+                    throw ZipExtractionError.sevenZipFailed("Estrazione .7z interrotta")
+                }
+            } catch let err as ZipExtractionError {
+                throw err
+            } catch {
+                throw ZipExtractionError.sevenZipFailed(error.localizedDescription)
+            }
+            #else
+            throw ZipExtractionError.sevenZipUnavailable
+            #endif
+        } else if kind == "zip" {
+            let data = try Data(contentsOf: archiveURL, options: .mappedIfSafe)
+            _ = try PureSwiftZipExtractor.extractZip(data: data, to: stagingDir, onProgress: onProgress)
+        } else {
+            throw ZipExtractionError.unsupportedArchiveFormat(kind.isEmpty ? "sconosciuto" : kind)
+        }
+
+        // Locate the real mod root directory (where `mod.ini` lives), even if wrapped in `ShadowReloaded/` or `mods/ShadowReloaded/`
+        let resolvedSourceDir = findModRootDirectory(in: stagingDir)
+        let candidateFolderName: String
+        if resolvedSourceDir.standardizedFileURL == stagingDir.standardizedFileURL {
+            candidateFolderName = ModIniParser.sanitizeFolderName(preferredFolderName)
+        } else {
+            let leaf = resolvedSourceDir.lastPathComponent
+            if leaf.lowercased() == "mods" || leaf.isEmpty {
+                candidateFolderName = ModIniParser.sanitizeFolderName(preferredFolderName)
+            } else {
+                candidateFolderName = ModIniParser.sanitizeFolderName(leaf)
+            }
+        }
+
+        try fm.createDirectory(at: modsRoot, withIntermediateDirectories: true)
+        let finalDest = modsRoot.appendingPathComponent(candidateFolderName, isDirectory: true)
+        if fm.fileExists(atPath: finalDest.path) {
+            try fm.removeItem(at: finalDest)
+        }
+        try fm.copyItem(at: resolvedSourceDir, to: finalDest)
+        onProgress(1.0)
+        return candidateFolderName
+    }
+
+    private static func findModRootDirectory(in stagingDir: URL) -> URL {
+        let fm = FileManager.default
+        if let modIniDir = breadthFirstFindModIni(in: stagingDir, maxDepth: 4) {
+            return modIniDir
+        }
+
+        // Otherwise unwrap a single top-level directory if present
+        if let items = try? fm.contentsOfDirectory(at: stagingDir, includingPropertiesForKeys: [.isDirectoryKey]) {
+            let visible = items.filter { !$0.lastPathComponent.hasPrefix(".") && $0.lastPathComponent != "__MACOSX" }
+            if visible.count == 1,
+               let values = try? visible[0].resourceValues(forKeys: [.isDirectoryKey]),
+               values.isDirectory == true {
+                return visible[0]
+            }
+        }
+        return stagingDir
+    }
+
+    private static func breadthFirstFindModIni(in root: URL, maxDepth: Int) -> URL? {
+        let fm = FileManager.default
+        var queue: [(URL, Int)] = [(root, 0)]
+        while !queue.isEmpty {
+            let (dir, depth) = queue.removeFirst()
+            let directIni = dir.appendingPathComponent("mod.ini")
+            if fm.fileExists(atPath: directIni.path) {
+                return dir
+            }
+            if depth >= maxDepth { continue }
+            guard let children = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey]) else {
+                continue
+            }
+            for child in children {
+                let name = child.lastPathComponent
+                if name.hasPrefix(".") || name == "__MACOSX" { continue }
+                if let vals = try? child.resourceValues(forKeys: [.isDirectoryKey]), vals.isDirectory == true {
+                    queue.append((child, depth + 1))
+                }
+            }
+        }
+        return nil
     }
 }

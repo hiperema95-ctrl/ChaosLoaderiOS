@@ -1,5 +1,9 @@
 export type GameId = 'edgyios';
 
+export type AppFlowStep = 'game-select' | 'folder-select' | 'hub' | 'mods' | 'catalog';
+
+export type ActiveTab = 'mods' | 'catalog';
+
 export interface GameProfile {
   id: GameId;
   title: string;
@@ -24,6 +28,7 @@ export interface ModIniData {
   version: string;
   description: string;
   category: string;
+  modId?: string;
   dllFile?: string;
   gameBananaItemId?: number;
   includeDir0?: string;
@@ -39,6 +44,7 @@ export interface InstalledMod {
   version: string;
   description: string;
   category: string;
+  modId?: string;
   enabled: boolean;
   source: 'local' | 'gamebanana' | 'existing';
   gameBananaId?: number;
@@ -48,9 +54,11 @@ export interface InstalledMod {
   fileCount: number;
   sizeBytes: number;
   hasDll: boolean;
+  /** True when the mod folder contains actual ShadowRecomp game/, replace.ini, IncludeDir*, or known ModID */
+  hasPlayableAssets?: boolean;
   iosCompatibility: 'full' | 'partial-no-dll' | 'unknown';
   modIniRaw: string;
-  /** Optional relative paths inside the mod folder (e.g. files/ONE/shadow.one) */
+  /** Optional relative paths inside the mod folder (e.g. game/files/ONE/shadow.one) */
   assetPaths: string[];
 }
 
@@ -67,6 +75,8 @@ export interface DirectoryDetectionResult {
   connected: boolean;
   mode: 'none' | 'folder' | 'sentinel-file' | 'demo';
   folderLabel: string;
+  /** Resolved relative sub-path to ShadowRecomp inside the picked folder (e.g. "" or "ShadowRecomp" or "Documents/ShadowRecomp") */
+  resolvedSubpath: string;
   containerPathHint: string;
   detectedSentinels: string[];
   missingCoreAssets: string[];
@@ -99,13 +109,15 @@ export interface BackupSnapshot {
   };
 }
 
-export interface BackupDiffSummary {
-  addedMods: string[];
-  removedMods: string[];
-  enabledChanged: {folderName: string; before: boolean; after: boolean}[];
-  codesAdded: string[];
-  codesRemoved: string[];
-  orderChanged: boolean;
+export interface DownloadProgressState {
+  modId: number;
+  modName: string;
+  filename: string;
+  phase: 'fetching' | 'downloading' | 'extracting' | 'done' | 'error';
+  percent: number;
+  loadedBytes: number;
+  totalBytes: number;
+  message?: string;
 }
 
 export interface GameBananaMod {
@@ -132,6 +144,7 @@ export interface GameBananaFile {
   downloadCount: number;
   md5: string;
   isZip: boolean;
+  isSevenZip?: boolean;
   mayContainDll: boolean;
 }
 
@@ -146,11 +159,9 @@ export interface WorkspaceState {
   directory: DirectoryDetectionResult;
   mods: InstalledMod[];
   codes: ShadowRecompCode[];
-  backups: BackupSnapshot[];
+  /** Single base restore backup created once when connecting EdgyiOS */
+  baseBackup: BackupSnapshot | null;
   originalConfigToml: string;
   hasUnsavedChanges: boolean;
   lastSavedAt: string | null;
-  lastBackupId: string | null;
 }
-
-export type ActiveTab = 'mods' | 'catalog' | 'codes' | 'backups' | 'sideload';

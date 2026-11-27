@@ -1,6 +1,5 @@
 import {DEFAULT_SHADOW_RECOMP_CODES} from './games';
 import type {
-  BackupDiffSummary,
   BackupSnapshot,
   DirectoryDetectionResult,
   GameBananaMod,
@@ -46,8 +45,7 @@ export function formatBytes(bytes: number): string {
 
 /**
  * Parses standard SA Mod Manager / ShadowRecomp `mod.ini` files.
- * Supports both INI sections ([Desc], [Main], [Update]) and flat key=value lines
- * (matching EdgyiOS ios_mod_manager.mm and ShadowRecomp mod_loader.cpp).
+ * Preserves ModID (e.g. `shthr.reloaded` for Shadow The Hedgehog Reloaded native patches).
  */
 export function parseModIni(content: string, fallbackFolderName = 'Unnamed_Mod'): ModIniData {
   const data: ModIniData = {
@@ -84,6 +82,8 @@ export function parseModIni(content: string, fallbackFolderName = 'Unnamed_Mod')
       data.description = value;
     } else if (key === 'category') {
       if (value) data.category = value;
+    } else if (key === 'modid') {
+      if (value) data.modId = value;
     } else if (key === 'dllfile') {
       if (value) data.dllFile = value;
     } else if (key === 'gamebananaitemid' || key === 'itemid') {
@@ -99,7 +99,9 @@ export function parseModIni(content: string, fallbackFolderName = 'Unnamed_Mod')
   return data;
 }
 
-export function serializeModIni(mod: Pick<ModIniData, 'name' | 'author' | 'version' | 'description' | 'category' | 'gameBananaItemId' | 'includeDir0'>): string {
+export function serializeModIni(
+  mod: Pick<ModIniData, 'name' | 'author' | 'version' | 'description' | 'category' | 'modId' | 'gameBananaItemId' | 'includeDir0'>,
+): string {
   const lines = [
     `Name=${mod.name}`,
     `Author=${mod.author || 'Community'}`,
@@ -108,6 +110,9 @@ export function serializeModIni(mod: Pick<ModIniData, 'name' | 'author' | 'versi
     `Category=${mod.category || 'Mod'}`,
     `IncludeDir0=${mod.includeDir0 || '.'}`,
   ];
+  if (mod.modId) {
+    lines.push(`ModID=${mod.modId}`);
+  }
   if (mod.gameBananaItemId) {
     lines.push(`GameBananaItemId=${mod.gameBananaItemId}`);
   }
@@ -116,9 +121,12 @@ export function serializeModIni(mod: Pick<ModIniData, 'name' | 'author' | 'versi
 
 export interface ArchiveInspection {
   suggestedFolderName: string;
+  /** Sub-path inside the archive that contains mod.ini (e.g. "ShadowReloaded/" or "") */
+  modRootPrefix: string;
   modIniText: string | null;
   parsedIni: ModIniData;
   hasDll: boolean;
+  hasPlayableAssets: boolean;
   dllFiles: string[];
   assetPaths: string[];
   fileCount: number;
@@ -126,8 +134,9 @@ export interface ArchiveInspection {
 }
 
 /**
- * Inspects file paths from an unpacked ZIP or imported mod folder to locate mod.ini,
- * check for Windows-only .dll files (incompatible with iOS arm64 Zero-JIT), and normalize asset paths.
+ * Inspects file paths from an unpacked archive to locate the real `mod.ini` directory,
+ * verify ShadowRecomp playable assets (`game/`, `replace.ini`, `IncludeDir*`, `ModID`),
+ * and flag Windows-only `.dll` files.
  */
 export function inspectArchiveEntries(
   relativePaths: string[],
@@ -141,16 +150,38 @@ export function inspectArchiveEntries(
   const dllFiles = cleanPaths.filter((p) => p.toLowerCase().endsWith('.dll'));
   const hasDll = dllFiles.length > 0;
 
-  // Detect if archive wraps everything inside a single top-level folder
-  const topSegments = new Set(cleanPaths.map((p) => p.split('/')[0]));
+  // Locate shallowest mod.ini to normalize wrapper directories (e.g. ShadowReloaded/mod.ini or mods/ShadowReloaded/mod.ini)
+  const modIniMatches = cleanPaths
+    .filter((p) => /(^|\/)mod\.ini$/i.test(p))
+    .sort((a, b) => a.split('/').length - b.split('/').length);
+
+  let modRootPrefix = '';
   let strippedPaths = cleanPaths;
   let folderCandidate = sanitizeFolderName(archiveTitle.replace(/\.(zip|7z|rar)$/i, ''));
 
-  if (topSegments.size === 1) {
-    const soleRoot = [...topSegments][0];
-    if (cleanPaths.every((p) => p.includes('/'))) {
-      folderCandidate = sanitizeFolderName(soleRoot);
-      strippedPaths = cleanPaths.map((p) => p.slice(soleRoot.length + 1));
+  if (modIniMatches.length > 0) {
+    const iniPath = modIniMatches[0];
+    const slashIdx = iniPath.lastIndexOf('/');
+    if (slashIdx >= 0) {
+      modRootPrefix = iniPath.slice(0, slashIdx + 1);
+      const parts = modRootPrefix.slice(0, -1).split('/');
+      const leaf = parts[parts.length - 1];
+      if (leaf && leaf.toLowerCase() !== 'mods') {
+        folderCandidate = sanitizeFolderName(leaf);
+      }
+      strippedPaths = cleanPaths
+        .filter((p) => p.startsWith(modRootPrefix))
+        .map((p) => p.slice(modRootPrefix.length));
+    }
+  } else {
+    const topSegments = new Set(cleanPaths.map((p) => p.split('/')[0]));
+    if (topSegments.size === 1) {
+      const soleRoot = [...topSegments][0];
+      if (cleanPaths.every((p) => p.includes('/'))) {
+        modRootPrefix = `${soleRoot}/`;
+        folderCandidate = sanitizeFolderName(soleRoot);
+        strippedPaths = cleanPaths.map((p) => p.slice(soleRoot.length + 1));
+      }
     }
   }
 
@@ -167,11 +198,30 @@ export function inspectArchiveEntries(
   const iniMentionsDll = Boolean(parsedIni.dllFile && parsedIni.dllFile.trim().length > 0);
   const effectiveHasDll = hasDll || iniMentionsDll;
 
+  const hasPlayableAssets =
+    Boolean(parsedIni.modId) ||
+    strippedPaths.some((p) => {
+      const low = p.toLowerCase();
+      return (
+        low.startsWith('game/') ||
+        low.includes('/game/') ||
+        low === 'replace.ini' ||
+        low.endsWith('/replace.ini') ||
+        low === 'colors.ini' ||
+        low.endsWith('/colors.ini') ||
+        low.endsWith('.one') ||
+        low.endsWith('.afs') ||
+        low.endsWith('.txd')
+      );
+    });
+
   return {
     suggestedFolderName: folderCandidate,
+    modRootPrefix,
     modIniText: modIniContent ?? serializeModIni(parsedIni),
     parsedIni,
     hasDll: effectiveHasDll,
+    hasPlayableAssets,
     dllFiles,
     assetPaths: strippedPaths,
     fileCount: strippedPaths.length,
@@ -180,14 +230,55 @@ export function inspectArchiveEntries(
 }
 
 /**
- * Inspects relative paths from a picked directory to recognize an EdgyiOS / ShadowRecomp installation.
- * Oriented strictly around https://github.com/hiperema95-ctrl/edgyios file layout.
+ * Resolves the real ShadowRecomp root subpath regardless of where the user picked:
+ * - Feather standalone: `On My iPhone / EdgyiOS` (contains `ShadowRecomp/...`)
+ * - LiveContainer: `LiveContainer / Data / Application / <UUID>` (contains `Documents/ShadowRecomp/...`) or `Documents` or `ShadowRecomp`
+ * - Direct `ShadowRecomp` folder or `mods` subfolder
+ */
+export function resolveEdgyRootSubpath(folderName: string, relativePaths: string[]): string {
+  const normalized = relativePaths.map((p) => p.replace(/\\/g, '/').replace(/^\/+/, ''));
+
+  for (const p of normalized) {
+    const matchDocs = p.match(/(?:^|\/)(Documents\/ShadowRecomp)(?:\/|$)/i);
+    if (matchDocs) {
+      const idx = p.toLowerCase().indexOf('documents/shadowrecomp');
+      const prefix = p.slice(0, idx + 'Documents/ShadowRecomp'.length);
+      // Strip top-level folderName if webkitRelativePath prepended it
+      if (folderName && prefix.toLowerCase().startsWith(folderName.toLowerCase() + '/')) {
+        return prefix.slice(folderName.length + 1);
+      }
+      return prefix;
+    }
+  }
+
+  for (const p of normalized) {
+    const matchSR = p.match(/(?:^|\/)(ShadowRecomp)(?:\/|$)/i);
+    if (matchSR) {
+      const idx = p.toLowerCase().indexOf('shadowrecomp');
+      const prefix = p.slice(0, idx + 'ShadowRecomp'.length);
+      if (folderName && prefix.toLowerCase() === folderName.toLowerCase()) {
+        return '';
+      }
+      if (folderName && prefix.toLowerCase().startsWith(folderName.toLowerCase() + '/')) {
+        return prefix.slice(folderName.length + 1);
+      }
+      return prefix;
+    }
+  }
+
+  return '';
+}
+
+/**
+ * Inspects relative paths from any picked EdgyiOS directory (Feather, LiveContainer, TrollStore, App File)
+ * and resolves the exact ShadowRecomp root automatically.
  */
 export function detectEdgyIOSFiles(
   folderName: string,
   relativePaths: string[],
 ): DirectoryDetectionResult {
   const normalized = relativePaths.map((p) => p.replace(/\\/g, '/').replace(/^\/+/, ''));
+  const resolvedSubpath = resolveEdgyRootSubpath(folderName, normalized);
   const lowerSet = new Set(normalized.map((p) => p.toLowerCase()));
 
   const hasExactOrNested = (suffix: string) => {
@@ -229,19 +320,24 @@ export function detectEdgyIOSFiles(
     hasExactOrNested('mods/.modloader/profiles/profiles.json');
   const hasExistingConfigToml = hasExactOrNested('config.toml');
 
-  const isShadowFolderName = /shadowrecomp|edgyios|gamedata|mods/i.test(folderName);
+  const isShadowFolderName = /shadowrecomp|edgyios|gamedata|documents|mods/i.test(folderName);
   let confidence: 'high' | 'medium' | 'low' = 'low';
-  if (detectedSentinels.length >= 2 || (detectedSentinels.length >= 1 && isShadowFolderName)) {
+  if (detectedSentinels.length >= 2 || (detectedSentinels.length >= 1 && isShadowFolderName) || resolvedSubpath !== '') {
     confidence = 'high';
   } else if (detectedSentinels.length === 1 || modFolderSet.size > 0 || isShadowFolderName) {
     confidence = 'medium';
   }
 
+  const displayLabel = resolvedSubpath ? `${folderName}/${resolvedSubpath}` : folderName || 'ShadowRecomp';
+
   return {
     connected: true,
     mode: 'folder',
-    folderLabel: folderName || 'ShadowRecomp',
-    containerPathHint: `LiveContainer/Data/Application/<EdgyiOS-UUID>/Documents/${folderName || 'ShadowRecomp'}`,
+    folderLabel: displayLabel,
+    resolvedSubpath,
+    containerPathHint: resolvedSubpath
+      ? `${folderName}/${resolvedSubpath} (risolto automaticamente)`
+      : `${folderName || 'ShadowRecomp'} (cartella EdgyiOS)`,
     detectedSentinels,
     missingCoreAssets,
     confidence,
@@ -277,7 +373,8 @@ export function detectSentinelFile(filename: string): {
       connected: true,
       mode: 'sentinel-file',
       folderLabel: 'ShadowRecomp (via ' + clean + ')',
-      containerPathHint: 'LiveContainer/Data/Application/<EdgyiOS-UUID>/Documents/ShadowRecomp',
+      resolvedSubpath: '',
+      containerPathHint: 'Cartella EdgyiOS / ShadowRecomp (rilevata automaticamente)',
       detectedSentinels: [clean],
       missingCoreAssets: lower === 'default.xbe' ? [] : ['Verifica file Xbox in GameData/'],
       confidence: 'high',
@@ -343,107 +440,47 @@ ${activeListToml}
   };
 }
 
-export function createBackupSnapshot(
-  mods: InstalledMod[],
-  codes: ShadowRecompCode[],
-  options: {
-    label: string;
-    isOriginal: boolean;
-    reason: BackupSnapshot['reason'];
-    configToml?: string;
-    nowIso?: string;
-  },
+/**
+ * Creates the single clean Base Restore Backup when EdgyiOS is first linked.
+ */
+export function createBaseBackupSnapshot(
+  configToml = DEFAULT_CONFIG_TOML,
+  nowIso?: string,
 ): BackupSnapshot {
-  const generated = buildShadowRecompFiles(mods, codes);
-  const createdAt = options.nowIso ?? new Date().toISOString();
-  const shortId = createdAt.replace(/[^0-9]/g, '').slice(0, 14) + '_' + Math.random().toString(36).slice(2, 6);
+  const createdAt = nowIso ?? new Date().toISOString();
+  const baseFiles = buildShadowRecompFiles([], []);
 
   return {
-    id: `bkp_${shortId}`,
+    id: 'backup_base_originale',
     createdAt,
-    label: options.label,
-    isOriginal: options.isOriginal,
-    reason: options.reason,
-    enabledModFolders: mods.filter((m) => m.enabled).map((m) => m.folderName),
-    enabledCodeIds: codes.filter((c) => c.enabled).map((c) => c.id),
-    modOrder: mods.map((m) => m.folderName),
+    label: 'Backup Base Originale (Versione Pulita)',
+    isOriginal: true,
+    reason: 'initial-scan',
+    enabledModFolders: [],
+    enabledCodeIds: [],
+    modOrder: [],
     files: {
-      profilesJson: generated.profilesJson,
-      defaultProfileJson: generated.defaultProfileJson,
-      modsConfigToml: generated.modsConfigToml,
-      configToml: options.configToml ?? DEFAULT_CONFIG_TOML,
+      profilesJson: baseFiles.profilesJson,
+      defaultProfileJson: baseFiles.defaultProfileJson,
+      modsConfigToml: baseFiles.modsConfigToml,
+      configToml,
     },
   };
 }
 
-export function restoreBackupSnapshot(
-  currentMods: InstalledMod[],
-  currentCodes: ShadowRecompCode[],
-  snapshot: BackupSnapshot,
-): {mods: InstalledMod[]; codes: ShadowRecompCode[]} {
-  const enabledModSet = new Set(snapshot.enabledModFolders);
-  const enabledCodeSet = new Set(snapshot.enabledCodeIds);
-  const orderIndex = new Map(snapshot.modOrder.map((folder, idx) => [folder, idx]));
-
-  const restoredMods = [...currentMods]
-    .sort((a, b) => {
-      const ia = orderIndex.has(a.folderName) ? orderIndex.get(a.folderName)! : Number.MAX_SAFE_INTEGER;
-      const ib = orderIndex.has(b.folderName) ? orderIndex.get(b.folderName)! : Number.MAX_SAFE_INTEGER;
-      return ia - ib;
-    })
-    .map((m) => ({
-      ...m,
-      enabled: enabledModSet.has(m.folderName),
-    }));
-
-  const restoredCodes = currentCodes.map((c) => ({
-    ...c,
-    enabled: enabledCodeSet.has(c.id),
-  }));
-
-  return {mods: restoredMods, codes: restoredCodes};
-}
-
-export function computeBackupDiff(
-  currentMods: InstalledMod[],
-  currentCodes: ShadowRecompCode[],
-  snapshot: BackupSnapshot,
-): BackupDiffSummary {
-  const snapModSet = new Set(snapshot.modOrder);
-  const snapEnabledSet = new Set(snapshot.enabledModFolders);
-  const snapCodeSet = new Set(snapshot.enabledCodeIds);
-
-  const curModFolders = currentMods.map((m) => m.folderName);
-  const curModSet = new Set(curModFolders);
-  const curCodeEnabled = new Set(currentCodes.filter((c) => c.enabled).map((c) => c.id));
-
-  const addedMods = curModFolders.filter((f) => !snapModSet.has(f));
-  const removedMods = snapshot.modOrder.filter((f) => !curModSet.has(f));
-
-  const enabledChanged: BackupDiffSummary['enabledChanged'] = [];
-  for (const m of currentMods) {
-    if (snapModSet.has(m.folderName)) {
-      const before = snapEnabledSet.has(m.folderName);
-      if (before !== m.enabled) {
-        enabledChanged.push({folderName: m.folderName, before, after: m.enabled});
-      }
-    }
-  }
-
-  const codesAdded = [...curCodeEnabled].filter((id) => !snapCodeSet.has(id));
-  const codesRemoved = [...snapCodeSet].filter((id) => !curCodeEnabled.has(id));
-
-  const commonCur = curModFolders.filter((f) => snapModSet.has(f));
-  const commonSnap = snapshot.modOrder.filter((f) => curModSet.has(f));
-  const orderChanged = commonCur.join('|') !== commonSnap.join('|');
-
+/**
+ * Restores EdgyiOS cleanly back to the single Base Restore Backup:
+ * removes all installed mods from the active list and disables all cheats/codes.
+ * Users can re-download mods or re-enable codes whenever they want.
+ */
+export function restoreToBaseVersion(
+  codes: ShadowRecompCode[],
+  baseBackup: BackupSnapshot | null,
+): {mods: InstalledMod[]; codes: ShadowRecompCode[]; configToml: string} {
   return {
-    addedMods,
-    removedMods,
-    enabledChanged,
-    codesAdded,
-    codesRemoved,
-    orderChanged,
+    mods: [],
+    codes: codes.map((c) => ({...c, enabled: false})),
+    configToml: baseBackup?.files.configToml ?? DEFAULT_CONFIG_TOML,
   };
 }
 
@@ -596,7 +633,8 @@ export function createInitialDisconnectedState(): WorkspaceState {
       connected: false,
       mode: 'none',
       folderLabel: '',
-      containerPathHint: 'LiveContainer/Data/Application/<EdgyiOS-UUID>/Documents/ShadowRecomp',
+      resolvedSubpath: '',
+      containerPathHint: 'Feather (Su iPhone / EdgyiOS) oppure LiveContainer / Documents / ShadowRecomp',
       detectedSentinels: [],
       missingCoreAssets: [],
       confidence: 'low',
@@ -606,39 +644,44 @@ export function createInitialDisconnectedState(): WorkspaceState {
     },
     mods: [],
     codes: DEFAULT_SHADOW_RECOMP_CODES.map((c) => ({...c})),
-    backups: [],
+    baseBackup: null,
     originalConfigToml: DEFAULT_CONFIG_TOML,
     hasUnsavedChanges: false,
     lastSavedAt: null,
-    lastBackupId: null,
   };
 }
 
 export function createDemoEdgyWorkspace(): WorkspaceState {
   const demoMods: InstalledMod[] = [
     {
-      id: 'mod_demo_hd_ui',
-      folderName: 'EdgyiOS_HD_HUD_Pack',
-      name: 'HD HUD & Icone ProMotion',
-      author: 'Community EdgyiOS',
-      version: '1.2',
-      description: 'Texture ad alta definizione per HUD, icone Chaos Blast e indicatori di missione ottimizzate per schermi Retina.',
-      category: 'GUIs',
+      id: 'mod_demo_reloaded',
+      folderName: 'Shadow_Reloaded',
+      name: 'Shadow The Hedgehog Reloaded',
+      author: 'dreamsyntax',
+      version: '1.2.1',
+      description: 'Overhaul completo di fisica, gameplay, telecamera e missioni con patch nativa ShadowRecomp (ModID=shthr.reloaded).',
+      category: 'Overhauls/Extensions',
+      modId: 'shthr.reloaded',
       enabled: true,
-      source: 'existing',
-      installedAt: '2026-11-20T12:00:00.000Z',
-      fileCount: 18,
-      sizeBytes: 14_820_000,
+      source: 'gamebanana',
+      gameBananaId: 741459,
+      profileUrl: 'https://gamebanana.com/mods/741459',
+      installedAt: '2026-11-22T15:30:00.000Z',
+      fileCount: 142,
+      sizeBytes: 124_186_588,
       hasDll: false,
+      hasPlayableAssets: true,
       iosCompatibility: 'full',
       modIniRaw: serializeModIni({
-        name: 'HD HUD & Icone ProMotion',
-        author: 'Community EdgyiOS',
-        version: '1.2',
-        description: 'Texture ad alta definizione per HUD, icone Chaos Blast e indicatori di missione.',
-        category: 'GUIs',
+        name: 'Shadow The Hedgehog Reloaded',
+        author: 'dreamsyntax',
+        version: '1.2.1',
+        description: 'Overhaul completo per ShadowRecomp / EdgyiOS.',
+        category: 'Overhauls/Extensions',
+        modId: 'shthr.reloaded',
+        gameBananaItemId: 741459,
       }),
-      assetPaths: ['mod.ini', 'files/TXD/hud_main.txd', 'files/TXD/chaos_gauge.txd'],
+      assetPaths: ['mod.ini', 'replace.ini', 'game/files/ONE/shadow.one'],
     },
     {
       id: 'mod_demo_2a_shadow',
@@ -656,6 +699,7 @@ export function createDemoEdgyWorkspace(): WorkspaceState {
       fileCount: 12,
       sizeBytes: 8_450_000,
       hasDll: false,
+      hasPlayableAssets: true,
       iosCompatibility: 'full',
       modIniRaw: serializeModIni({
         name: '2A Shadow Improved (Game/Events)',
@@ -665,53 +709,21 @@ export function createDemoEdgyWorkspace(): WorkspaceState {
         category: 'Models/Skins',
         gameBananaItemId: 744120,
       }),
-      assetPaths: ['mod.ini', 'files/ONE/shadow.one', 'files/ONE/shadow_event.one'],
-    },
-    {
-      id: 'mod_demo_radio_audio',
-      folderName: 'Radio_Filter_Restoration',
-      name: 'Radio Filter Restoration',
-      author: 'AudioForge',
-      version: '1.0',
-      description: 'Ripristina l’effetto filtro radio originale sulle comunicazioni GUN e Dr. Eggman durante i livelli.',
-      category: 'Audio',
-      enabled: false,
-      source: 'gamebanana',
-      gameBananaId: 96216,
-      profileUrl: 'https://gamebanana.com/sounds/96216',
-      installedAt: '2026-11-24T09:15:00.000Z',
-      fileCount: 6,
-      sizeBytes: 4_120_000,
-      hasDll: false,
-      iosCompatibility: 'full',
-      modIniRaw: serializeModIni({
-        name: 'Radio Filter Restoration',
-        author: 'AudioForge',
-        version: '1.0',
-        description: 'Filtro radio originale per le comunicazioni in missione.',
-        category: 'Audio',
-        gameBananaItemId: 96216,
-      }),
-      assetPaths: ['mod.ini', 'files/ADX/s_voice_radio.afs'],
+      assetPaths: ['mod.ini', 'game/files/ONE/shadow.one', 'game/files/ONE/shadow_event.one'],
     },
   ];
 
   const demoCodes = DEFAULT_SHADOW_RECOMP_CODES.map((c) => ({...c}));
-  const initialBackup = createBackupSnapshot(demoMods, demoCodes, {
-    label: 'Backup Originale (Pre-Modifiche)',
-    isOriginal: true,
-    reason: 'initial-scan',
-    configToml: DEFAULT_CONFIG_TOML,
-    nowIso: '2026-11-26T18:00:00.000Z',
-  });
+  const baseBackup = createBaseBackupSnapshot(DEFAULT_CONFIG_TOML, '2026-11-26T18:00:00.000Z');
 
   return {
     activeGameId: 'edgyios',
     directory: {
       connected: true,
       mode: 'demo',
-      folderLabel: 'ShadowRecomp (Ambiente Demo EdgyiOS)',
-      containerPathHint: 'LiveContainer/Data/Application/EDGY-10S-DEMO/Documents/ShadowRecomp',
+      folderLabel: 'EdgyiOS / ShadowRecomp (Demo)',
+      resolvedSubpath: 'ShadowRecomp',
+      containerPathHint: 'Su iPhone / EdgyiOS / ShadowRecomp (Feather o LiveContainer)',
       detectedSentinels: [
         'config.toml',
         'default.xbe',
@@ -727,10 +739,9 @@ export function createDemoEdgyWorkspace(): WorkspaceState {
     },
     mods: demoMods,
     codes: demoCodes,
-    backups: [initialBackup],
+    baseBackup,
     originalConfigToml: DEFAULT_CONFIG_TOML,
     hasUnsavedChanges: false,
     lastSavedAt: null,
-    lastBackupId: initialBackup.id,
   };
 }

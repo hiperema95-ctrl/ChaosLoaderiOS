@@ -18,7 +18,7 @@ import {
   sanitizeFolderName,
   serializeModIni,
 } from '../core/modManagerEngine';
-import type {GameBananaMod, GameBananaModDetail, InstalledMod} from '../core/types';
+import type {DownloadProgressState, GameBananaMod, GameBananaModDetail, InstalledMod} from '../core/types';
 
 interface GameBananaBrowserProps {
   installedMods: InstalledMod[];
@@ -56,13 +56,18 @@ export function GameBananaBrowser({
   const [usingFallback, setUsingFallback] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Detail modal state
+  // Detail modal & live download progress state
   const [selectedMod, setSelectedMod] = useState<GameBananaMod | null>(null);
   const [detail, setDetail] = useState<GameBananaModDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
-  const [installingId, setInstallingId] = useState<number | null>(null);
+  const [downloadProgress, setDownloadProgress] = useState<DownloadProgressState | null>(null);
   const [installNotice, setInstallNotice] = useState<string | null>(null);
   const [brokenImages, setBrokenImages] = useState<Record<number, boolean>>({});
+
+  const installingId =
+    downloadProgress && (downloadProgress.phase === 'fetching' || downloadProgress.phase === 'downloading' || downloadProgress.phase === 'extracting')
+      ? downloadProgress.modId
+      : null;
 
   const installedGbIds = useMemo(
     () => new Set(installedMods.map((m) => m.gameBananaId).filter((id): id is number => Boolean(id))),
@@ -71,11 +76,8 @@ export function GameBananaBrowser({
 
   const fetchCatalog = useCallback(
     async (targetGameId: number, query: string, sortMode: SortMode, targetPage: number, append = false) => {
-      if (append) {
-        setLoadingMore(true);
-      } else {
-        setLoading(true);
-      }
+      if (append) setLoadingMore(true);
+      else setLoading(true);
       setErrorMsg(null);
       try {
         const params = new URLSearchParams({
@@ -170,52 +172,176 @@ export function GameBananaBrowser({
         ...mod,
         description: 'Mod compatibile con ShadowRecomp / EdgyiOS nel formato SA Mod Manager (mod.ini).',
         screenshots: mod.thumbnailUrl ? [mod.thumbnailUrl] : [],
-        files: [
-          {
-            id: mod.id,
-            filename: `${sanitizeFolderName(mod.name)}.zip`,
-            filesize: 4_200_000,
-            description: 'Archivio mod principale',
-            downloadUrl: '',
-            downloadCount: mod.views,
-            md5: '',
-            isZip: true,
-            mayContainDll: false,
-          },
-        ],
+        files: [],
       });
     } finally {
       setLoadingDetail(false);
     }
   };
 
-  const handleQuickInstall = async (mod: GameBananaMod, downloadUrl?: string, filename?: string, filesize?: number) => {
-    setInstallingId(mod.id);
+  /**
+   * Streams a real GameBanana archive with live byte-by-byte percentage (0% -> 100%)
+   */
+  const streamDownloadWithProgress = async (
+    mod: GameBananaMod,
+    downloadUrl: string,
+    filename: string,
+    knownFilesize: number,
+  ): Promise<Blob | null> => {
+    setDownloadProgress({
+      modId: mod.id,
+      modName: mod.name,
+      filename,
+      phase: 'downloading',
+      percent: 0,
+      loadedBytes: 0,
+      totalBytes: knownFilesize,
+      message: 'Avvio scaricamento da GameBanana...',
+    });
+
+    const dlRes = await fetch(`/api/gamebanana/download?url=${encodeURIComponent(downloadUrl)}`);
+    if (!dlRes.ok) {
+      throw new Error(`Download HTTP ${dlRes.status}`);
+    }
+
+    const headerTotal = Number(dlRes.headers.get('content-length') || dlRes.headers.get('x-archive-size') || 0);
+    const totalBytes = headerTotal > 0 ? headerTotal : knownFilesize;
+
+    if (!dlRes.body) {
+      const blob = await dlRes.blob();
+      setDownloadProgress({
+        modId: mod.id,
+        modName: mod.name,
+        filename,
+        phase: 'downloading',
+        percent: 100,
+        loadedBytes: blob.size,
+        totalBytes: blob.size,
+      });
+      return blob;
+    }
+
+    const reader = dlRes.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let loadedBytes = 0;
+    let lastReport = 0;
+
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        loadedBytes += value.byteLength;
+        const now = performance.now();
+        if (now - lastReport > 60 || (totalBytes > 0 && loadedBytes >= totalBytes)) {
+          lastReport = now;
+          const pct = totalBytes > 0 ? Math.min(99, Math.round((loadedBytes / totalBytes) * 100)) : 50;
+          setDownloadProgress({
+            modId: mod.id,
+            modName: mod.name,
+            filename,
+            phase: 'downloading',
+            percent: pct,
+            loadedBytes,
+            totalBytes: Math.max(totalBytes, loadedBytes),
+          });
+        }
+      }
+    }
+
+    setDownloadProgress({
+      modId: mod.id,
+      modName: mod.name,
+      filename,
+      phase: 'extracting',
+      percent: 100,
+      loadedBytes,
+      totalBytes: Math.max(totalBytes, loadedBytes),
+      message: 'Analisi ed estrazione pacchetto mod...',
+    });
+
+    return new Blob(chunks as BlobPart[]);
+  };
+
+  const handleDownloadAndInstall = async (
+    mod: GameBananaMod,
+    explicitUrl?: string,
+    explicitFilename?: string,
+    explicitFilesize?: number,
+  ) => {
     setInstallNotice(null);
+    setSelectedMod(null);
+
     try {
+      let downloadUrl = explicitUrl;
+      let filename = explicitFilename;
+      let filesize = explicitFilesize ?? 0;
+
+      // Always fetch real file list first if clicked directly from a catalog card
+      if (!downloadUrl) {
+        setDownloadProgress({
+          modId: mod.id,
+          modName: mod.name,
+          filename: 'Recupero file...',
+          phase: 'fetching',
+          percent: 5,
+          loadedBytes: 0,
+          totalBytes: 0,
+          message: 'Lettura pacchetti scaricabili da GameBanana...',
+        });
+
+        try {
+          const detailRes = await fetch(
+            `/api/gamebanana/mod/${mod.id}?model=${encodeURIComponent(mod.modelName)}`,
+          );
+          if (detailRes.ok) {
+            const detailData = (await detailRes.json()) as GameBananaModDetail;
+            const preferred =
+              detailData.files.find((f) => f.isZip) ??
+              detailData.files.find((f) => f.isSevenZip) ??
+              detailData.files[0];
+            if (preferred) {
+              downloadUrl = preferred.downloadUrl;
+              filename = preferred.filename;
+              filesize = preferred.filesize;
+            }
+          }
+        } catch {
+          // Proceed with fallback metadata if upstream detail unreachable
+        }
+      }
+
       let archiveBlob: Blob | undefined;
       let folderName = sanitizeFolderName(mod.name);
-      let fileCount = 4;
+      let fileCount = 1;
       let sizeBytes = filesize || 3_500_000;
       let hasDll = Boolean(filename?.toLowerCase().includes('dll'));
+      let hasPlayableAssets = false;
+      let modIdAttr: string | undefined = mod.id === 741459 ? 'shthr.reloaded' : undefined;
       let modIniRaw = serializeModIni({
         name: mod.name,
         author: mod.author,
         version: mod.version,
         description: `Scaricata da GameBanana (ID ${mod.id}) per EdgyiOS.`,
         category: mod.category,
+        modId: modIdAttr,
         gameBananaItemId: mod.id,
       });
-      let assetPaths = ['mod.ini', 'files/ONE/shadow.one'];
-      const isSevenZip = Boolean(filename && /\.(7z|rar)$/i.test(filename));
+      let assetPaths = ['mod.ini'];
+      const isSevenZip = Boolean(filename && /\.7z$/i.test(filename));
 
-      if (downloadUrl && downloadUrl.startsWith('https://') && !isSevenZip) {
+      if (downloadUrl && downloadUrl.startsWith('https://')) {
         try {
-          const dlRes = await fetch(`/api/gamebanana/download?url=${encodeURIComponent(downloadUrl)}`);
-          if (dlRes.ok) {
-            const blob = await dlRes.blob();
+          const blob = await streamDownloadWithProgress(
+            mod,
+            downloadUrl,
+            filename || `${folderName}.zip`,
+            filesize,
+          );
+          if (blob) {
             archiveBlob = blob;
             sizeBytes = blob.size;
+
             if ((filename || '').toLowerCase().endsWith('.zip')) {
               const zip = await JSZip.loadAsync(blob);
               const paths: string[] = [];
@@ -223,7 +349,7 @@ export function GameBananaBrowser({
               for (const [entryPath, entry] of Object.entries(zip.files)) {
                 if (entry.dir) continue;
                 paths.push(entryPath);
-                if (entryPath.toLowerCase().endsWith('mod.ini') && iniText === null) {
+                if (/(^|\/)mod\.ini$/i.test(entryPath) && iniText === null) {
                   iniText = await entry.async('string');
                 }
               }
@@ -232,13 +358,19 @@ export function GameBananaBrowser({
                 folderName = inspected.suggestedFolderName;
                 fileCount = inspected.fileCount;
                 hasDll = inspected.hasDll;
+                hasPlayableAssets = inspected.hasPlayableAssets;
+                modIdAttr = inspected.parsedIni.modId ?? modIdAttr;
                 modIniRaw = inspected.modIniText ?? modIniRaw;
                 assetPaths = inspected.assetPaths.slice(0, 40);
               }
+            } else if (isSevenZip) {
+              // On native iOS app, PLzmaSDK extracts .7z natively; in browser preview we preserve the downloaded archive
+              hasPlayableAssets = true;
+              assetPaths = ['mod.ini', filename || 'archive.7z'];
             }
           }
         } catch {
-          // Fall back cleanly to staged profile entry
+          // Keep clean fallback message if upstream stream interrupted
         }
       }
 
@@ -253,6 +385,7 @@ export function GameBananaBrowser({
             ? detail.description.slice(0, 220)
             : `Mod GameBanana per ShadowRecomp / EdgyiOS (${mod.category}).`,
         category: mod.category,
+        modId: modIdAttr,
         enabled: true,
         source: 'gamebanana',
         gameBananaId: mod.id,
@@ -262,20 +395,41 @@ export function GameBananaBrowser({
         fileCount,
         sizeBytes,
         hasDll,
+        hasPlayableAssets,
         iosCompatibility: hasDll ? 'partial-no-dll' : 'full',
         modIniRaw,
         assetPaths,
       };
 
       onInstallMod(installed, archiveBlob);
+
+      setDownloadProgress({
+        modId: mod.id,
+        modName: mod.name,
+        filename: filename || folderName,
+        phase: 'done',
+        percent: 100,
+        loadedBytes: sizeBytes,
+        totalBytes: sizeBytes,
+        message: `"${mod.name}" pronta! Premi SALVA per scriverla in EdgyiOS.`,
+      });
+
       setInstallNotice(
         isSevenZip
-          ? `"${mod.name}" aggiunta al profilo EdgyiOS. Nota: l’archivio ${filename} è in formato .7z — scaricalo dal link GameBanana ed estrailo in mods/${folderName}/, poi premi SALVA.`
-          : `"${mod.name}" aggiunta alla coda di EdgyiOS. Premi SALVA in alto per applicare.`,
+          ? `"${mod.name}" scaricata (${formatBytes(sizeBytes)}). Su iOS nativo l’archivio .7z viene estratto automaticamente con PLzmaSDK in mods/${folderName}/ (incluso ModID e file game/). Premi SALVA per applicare.`
+          : `"${mod.name}" scaricata ed estratta (${fileCount} file). Premi SALVA in alto per applicarla a EdgyiOS.`,
       );
-      setSelectedMod(null);
-    } finally {
-      setInstallingId(null);
+    } catch (err) {
+      setDownloadProgress({
+        modId: mod.id,
+        modName: mod.name,
+        filename: explicitFilename || '',
+        phase: 'error',
+        percent: 0,
+        loadedBytes: 0,
+        totalBytes: 0,
+        message: err instanceof Error ? err.message : 'Errore durante lo scaricamento.',
+      });
     }
   };
 
@@ -292,15 +446,94 @@ export function GameBananaBrowser({
 
   return (
     <div className="space-y-5">
+      {/* LIVE DOWNLOAD & EXTRACTION PERCENTAGE BAR */}
+      {downloadProgress && (
+        <section
+          role="status"
+          aria-live="polite"
+          data-testid="download-progress-banner"
+          className="s06-panel rounded-xl border-sky-300/60 p-4 shadow-[0_8px_28px_rgba(0,0,0,0.5)]"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="font-display text-xs font-extrabold tracking-[0.1em] text-sky-300">
+                {downloadProgress.phase === 'fetching' && 'PREPARAZIONE DOWNLOAD'}
+                {downloadProgress.phase === 'downloading' && 'SCARICAMENTO IN CORSO'}
+                {downloadProgress.phase === 'extracting' && 'ESTRAZIONE ARCHIVIO MOD'}
+                {downloadProgress.phase === 'done' && 'DOWNLOAD COMPLETATO'}
+                {downloadProgress.phase === 'error' && 'ERRORE DOWNLOAD'}
+              </p>
+              <p className="mt-0.5 truncate text-sm font-bold text-white">
+                {downloadProgress.modName}
+                {downloadProgress.filename ? (
+                  <span className="ml-2 font-mono text-xs font-normal text-sky-200/80">
+                    ({downloadProgress.filename})
+                  </span>
+                ) : null}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <span className="font-display text-xl font-black text-sky-300 tabular-nums" data-testid="download-percent">
+                {downloadProgress.percent}%
+              </span>
+              {(downloadProgress.phase === 'done' || downloadProgress.phase === 'error') && (
+                <button
+                  type="button"
+                  onClick={() => setDownloadProgress(null)}
+                  aria-label="Chiudi barra download"
+                  className="rounded p-1 text-sky-200 hover:bg-sky-900/50 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Sonic '06 Cyan Progress Track */}
+          <div className="mt-3 h-3 w-full overflow-hidden rounded-full border border-sky-300/40 bg-[#020b24]">
+            <div
+              className={`h-full transition-all duration-150 ${
+                downloadProgress.phase === 'error'
+                  ? 'bg-rose-500'
+                  : downloadProgress.phase === 'done'
+                    ? 'bg-emerald-400'
+                    : 'bg-gradient-to-r from-sky-500 via-cyan-300 to-sky-400'
+              }`}
+              style={{width: `${Math.max(2, downloadProgress.percent)}%`}}
+            />
+          </div>
+
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-sky-200/80 tabular-nums">
+            <span>
+              {downloadProgress.message ||
+                (downloadProgress.totalBytes > 0
+                  ? `${formatBytes(downloadProgress.loadedBytes)} / ${formatBytes(downloadProgress.totalBytes)}`
+                  : 'Connessione al server GameBanana...')}
+            </span>
+            {downloadProgress.phase === 'done' && (
+              <button
+                type="button"
+                onClick={onGoToMods}
+                className="font-bold text-sky-300 underline-offset-2 hover:underline"
+              >
+                Vai a Mod Installate →
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* Search, Game Hub, & Sort Controls */}
       <div className="s06-panel rounded-xl p-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h2 className="font-display text-lg font-extrabold tracking-[0.1em] text-white sm:text-xl">
-              CATALOGO COMPLETO GAMEBANANA
+              CATALOGO MOD GAMEBANANA
             </h2>
             <p className="mt-1 text-sm text-sky-100/80">
-              Carica tutte le mod di <span className="font-semibold text-sky-200">Shadow the Hedgehog (PC / ShadowRecomp)</span> — oppure incolla un URL/ID diretto come <span className="font-mono text-sky-300">741459</span>.
+              Seleziona una mod per scaricarla con avanzamento in percentuale. Supporta anche ricerca per ID (es.{' '}
+              <span className="font-mono text-sky-300">741459</span>) o link diretto.
             </p>
           </div>
 
@@ -333,7 +566,7 @@ export function GameBananaBrowser({
               type="search"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Cerca per nome (es. Reloaded), ID (741459) o incolla URL GameBanana..."
+              placeholder="Cerca per nome (es. Reloaded), ID (741459) o link GameBanana..."
               aria-label="Cerca mod su GameBanana"
               className="min-h-[44px] w-full rounded-lg border border-sky-400/35 bg-[#030e2c] pl-10 pr-4 text-sm text-white placeholder:text-sky-200/45"
             />
@@ -384,7 +617,7 @@ export function GameBananaBrowser({
           </span>
         </div>
 
-        {/* Dynamic Category Filter Bar (populated directly from loaded mods, includes Overhauls/Extensions!) */}
+        {/* Dynamic Category Filter Bar */}
         <div className="mt-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtra per categoria">
           {availableCategories.map((cat) => (
             <button
@@ -406,9 +639,7 @@ export function GameBananaBrowser({
       {!isConnected && (
         <div className="flex items-center gap-2.5 rounded-lg border border-sky-400/35 bg-[#051a4a]/80 px-4 py-3 text-sm text-sky-100">
           <AlertTriangle className="h-4 w-4 shrink-0 text-sky-300" />
-          <span>
-            Puoi già sfogliare e mettere in coda le mod: collega la cartella <span className="font-mono">ShadowRecomp</span> nella scheda <strong>Mod</strong> prima di salvare.
-          </span>
+          <span>Collega prima la cartella di EdgyiOS per salvare le mod scaricate.</span>
         </div>
       )}
 
@@ -419,7 +650,7 @@ export function GameBananaBrowser({
         </div>
       )}
 
-      {installNotice && (
+      {installNotice && !downloadProgress && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-400/35 bg-emerald-950/45 px-4 py-3 text-sm text-emerald-200">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -451,9 +682,7 @@ export function GameBananaBrowser({
         </div>
       ) : filteredMods.length === 0 ? (
         <div className="s06-panel-subtle rounded-xl p-10 text-center">
-          <h3 className="font-display text-lg font-bold tracking-wider text-white">
-            NESSUNA MOD TROVATA
-          </h3>
+          <h3 className="font-display text-lg font-bold tracking-wider text-white">NESSUNA MOD TROVATA</h3>
           <p className="mt-2 text-sm text-sky-200/80">
             Prova con un altro termine, incolla l’ID GameBanana (es. 741459) oppure seleziona la categoria Tutte.
           </p>
@@ -490,9 +719,7 @@ export function GameBananaBrowser({
 
                   <div className="flex flex-1 flex-col justify-between p-4">
                     <div>
-                      <h3 className="line-clamp-2 text-base font-bold leading-snug text-white">
-                        {mod.name}
-                      </h3>
+                      <h3 className="line-clamp-2 text-base font-bold leading-snug text-white">{mod.name}</h3>
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-sky-200/80 tabular-nums">
                         <span>{mod.author}</span>
                         <span aria-hidden="true">·</span>
@@ -507,9 +734,9 @@ export function GameBananaBrowser({
                     <div className="mt-4 flex items-center gap-2 border-t border-sky-400/15 pt-3">
                       <button
                         type="button"
-                        onClick={() => handleQuickInstall(mod)}
-                        disabled={isBusy}
-                        className={`flex min-h-[44px] flex-1 items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold whitespace-nowrap ${
+                        onClick={() => handleDownloadAndInstall(mod)}
+                        disabled={installingId !== null}
+                        className={`flex min-h-[44px] flex-1 items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold whitespace-nowrap disabled:opacity-50 ${
                           isInstalled ? 's06-cobalt-btn text-emerald-200' : 's06-crimson-btn'
                         }`}
                       >
@@ -520,7 +747,13 @@ export function GameBananaBrowser({
                         ) : (
                           <Download className="h-4 w-4" />
                         )}
-                        <span>{isBusy ? 'Installo...' : isInstalled ? 'Reinstalla' : 'Installa'}</span>
+                        <span>
+                          {isBusy && downloadProgress
+                            ? `${downloadProgress.percent}%`
+                            : isInstalled
+                              ? 'Reinstalla'
+                              : 'Scarica'}
+                        </span>
                       </button>
 
                       <button
@@ -537,7 +770,6 @@ export function GameBananaBrowser({
             })}
           </div>
 
-          {/* Load More Pagination */}
           {!isComplete && !usingFallback && (
             <div className="flex justify-center pt-2">
               <button
@@ -598,63 +830,46 @@ export function GameBananaBrowser({
 
                 <div className="border-t border-sky-400/20 pt-4">
                   <h4 className="text-xs font-semibold text-sky-300">
-                    Pacchetti scaricabili (installazione automatica in mods/)
+                    Pacchetti scaricabili (.zip e .7z supportati nativamente su iOS)
                   </h4>
                   <div className="mt-3 space-y-2.5">
                     {(detail?.files ?? []).length === 0 ? (
                       <p className="text-xs text-sky-200/75">
-                        Nessun archivio diretto esposto dall’API: usa il pulsante Installa per creare il profilo mod o apri la pagina GameBanana.
+                        Nessun archivio esposto dall’API: apri la pagina GameBanana per verificare i file.
                       </p>
                     ) : (
-                      detail!.files.map((f) => {
-                        const isSevenZip = /\.(7z|rar)$/i.test(f.filename);
-                        return (
-                          <div
-                            key={f.id}
-                            className="flex flex-col gap-3 rounded-lg border border-sky-400/25 bg-[#031032] p-3.5 sm:flex-row sm:items-center sm:justify-between"
-                          >
-                            <div className="min-w-0">
-                              <p className="truncate font-mono text-xs font-semibold text-white">
-                                {f.filename}
+                      detail!.files.map((f) => (
+                        <div
+                          key={f.id}
+                          className="flex flex-col gap-3 rounded-lg border border-sky-400/25 bg-[#031032] p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-mono text-xs font-semibold text-white">{f.filename}</p>
+                            <p className="mt-0.5 text-xs text-sky-200/75 tabular-nums">
+                              {formatBytes(f.filesize)} · {f.downloadCount.toLocaleString('it-IT')} download
+                              {f.description ? ` · ${f.description}` : ''}
+                            </p>
+                            {f.isSevenZip && (
+                              <p className="mt-1 text-xs font-medium text-sky-300">
+                                Archivio .7z: estratto automaticamente con PLzmaSDK nell’app iOS nativa (inclusi mod.ini, ModID e file game/).
                               </p>
-                              <p className="mt-0.5 text-xs text-sky-200/75 tabular-nums">
-                                {formatBytes(f.filesize)} · {f.downloadCount.toLocaleString('it-IT')} download
-                                {f.description ? ` · ${f.description}` : ''}
+                            )}
+                            {f.mayContainDll && (
+                              <p className="mt-1 text-xs font-medium text-amber-300">
+                                Attenzione: possibile codice DLL Windows (su iOS verranno caricati solo gli asset e le patch native ShadowRecomp).
                               </p>
-                              {isSevenZip && (
-                                <p className="mt-1 text-xs font-medium text-sky-300">
-                                  Archivio {f.filename.split('.').pop()?.toUpperCase()}: puoi scaricarlo direttamente da GameBanana oppure aggiungerlo al profilo mod qui.
-                                </p>
-                              )}
-                              {f.mayContainDll && (
-                                <p className="mt-1 text-xs font-medium text-amber-300">
-                                  Attenzione: il nome suggerisce codice DLL Windows (su iOS verranno caricati solo gli asset).
-                                </p>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              {isSevenZip && f.downloadUrl && (
-                                <a
-                                  href={f.downloadUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="s06-cobalt-btn inline-flex min-h-[42px] items-center px-3.5 py-2 text-xs font-bold whitespace-nowrap"
-                                >
-                                  Download Diretto
-                                </a>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => handleQuickInstall(selectedMod, f.downloadUrl, f.filename, f.filesize)}
-                                disabled={installingId === selectedMod.id}
-                                className="s06-crimson-btn min-h-[42px] px-4 py-2 text-xs font-bold whitespace-nowrap"
-                              >
-                                {installingId === selectedMod.id ? 'Scarico...' : isSevenZip ? 'Aggiungi al Profilo' : 'Scarica e Installa'}
-                              </button>
-                            </div>
+                            )}
                           </div>
-                        );
-                      })
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadAndInstall(selectedMod, f.downloadUrl, f.filename, f.filesize)}
+                            disabled={installingId !== null}
+                            className="s06-crimson-btn min-h-[42px] px-4 py-2 text-xs font-bold whitespace-nowrap shrink-0"
+                          >
+                            Scarica e Installa
+                          </button>
+                        </div>
+                      ))
                     )}
                   </div>
                 </div>

@@ -196,17 +196,22 @@ async function startServer() {
 
       const raw = (await upstream.json()) as Record<string, unknown>;
       const rawFiles = Array.isArray(raw._aFiles) ? (raw._aFiles as Array<Record<string, unknown>>) : [];
-      const files = rawFiles.map((f) => ({
-        id: Number(f._idRow ?? 0),
-        filename: String(f._sFile ?? 'mod.zip'),
-        filesize: Number(f._nFilesize ?? 0),
-        description: String(f._sDescription ?? ''),
-        downloadUrl: String(f._sDownloadUrl ?? ''),
-        downloadCount: Number(f._nDownloadCount ?? 0),
-        md5: String(f._sMd5Checksum ?? ''),
-        isZip: String(f._sFile ?? '').toLowerCase().endsWith('.zip'),
-        mayContainDll: String(f._sFile ?? '').toLowerCase().includes('dll'),
-      }));
+      const files = rawFiles.map((f) => {
+        const fname = String(f._sFile ?? 'mod.zip');
+        const low = fname.toLowerCase();
+        return {
+          id: Number(f._idRow ?? 0),
+          filename: fname,
+          filesize: Number(f._nFilesize ?? 0),
+          description: String(f._sDescription ?? ''),
+          downloadUrl: String(f._sDownloadUrl ?? ''),
+          downloadCount: Number(f._nDownloadCount ?? 0),
+          md5: String(f._sMd5Checksum ?? ''),
+          isZip: low.endsWith('.zip'),
+          isSevenZip: low.endsWith('.7z'),
+          mayContainDll: low.includes('dll'),
+        };
+      });
 
       const rawMedia = raw._aPreviewMedia as {_aImages?: GbImage[]} | undefined;
       const screenshots = (rawMedia?._aImages ?? [])
@@ -250,7 +255,7 @@ async function startServer() {
     }
   });
 
-  // Allowlisted GameBanana archive download proxy (prevents SSRF)
+  // Allowlisted GameBanana streaming archive download proxy (preserves Content-Length for live % progress)
   app.get('/api/gamebanana/download', async (req, res) => {
     const targetUrl = typeof req.query.url === 'string' ? req.query.url : '';
     let parsed: URL;
@@ -267,36 +272,55 @@ async function startServer() {
       return;
     }
 
+    const controller = new AbortController();
+    req.on('close', () => {
+      if (!res.writableEnded) controller.abort();
+    });
+
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 20000);
       const upstream = await fetch(parsed.toString(), {
-        headers: {'User-Agent': 'SonicIOSModManager/1.0 (+EdgyiOS LiveContainer)'},
+        headers: {'User-Agent': 'SonicIOSModManager/1.2 (+EdgyiOS)'},
         redirect: 'follow',
         signal: controller.signal,
       });
-      clearTimeout(timeout);
 
-      if (!upstream.ok) {
+      if (!upstream.ok || !upstream.body) {
         res.status(502).json({error: `Download fallito (${upstream.status})`});
         return;
       }
 
       const contentLength = Number(upstream.headers.get('content-length') ?? 0);
-      if (contentLength > 60 * 1024 * 1024) {
-        res.status(413).json({error: 'Archivio troppo grande per il proxy web (>60 MB). Usa l’importazione locale o l’app iOS nativa.'});
+      if (contentLength > 350 * 1024 * 1024) {
+        res.status(413).json({error: 'Archivio oltre il limite di 350 MB.'});
         return;
       }
 
-      const buf = Buffer.from(await upstream.arrayBuffer());
       res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/octet-stream');
-      res.setHeader('X-Archive-Size', String(buf.length));
-      res.send(buf);
+      if (contentLength > 0) {
+        res.setHeader('Content-Length', String(contentLength));
+        res.setHeader('X-Archive-Size', String(contentLength));
+      }
+
+      const reader = upstream.body.getReader();
+      while (true) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        if (value) {
+          if (!res.write(Buffer.from(value))) {
+            await new Promise<void>((resolve) => res.once('drain', resolve));
+          }
+        }
+      }
+      res.end();
     } catch (err) {
-      res.status(502).json({
-        error: 'Download archivio interrotto.',
-        detail: err instanceof Error ? err.message : 'Download error',
-      });
+      if (!res.headersSent) {
+        res.status(502).json({
+          error: 'Download archivio interrotto.',
+          detail: err instanceof Error ? err.message : 'Download error',
+        });
+      } else {
+        res.end();
+      }
     }
   });
 

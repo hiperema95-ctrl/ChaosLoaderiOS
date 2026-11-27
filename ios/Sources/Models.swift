@@ -1,5 +1,13 @@
 import Foundation
 
+enum AppFlowStep: Equatable {
+    case gameSelect
+    case folderSelect
+    case hub
+    case installedMods
+    case catalog
+}
+
 struct GamePortInfo: Identifiable, Equatable {
     let id: String
     let title: String
@@ -18,8 +26,10 @@ struct InstalledModRecord: Identifiable, Codable, Equatable {
     var version: String
     var descriptionText: String
     var category: String
+    var modId: String?
     var enabled: Bool
     var hasDllWarning: Bool
+    var hasPlayableAssets: Bool
     var gameBananaId: Int?
 }
 
@@ -31,14 +41,25 @@ struct ShadowCodeRecord: Identifiable, Codable, Equatable {
     var enabled: Bool
 }
 
-struct BackupSnapshotRecord: Identifiable, Codable, Equatable {
-    let id: String
+struct BaseBackupRecord: Codable, Equatable {
     let createdAt: Date
-    let label: String
-    let isOriginal: Bool
-    let enabledMods: [String]
-    let enabledCodes: [String]
-    let modOrder: [String]
+    let originalConfigToml: String?
+}
+
+struct DownloadProgressInfo: Equatable {
+    let modId: Int
+    let modName: String
+    let filename: String
+    let phase: String
+    let progress: Double // 0.0 ... 1.0
+    let downloadedBytes: Int64
+    let totalBytes: Int64
+    let isFinished: Bool
+    let errorMessage: String?
+
+    var percent: Int {
+        max(0, min(100, Int((progress * 100.0).rounded())))
+    }
 }
 
 struct GBModSummary: Identifiable, Equatable {
@@ -59,6 +80,7 @@ struct GBModFile: Identifiable, Equatable {
     let descriptionText: String
     let downloadUrl: String
     let isZip: Bool
+    let isSevenZip: Bool
     let mayContainDll: Bool
 }
 
@@ -74,6 +96,7 @@ struct ParsedModIni {
     var version: String
     var descriptionText: String
     var category: String
+    var modId: String?
     var dllFile: String?
     var gameBananaId: Int?
 }
@@ -86,6 +109,7 @@ enum ModIniParser {
             version: "1.0",
             descriptionText: "",
             category: "Mod",
+            modId: nil,
             dllFile: nil,
             gameBananaId: nil
         )
@@ -114,6 +138,8 @@ enum ModIniParser {
                 result.descriptionText = value
             case "category":
                 if !value.isEmpty { result.category = value }
+            case "modid":
+                if !value.isEmpty { result.modId = value }
             case "dllfile":
                 if !value.isEmpty { result.dllFile = value }
             case "gamebananaitemid", "itemid":
@@ -125,7 +151,7 @@ enum ModIniParser {
         return result
     }
 
-    static func serialize(name: String, author: String, version: String, descriptionText: String, category: String, gameBananaId: Int?) -> String {
+    static func serialize(name: String, author: String, version: String, descriptionText: String, category: String, modId: String? = nil, gameBananaId: Int?) -> String {
         var lines = [
             "Name=\(name)",
             "Author=\(author)",
@@ -134,6 +160,9 @@ enum ModIniParser {
             "Category=\(category)",
             "IncludeDir0=."
         ]
+        if let mid = modId, !mid.isEmpty {
+            lines.append("ModID=\(mid)")
+        }
         if let gbId = gameBananaId {
             lines.append("GameBananaItemId=\(gbId)")
         }
@@ -148,5 +177,12 @@ enum ModIniParser {
             .replacingOccurrences(of: " ", with: "_")
         let trimmed = underscored.trimmingCharacters(in: CharacterSet(charactersIn: "._-"))
         return trimmed.isEmpty ? "Custom_Mod" : String(trimmed.prefix(64))
+    }
+
+    static func formatBytes(_ bytes: Int64) -> String {
+        if bytes <= 0 { return "0 B" }
+        let kb = Double(bytes) / 1024.0
+        if kb < 1024.0 { return String(format: "%.1f KB", kb) }
+        return String(format: "%.2f MB", kb / 1024.0)
     }
 }

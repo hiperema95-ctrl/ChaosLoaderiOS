@@ -1,27 +1,24 @@
-import {Save} from 'lucide-react';
+import {ArrowLeft, Save} from 'lucide-react';
 import type {ActiveTab} from '../core/types';
 
 interface SA1TopBarProps {
   activeTab: ActiveTab;
   onSelectTab: (tab: ActiveTab) => void;
-  onReturnToGameSelect: () => void;
+  onReturnToHub: () => void;
   onSave: () => void;
   hasUnsavedChanges: boolean;
   isConnected: boolean;
 }
 
 const NAV_ITEMS: Array<{id: ActiveTab; label: string}> = [
-  {id: 'mods', label: 'Mod'},
-  {id: 'catalog', label: 'Catalogo'},
-  {id: 'codes', label: 'Codici'},
-  {id: 'backups', label: 'Backup'},
-  {id: 'sideload', label: 'Sideload iOS'},
+  {id: 'mods', label: 'Mod Installate'},
+  {id: 'catalog', label: 'Catalogo Mod'},
 ];
 
 export function SA1TopBar({
   activeTab,
   onSelectTab,
-  onReturnToGameSelect,
+  onReturnToHub,
   onSave,
   hasUnsavedChanges,
   isConnected,
@@ -31,21 +28,22 @@ export function SA1TopBar({
       {/* Thin Sonic '06 Brushed Silver-Chrome Top Trim */}
       <div className="s06-chrome-bar h-2 w-full" />
 
-      {/* Sonic '06 Metallic Crimson-to-Dark Top Bar (Strict 3-Zone Contract) */}
+      {/* Sonic '06 Metallic Crimson Top Bar (Strict 3-Zone Contract) */}
       <div className="s06-crimson-strip border-b border-slate-300/35">
         <div className="mx-auto flex h-13 max-w-7xl items-center justify-between gap-3 px-4 sm:h-15 sm:px-6 md:gap-8">
-          {/* Zone 1: Single-line Brand Wordmark */}
+          {/* Zone 1: Back to EdgyiOS Menu */}
           <button
             type="button"
-            onClick={onReturnToGameSelect}
-            className="font-display text-sm font-extrabold tracking-[0.12em] text-white drop-shadow-[0_2px_3px_rgba(0,0,0,0.7)] transition-colors hover:text-sky-200 whitespace-nowrap shrink-0 sm:text-lg"
-            title="Torna al Main Menu Sonic '06"
+            onClick={onReturnToHub}
+            className="flex items-center gap-2 font-display text-sm font-extrabold tracking-[0.12em] text-white drop-shadow-[0_2px_3px_rgba(0,0,0,0.7)] transition-colors hover:text-sky-200 whitespace-nowrap shrink-0 sm:text-base"
+            title="Torna al menu EdgyiOS"
           >
-            EDGYIOS MANAGER
+            <ArrowLeft className="h-4 w-4 shrink-0" />
+            <span>EDGYIOS MENU</span>
           </button>
 
-          {/* Zone 2: 5 concise single-line text nav links (desktop/tablet) */}
-          <nav className="hidden h-full items-center gap-6 md:flex" aria-label="Navigazione principale">
+          {/* Zone 2: Strictly 2 main workspace sections */}
+          <nav className="hidden h-full items-center gap-8 md:flex" aria-label="Navigazione EdgyiOS">
             {NAV_ITEMS.map((item) => {
               const active = activeTab === item.id;
               return (
@@ -54,7 +52,7 @@ export function SA1TopBar({
                   type="button"
                   onClick={() => onSelectTab(item.id)}
                   aria-current={active ? 'page' : undefined}
-                  className={`relative flex h-full items-center px-1.5 font-display text-xs font-bold tracking-[0.1em] transition-colors whitespace-nowrap shrink-0 ${
+                  className={`relative flex h-full items-center px-2 font-display text-xs font-bold tracking-[0.1em] transition-colors whitespace-nowrap shrink-0 ${
                     active ? 'text-white' : 'text-rose-100/80 hover:text-white'
                   }`}
                 >

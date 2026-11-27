@@ -4,13 +4,15 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  ChevronDown,
+  ChevronUp,
   Code2,
   ExternalLink,
   FileArchive,
-  FolderPlus,
+  RotateCcw,
   Search,
+  SlidersHorizontal,
   Trash2,
-  X,
 } from 'lucide-react';
 import {useMemo, useRef, useState} from 'react';
 import {
@@ -31,6 +33,8 @@ interface InstalledModsViewProps {
   onReorderMod: (id: string, dir: 'up' | 'down') => void;
   onRemoveMod: (id: string) => void;
   onImportMod: (mod: InstalledMod, archiveBlob?: Blob) => void;
+  onToggleCode: (id: string) => void;
+  onRestoreBaseVersion: () => void;
   onGoToCatalog: () => void;
 }
 
@@ -42,24 +46,21 @@ export function InstalledModsView({
   onReorderMod,
   onRemoveMod,
   onImportMod,
+  onToggleCode,
+  onRestoreBaseVersion,
   onGoToCatalog,
 }: InstalledModsViewProps) {
   const zipInputRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'enabled' | 'disabled'>('all');
   const [showConfigPreview, setShowConfigPreview] = useState(false);
-  const [showManualModal, setShowManualModal] = useState(false);
+  const [showCodesSection, setShowCodesSection] = useState(false);
+  const [confirmRestoreOpen, setConfirmRestoreOpen] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
 
-  // Manual mod.ini creator form state
-  const [manualName, setManualName] = useState('');
-  const [manualAuthor, setManualAuthor] = useState('');
-  const [manualCategory, setManualCategory] = useState('Models/Skins');
-  const [manualDesc, setManualDesc] = useState('');
-  const [manualFormError, setManualFormError] = useState<string | null>(null);
-
   const enabledCount = mods.filter((m) => m.enabled).length;
+  const enabledCodesCount = codes.filter((c) => c.enabled).length;
   const generatedPreview = useMemo(() => buildShadowRecompFiles(mods, codes), [mods, codes]);
 
   const filteredMods = useMemo(() => {
@@ -83,7 +84,8 @@ export function InstalledModsView({
     setImportError(null);
     setImporting(true);
     try {
-      if (file.name.toLowerCase().endsWith('.ini')) {
+      const lowName = file.name.toLowerCase();
+      if (lowName.endsWith('.ini')) {
         const text = await file.text();
         const parsed = parseModIni(text, sanitizeFolderName(file.name.replace(/\.ini$/i, '')));
         const folderName = sanitizeFolderName(parsed.name);
@@ -96,6 +98,7 @@ export function InstalledModsView({
           version: parsed.version,
           description: parsed.description || 'Mod importata da file mod.ini locale.',
           category: parsed.category,
+          modId: parsed.modId,
           enabled: true,
           source: 'local',
           gameBananaId: parsed.gameBananaItemId,
@@ -103,6 +106,7 @@ export function InstalledModsView({
           fileCount: 1,
           sizeBytes: file.size,
           hasDll,
+          hasPlayableAssets: Boolean(parsed.modId),
           iosCompatibility: hasDll ? 'partial-no-dll' : 'full',
           modIniRaw: text,
           assetPaths: ['mod.ini'],
@@ -111,14 +115,14 @@ export function InstalledModsView({
         return;
       }
 
-      if (file.name.toLowerCase().endsWith('.zip')) {
+      if (lowName.endsWith('.zip')) {
         const zip = await JSZip.loadAsync(file);
         const paths: string[] = [];
         let modIniText: string | null = null;
         for (const [entryPath, entry] of Object.entries(zip.files)) {
           if (entry.dir) continue;
           paths.push(entryPath);
-          if (entryPath.toLowerCase().endsWith('mod.ini') && modIniText === null) {
+          if (/(^|\/)mod\.ini$/i.test(entryPath) && modIniText === null) {
             modIniText = await entry.async('string');
           }
         }
@@ -131,6 +135,7 @@ export function InstalledModsView({
           version: inspected.parsedIni.version,
           description: inspected.parsedIni.description || 'Archivio ZIP importato per EdgyiOS.',
           category: inspected.parsedIni.category,
+          modId: inspected.parsedIni.modId,
           enabled: true,
           source: 'local',
           gameBananaId: inspected.parsedIni.gameBananaItemId,
@@ -138,6 +143,7 @@ export function InstalledModsView({
           fileCount: inspected.fileCount,
           sizeBytes: file.size,
           hasDll: inspected.hasDll,
+          hasPlayableAssets: inspected.hasPlayableAssets,
           iosCompatibility: inspected.iosCompatibility,
           modIniRaw: inspected.modIniText ?? serializeModIni(inspected.parsedIni),
           assetPaths: inspected.assetPaths.slice(0, 40),
@@ -146,53 +152,13 @@ export function InstalledModsView({
         return;
       }
 
-      setImportError('Formato non supportato. Seleziona un archivio .zip oppure un file mod.ini.');
+      setImportError('Formato non supportato nel browser. Usa .zip o mod.ini qui, oppure .zip / .7z nell’app iOS nativa.');
     } catch {
-      setImportError('Impossibile leggere l’archivio selezionato. Verifica che il file ZIP non sia corrotto.');
+      setImportError('Impossibile leggere l’archivio selezionato. Verifica che il file non sia corrotto.');
     } finally {
       setImporting(false);
       e.target.value = '';
     }
-  };
-
-  const handleManualCreate = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!manualName.trim()) {
-      setManualFormError('Inserisci un nome per la mod prima di procedere.');
-      return;
-    }
-    setManualFormError(null);
-    const folderName = sanitizeFolderName(manualName);
-    const ini = serializeModIni({
-      name: manualName.trim(),
-      author: manualAuthor.trim() || 'Locale',
-      version: '1.0',
-      description: manualDesc.trim() || 'Mod personalizzata creata per EdgyiOS.',
-      category: manualCategory,
-    });
-    const mod: InstalledMod = {
-      id: `mod_custom_${Date.now()}`,
-      folderName,
-      name: manualName.trim(),
-      author: manualAuthor.trim() || 'Locale',
-      version: '1.0',
-      description: manualDesc.trim() || 'Mod personalizzata creata per EdgyiOS.',
-      category: manualCategory,
-      enabled: true,
-      source: 'local',
-      installedAt: new Date().toISOString(),
-      fileCount: 1,
-      sizeBytes: new Blob([ini]).size,
-      hasDll: false,
-      iosCompatibility: 'full',
-      modIniRaw: ini,
-      assetPaths: ['mod.ini'],
-    };
-    onImportMod(mod);
-    setManualName('');
-    setManualAuthor('');
-    setManualDesc('');
-    setShowManualModal(false);
   };
 
   return (
@@ -217,11 +183,11 @@ export function InstalledModsView({
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Cerca mod installate..."
               aria-label="Cerca mod installate"
-              className="min-h-[44px] w-full rounded-lg border border-sky-400/30 bg-[#081A3F] pl-10 pr-4 text-sm text-white placeholder:text-sky-200/50 focus:border-amber-400"
+              className="min-h-[44px] w-full rounded-lg border border-sky-400/35 bg-[#030e2c] pl-10 pr-4 text-sm text-white placeholder:text-sky-200/45"
             />
           </div>
 
-          <div className="flex items-center gap-1 rounded-lg border border-sky-400/25 bg-[#07183B] p-1">
+          <div className="flex items-center gap-1 rounded-lg border border-sky-400/25 bg-[#030e2c] p-1">
             {(
               [
                 {id: 'all', label: `Tutte (${mods.length})`},
@@ -235,7 +201,7 @@ export function InstalledModsView({
                 onClick={() => setFilterMode(tab.id)}
                 className={`min-h-[36px] rounded-md px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 tabular-nums ${
                   filterMode === tab.id
-                    ? 'bg-amber-400 text-slate-950'
+                    ? 'bg-sky-400 text-slate-950'
                     : 'text-sky-100/80 hover:text-white'
                 }`}
               >
@@ -250,7 +216,7 @@ export function InstalledModsView({
             type="button"
             onClick={() => zipInputRef.current?.click()}
             disabled={!isConnected || importing}
-            className="sa1-bevel-btn flex min-h-[44px] items-center gap-2 px-4 py-2 text-xs font-bold text-white whitespace-nowrap shrink-0 disabled:cursor-not-allowed disabled:opacity-45"
+            className="s06-cobalt-btn flex min-h-[44px] items-center gap-2 px-4 py-2 text-xs font-bold text-white whitespace-nowrap shrink-0 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <FileArchive className="h-4 w-4" />
             <span>{importing ? 'Analisi archivio...' : 'Importa ZIP / mod.ini'}</span>
@@ -258,18 +224,8 @@ export function InstalledModsView({
 
           <button
             type="button"
-            onClick={() => setShowManualModal(true)}
-            disabled={!isConnected}
-            className="flex min-h-[44px] items-center gap-2 rounded-lg border border-sky-400/30 bg-[#0B2352] px-4 py-2 text-xs font-semibold text-sky-100 transition-colors hover:border-amber-300/60 hover:text-white whitespace-nowrap shrink-0 disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <FolderPlus className="h-4 w-4" />
-            <span>Nuova Mod</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => setShowConfigPreview((v) => !v)}
-            className="flex min-h-[44px] items-center gap-2 rounded-lg border border-sky-400/30 bg-[#091D46] px-4 py-2 text-xs font-semibold text-sky-100 transition-colors hover:border-amber-300/60 hover:text-white whitespace-nowrap shrink-0"
+            className="flex min-h-[44px] items-center gap-2 rounded-lg border border-sky-400/30 bg-[#051a4a] px-4 py-2 text-xs font-semibold text-sky-100 transition-colors hover:border-sky-300/70 hover:text-white whitespace-nowrap shrink-0"
           >
             <Code2 className="h-4 w-4" />
             <span>{showConfigPreview ? 'Nascondi Default.json' : 'Anteprima Default.json'}</span>
@@ -286,20 +242,20 @@ export function InstalledModsView({
 
       {/* Optional live Default.json + ModsConfig.toml preview */}
       {showConfigPreview && (
-        <div className="sa1-panel-subtle grid grid-cols-1 gap-4 rounded-xl p-5 lg:grid-cols-2">
+        <div className="s06-panel-subtle grid grid-cols-1 gap-4 rounded-xl p-5 lg:grid-cols-2">
           <div>
-            <h3 className="font-mono text-xs font-semibold text-amber-300">
-              mods/.modloader/profiles/Default.json
+            <h3 className="font-mono text-xs font-semibold text-sky-300">
+              ShadowRecomp/mods/.modloader/profiles/Default.json
             </h3>
-            <pre className="mt-2 max-h-56 overflow-auto rounded-lg bg-[#040E24] p-3 font-mono text-xs text-sky-100">
+            <pre className="mt-2 max-h-56 overflow-auto rounded-lg bg-[#020a1e] p-3 font-mono text-xs text-sky-100">
               {generatedPreview.defaultProfileJson}
             </pre>
           </div>
           <div>
-            <h3 className="font-mono text-xs font-semibold text-amber-300">
-              ModsConfig.toml (Sync EdgyiOS)
+            <h3 className="font-mono text-xs font-semibold text-sky-300">
+              ShadowRecomp/ModsConfig.toml
             </h3>
-            <pre className="mt-2 max-h-56 overflow-auto rounded-lg bg-[#040E24] p-3 font-mono text-xs text-sky-100">
+            <pre className="mt-2 max-h-56 overflow-auto rounded-lg bg-[#020a1e] p-3 font-mono text-xs text-sky-100">
               {generatedPreview.modsConfigToml}
             </pre>
           </div>
@@ -307,37 +263,28 @@ export function InstalledModsView({
       )}
 
       {/* Mod List */}
-      {!isConnected ? (
-        <div className="sa1-panel-subtle rounded-xl p-10 text-center">
-          <h3 className="font-display text-2xl font-bold italic text-white">
-            Nessuna cartella EdgyiOS collegata
-          </h3>
-          <p className="mx-auto mt-2 max-w-lg text-sm text-sky-200/80">
-            Collega prima la cartella <span className="font-mono">ShadowRecomp</span> di EdgyiOS (oppure carica l’ambiente demo) qui sopra per gestire le mod, creare backup sicuri e salvare il profilo.
-          </p>
-        </div>
-      ) : filteredMods.length === 0 ? (
-        <div className="sa1-panel-subtle rounded-xl p-10 text-center">
-          <h3 className="font-display text-2xl font-bold italic text-white">
-            {mods.length === 0 ? 'Nessuna mod installata' : 'Nessun risultato per il filtro attuale'}
+      {filteredMods.length === 0 ? (
+        <div className="s06-panel-subtle rounded-xl p-10 text-center">
+          <h3 className="font-display text-lg font-bold tracking-wider text-white">
+            {mods.length === 0 ? 'NESSUNA MOD INSTALLATA' : 'NESSUN RISULTATO'}
           </h3>
           <p className="mx-auto mt-2 max-w-md text-sm text-sky-200/80">
             {mods.length === 0
-              ? 'Scarica automaticamente pacchetti compatibili dal Catalogo GameBanana oppure importa un archivio .zip locale.'
+              ? 'Vai nel Catalogo Mod per scaricare mod da GameBanana (inclusa Shadow Reloaded) oppure importa un pacchetto locale.'
               : 'Prova a rimuovere la ricerca o cambiare filtro.'}
           </p>
           {mods.length === 0 && (
             <button
               type="button"
               onClick={onGoToCatalog}
-              className="sa1-gold-btn mt-5 min-h-[44px] px-6 py-2.5 text-sm font-bold whitespace-nowrap"
+              className="s06-crimson-btn mt-5 min-h-[44px] px-6 py-2.5 font-display text-xs font-bold tracking-[0.1em] whitespace-nowrap"
             >
-              Apri Catalogo GameBanana
+              APRI CATALOGO MOD
             </button>
           )}
         </div>
       ) : (
-        <div className="sa1-panel overflow-hidden rounded-xl" data-testid="installed-mods-list">
+        <div className="s06-panel overflow-hidden rounded-xl" data-testid="installed-mods-list">
           <div className="flex items-center justify-between border-b border-sky-400/20 px-5 py-3 text-xs font-semibold text-sky-300">
             <span>Ordine di priorità (le mod in alto prevalgono in caso di file duplicati)</span>
             <span className="tabular-nums">
@@ -352,11 +299,10 @@ export function InstalledModsView({
                 <li
                   key={mod.id}
                   className={`flex flex-col gap-4 px-5 py-4 transition-colors sm:flex-row sm:items-center sm:justify-between ${
-                    mod.enabled ? 'bg-[#0C275C]/45' : 'bg-transparent opacity-80'
+                    mod.enabled ? 'bg-[#072158]/55' : 'bg-transparent opacity-80'
                   }`}
                 >
                   <div className="flex min-w-0 items-start gap-4">
-                    {/* Priority Number + SA1 Checkbox */}
                     <div className="flex items-center gap-3 pt-0.5 shrink-0">
                       <span className="w-6 text-right font-mono text-xs font-semibold text-sky-300/80 tabular-nums">
                         {String(absoluteIdx + 1).padStart(2, '0')}
@@ -369,8 +315,8 @@ export function InstalledModsView({
                         onClick={() => onToggleMod(mod.id)}
                         className={`flex h-10 w-10 items-center justify-center rounded-lg border transition-colors ${
                           mod.enabled
-                            ? 'border-amber-300 bg-amber-400 text-slate-950'
-                            : 'border-sky-400/40 bg-[#07183A] text-transparent hover:border-sky-300'
+                            ? 'border-sky-300 bg-sky-400 text-slate-950'
+                            : 'border-sky-400/40 bg-[#030e2c] text-transparent hover:border-sky-300'
                         }`}
                       >
                         <Check className="h-5 w-5 stroke-[3]" />
@@ -385,25 +331,20 @@ export function InstalledModsView({
                         </span>
                       </div>
 
-                      <p className="mt-1 line-clamp-2 text-sm text-sky-100/80">
-                        {mod.description}
-                      </p>
+                      <p className="mt-1 line-clamp-2 text-sm text-sky-100/80">{mod.description}</p>
 
-                      {/* Clean unboxed metadata (Zero-Pill Discipline) */}
                       <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-sky-300/80 tabular-nums">
                         <span className="font-mono text-sky-200/90">mods/{mod.folderName}</span>
+                        {mod.modId && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono text-emerald-300">ModID: {mod.modId}</span>
+                          </>
+                        )}
                         <span aria-hidden="true">·</span>
                         <span>{mod.fileCount} file</span>
                         <span aria-hidden="true">·</span>
                         <span>{formatBytes(mod.sizeBytes)}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>
-                          {mod.source === 'gamebanana'
-                            ? 'GameBanana'
-                            : mod.source === 'local'
-                              ? 'Importata localmente'
-                              : 'Rilevata in cartella'}
-                        </span>
                         {mod.profileUrl && (
                           <>
                             <span aria-hidden="true">·</span>
@@ -411,9 +352,9 @@ export function InstalledModsView({
                               href={mod.profileUrl}
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-flex items-center gap-1 text-amber-300 hover:underline"
+                              className="inline-flex items-center gap-1 text-sky-300 hover:underline"
                             >
-                              Scheda <ExternalLink className="h-3 w-3" />
+                              GameBanana <ExternalLink className="h-3 w-3" />
                             </a>
                           </>
                         )}
@@ -423,7 +364,7 @@ export function InstalledModsView({
                         <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-amber-300">
                           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                           <span>
-                            Contiene file .dll Windows: su iOS arm64 (Zero-JIT) verranno caricati solo gli asset (texture/modelli/audio). Usa la scheda Codici per le patch di codice.
+                            Contiene .dll Windows: su iOS arm64 EdgyiOS carica comunque asset (game/, replace.ini) e le patch native integrate.
                           </span>
                         </p>
                       )}
@@ -437,7 +378,7 @@ export function InstalledModsView({
                       onClick={() => onReorderMod(mod.id, 'up')}
                       disabled={absoluteIdx === 0}
                       aria-label={`Sposta su ${mod.name}`}
-                      className="flex h-11 w-11 items-center justify-center rounded-lg border border-sky-400/25 bg-[#091F4A] text-sky-100 transition-colors hover:border-amber-300/60 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-35"
+                      className="flex h-11 w-11 items-center justify-center rounded-lg border border-sky-400/25 bg-[#051a4a] text-sky-100 transition-colors hover:border-sky-300 hover:text-white disabled:cursor-not-allowed disabled:opacity-35"
                     >
                       <ArrowUp className="h-4 w-4" />
                     </button>
@@ -446,7 +387,7 @@ export function InstalledModsView({
                       onClick={() => onReorderMod(mod.id, 'down')}
                       disabled={absoluteIdx === mods.length - 1}
                       aria-label={`Sposta giù ${mod.name}`}
-                      className="flex h-11 w-11 items-center justify-center rounded-lg border border-sky-400/25 bg-[#091F4A] text-sky-100 transition-colors hover:border-amber-300/60 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-35"
+                      className="flex h-11 w-11 items-center justify-center rounded-lg border border-sky-400/25 bg-[#051a4a] text-sky-100 transition-colors hover:border-sky-300 hover:text-white disabled:cursor-not-allowed disabled:opacity-35"
                     >
                       <ArrowDown className="h-4 w-4" />
                     </button>
@@ -454,7 +395,7 @@ export function InstalledModsView({
                       type="button"
                       onClick={() => onRemoveMod(mod.id)}
                       aria-label={`Rimuovi ${mod.name}`}
-                      className="flex h-11 w-11 items-center justify-center rounded-lg border border-sky-400/25 bg-[#091F4A] text-sky-200/80 transition-colors hover:border-rose-400/60 hover:text-rose-300"
+                      className="flex h-11 w-11 items-center justify-center rounded-lg border border-sky-400/25 bg-[#051a4a] text-sky-200/80 transition-colors hover:border-rose-400/60 hover:text-rose-300"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -466,114 +407,112 @@ export function InstalledModsView({
         </div>
       )}
 
-      {/* Manual Mod Creator Modal */}
-      {showManualModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+      {/* Optional Collapsible Real ShadowRecomp Codes (config_def.h) */}
+      <section className="s06-panel-subtle overflow-hidden rounded-xl">
+        <button
+          type="button"
+          onClick={() => setShowCodesSection((v) => !v)}
+          aria-expanded={showCodesSection}
+          className="flex min-h-[52px] w-full items-center justify-between gap-4 px-5 py-3.5 text-left hover:bg-sky-900/25"
+        >
+          <div className="flex items-center gap-3">
+            <SlidersHorizontal className="h-4 w-4 text-sky-300" />
+            <div>
+              <p className="font-display text-xs font-extrabold tracking-[0.1em] text-white">
+                CHEAT & CODICI SHADOWRECOMP ({enabledCodesCount} ATTIVI)
+              </p>
+              <p className="text-xs text-sky-200/75">
+                Codici ufficiali nativi integrati in EdgyiOS (scritti in Default.json → EnabledCodes)
+              </p>
+            </div>
+          </div>
+          {showCodesSection ? (
+            <ChevronUp className="h-4 w-4 text-sky-300 shrink-0" />
+          ) : (
+            <ChevronDown className="h-4 w-4 text-sky-300 shrink-0" />
+          )}
+        </button>
+
+        {showCodesSection && (
+          <div className="grid grid-cols-1 gap-3 border-t border-sky-400/20 p-4 md:grid-cols-2">
+            {codes.map((code) => (
+              <div
+                key={code.id}
+                className="flex items-start justify-between gap-3 rounded-lg border border-sky-400/20 bg-[#031032]/85 p-3.5"
+              >
+                <div className="min-w-0">
+                  <h4 className="text-sm font-bold text-white">{code.name}</h4>
+                  <p className="mt-0.5 text-xs text-sky-100/75">{code.description}</p>
+                  <p className="mt-1 font-mono text-[11px] text-sky-300/80">{code.id}</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={code.enabled}
+                  aria-label={`${code.enabled ? 'Disattiva' : 'Attiva'} codice ${code.name}`}
+                  onClick={() => onToggleCode(code.id)}
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                    code.enabled
+                      ? 'border-sky-300 bg-sky-400 text-slate-950'
+                      : 'border-sky-400/40 bg-[#020b24] text-transparent hover:border-sky-300'
+                  }`}
+                >
+                  <Check className="h-4 w-4 stroke-[3]" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Single Base Restore Footer Strip (No backup list!) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-400/25 bg-[#031032]/75 px-5 py-3.5">
+        <p className="text-xs text-sky-200/80">
+          Vuoi tornare al gioco pulito? Esiste un solo backup base per ripristinare EdgyiOS senza mod né cheat.
+        </p>
+        <button
+          type="button"
+          onClick={() => setConfirmRestoreOpen(true)}
+          className="flex min-h-[40px] items-center gap-1.5 rounded-lg border border-rose-400/50 bg-rose-950/65 px-4 py-1.5 text-xs font-bold text-rose-100 hover:bg-rose-900/80 whitespace-nowrap"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+          <span>Ripristina Versione Base</span>
+        </button>
+      </div>
+
+      {confirmRestoreOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div
             role="dialog"
             aria-modal="true"
-            aria-labelledby="manual-mod-title"
-            className="sa1-panel w-full max-w-lg rounded-xl p-6"
+            aria-labelledby="mods-restore-base-title"
+            className="s06-panel w-full max-w-md rounded-xl p-6"
           >
-            <div className="flex items-center justify-between gap-4">
-              <h3 id="manual-mod-title" className="font-display text-2xl font-extrabold italic text-white">
-                Crea pacchetto mod.ini per EdgyiOS
-              </h3>
+            <h3 id="mods-restore-base-title" className="font-display text-lg font-extrabold tracking-wide text-white">
+              RIPRISTINA VERSIONE BASE
+            </h3>
+            <p className="mt-2.5 text-sm leading-relaxed text-sky-100/85">
+              Rimuoverà tutte le mod e disattiverà tutti i cheat per riportare EdgyiOS allo stato originale pulito. Le mod potrai riscaricarle quando vuoi.
+            </p>
+            <div className="mt-6 flex items-center justify-end gap-3">
               <button
                 type="button"
-                onClick={() => setShowManualModal(false)}
-                aria-label="Chiudi finestra nuova mod"
-                className="flex h-10 w-10 items-center justify-center rounded-lg text-sky-200 hover:bg-sky-900/60 hover:text-white"
+                onClick={() => setConfirmRestoreOpen(false)}
+                className="min-h-[42px] rounded-lg border border-sky-400/35 px-4 py-2 text-xs font-semibold text-sky-100 hover:bg-sky-900/50"
               >
-                <X className="h-5 w-5" />
+                Annulla
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onRestoreBaseVersion();
+                  setConfirmRestoreOpen(false);
+                }}
+                className="s06-crimson-btn min-h-[42px] px-5 py-2 text-xs font-bold text-white"
+              >
+                Conferma Ripristino
               </button>
             </div>
-
-            <form onSubmit={handleManualCreate} className="mt-5 space-y-4">
-              <div>
-                <label htmlFor="mod-name-input" className="block text-xs font-semibold text-sky-200">
-                  Nome mod
-                </label>
-                <input
-                  id="mod-name-input"
-                  type="text"
-                  value={manualName}
-                  onChange={(e) => setManualName(e.target.value)}
-                  placeholder="Es. Shadow Soap Shoes HD"
-                  className="mt-1.5 min-h-[44px] w-full rounded-lg border border-sky-400/35 bg-[#061636] px-3.5 text-sm text-white placeholder:text-sky-300/40"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="mod-author-input" className="block text-xs font-semibold text-sky-200">
-                    Autore
-                  </label>
-                  <input
-                    id="mod-author-input"
-                    type="text"
-                    value={manualAuthor}
-                    onChange={(e) => setManualAuthor(e.target.value)}
-                    placeholder="Il tuo nome"
-                    className="mt-1.5 min-h-[44px] w-full rounded-lg border border-sky-400/35 bg-[#061636] px-3.5 text-sm text-white placeholder:text-sky-300/40"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="mod-cat-select" className="block text-xs font-semibold text-sky-200">
-                    Categoria
-                  </label>
-                  <select
-                    id="mod-cat-select"
-                    value={manualCategory}
-                    onChange={(e) => setManualCategory(e.target.value)}
-                    className="mt-1.5 min-h-[44px] w-full rounded-lg border border-sky-400/35 bg-[#061636] px-3 text-sm text-white"
-                  >
-                    <option value="Models/Skins">Models/Skins</option>
-                    <option value="Effects/Graphics">Effects/Graphics</option>
-                    <option value="GUIs">GUIs</option>
-                    <option value="Audio">Audio</option>
-                    <option value="Cutscenes/FMVs">Cutscenes/FMVs</option>
-                    <option value="Translations">Translations</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="mod-desc-input" className="block text-xs font-semibold text-sky-200">
-                  Descrizione
-                </label>
-                <textarea
-                  id="mod-desc-input"
-                  rows={3}
-                  value={manualDesc}
-                  onChange={(e) => setManualDesc(e.target.value)}
-                  placeholder="Breve descrizione dei file sostituiti in EdgyiOS..."
-                  className="mt-1.5 w-full rounded-lg border border-sky-400/35 bg-[#061636] p-3 text-sm text-white placeholder:text-sky-300/40"
-                />
-              </div>
-
-              {manualFormError && (
-                <p role="alert" className="text-xs font-medium text-rose-300">
-                  {manualFormError}
-                </p>
-              )}
-
-              <div className="flex items-center justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowManualModal(false)}
-                  className="min-h-[44px] rounded-lg border border-sky-400/30 px-4 py-2 text-sm font-medium text-sky-100 hover:bg-sky-900/50"
-                >
-                  Annulla
-                </button>
-                <button
-                  type="submit"
-                  className="sa1-gold-btn min-h-[44px] px-6 py-2 text-sm font-bold whitespace-nowrap"
-                >
-                  Aggiungi alla lista
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}

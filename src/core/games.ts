@@ -21,7 +21,7 @@ export const SUPPORTED_GAMES: GameProfile[] = [
     coverImage: COVER_IMAGES.edgyiosLogoLocal,
     accentColor: '#CC1414',
     defaultFolderName: 'ShadowRecomp',
-    liveContainerHint: 'Su iPhone / LiveContainer / Data / Application / <UUID-EdgyiOS> / Documents / ShadowRecomp',
+    liveContainerHint: 'Feather (Su iPhone / EdgyiOS) · LiveContainer (Documents / ShadowRecomp) · qualsiasi cartella iOS',
     sentinelFiles: [
       'config.toml',
       'default.xbe',
@@ -36,64 +36,72 @@ export const SUPPORTED_GAMES: GameProfile[] = [
 ];
 
 /**
- * Built-in codes embedded directly in FoxWorkshop/ShadowRecomp (toggled via SA Mod Manager Codes tab).
- * Critical for iOS arm64 Zero-JIT where external Windows x86/x64 .dll code mods cannot execute.
+ * REAL hidden Codes from FoxWorkshop/ShadowRecomp/ShadowRecomp/user/config_def.h
+ * Read directly by ShadowRecomp ModLoader::Init() from Default.json -> EnabledCodes.
  */
 export const DEFAULT_SHADOW_RECOMP_CODES: ShadowRecompCode[] = [
   {
-    id: 'Widescreen16_9_Fix',
-    name: 'Correzione Widescreen & HUD 19.5:9',
-    author: 'ShadowRecomp Team',
-    category: 'Grafica',
-    description: 'Adatta campo visivo e proporzioni HUD agli schermi moderni iPhone e iPad senza deformare gli elementi 2D.',
-    enabled: true,
-  },
-  {
-    id: 'DisableMotionBlur',
-    name: 'Disattiva Motion Blur Xbox',
-    author: 'ShadowRecomp Team',
-    category: 'Grafica',
-    description: 'Rimuove la scia blur originale Xbox per una nitidezza massima su display ProMotion a 120Hz.',
-    enabled: false,
-  },
-  {
-    id: 'Unlock120FPSCap',
-    name: 'Frame Rate Sbloccato (ProMotion 120Hz)',
-    author: 'EdgyiOS / ShadowRecomp',
-    category: 'Grafica',
-    description: 'Consente il rendering fluido oltre i 60 FPS sui dispositivi iOS compatibili con Metal 3.',
-    enabled: true,
-  },
-  {
-    id: 'InstantHomingAttack',
-    name: 'Homing Attack Reattivo',
-    author: 'Community Codes',
-    category: 'Gameplay',
-    description: 'Riduce il ritardo di aggancio del bersaglio rendendo i salti concatenati più precisi col controller touch.',
-    enabled: false,
-  },
-  {
-    id: 'KeepWeaponsAcrossStages',
-    name: 'Mantieni Armi tra gli Stage',
-    author: 'Community Codes',
-    category: 'Gameplay',
-    description: 'Conserva l’arma equipaggiata al passaggio di livello invece di azzerarla al caricamento.',
-    enabled: false,
-  },
-  {
-    id: 'NoMissionHints',
-    name: 'Disattiva Interruzioni Suggerimenti',
-    author: 'Community Codes',
+    id: 'QuickBoot',
+    name: 'Avvio Rapido (Quick Boot)',
+    author: 'ShadowRecomp',
     category: 'Qualità della vita',
-    description: 'Silenzia i dialoghi ripetitivi dei partner durante il completamento delle missioni Hero/Dark.',
+    description: 'Salta i loghi iniziali e carica subito il menu principale di Shadow The Hedgehog.',
     enabled: false,
   },
   {
-    id: 'RestoreBetaAudioMix',
-    name: 'Bilanciamento Audio Musica/Voci',
-    author: 'Community Codes',
-    category: 'Audio',
-    description: 'Bilancia il volume della colonna sonora rispetto agli effetti sonori per l’ascolto in cuffia su iOS.',
+    id: 'InfiniteLives',
+    name: 'Vite Infinite',
+    author: 'ShadowRecomp',
+    category: 'Gameplay',
+    description: 'Mantiene costanti le vite di Shadow durante tutta la partita.',
+    enabled: false,
+  },
+  {
+    id: 'InfiniteAmmo',
+    name: 'Munizioni Infinite',
+    author: 'ShadowRecomp',
+    category: 'Gameplay',
+    description: 'Le armi equipaggiate non consumano mai colpi.',
+    enabled: false,
+  },
+  {
+    id: 'AllStagesUnlocked',
+    name: 'Tutti gli Stage Sbloccati',
+    author: 'ShadowRecomp',
+    category: 'Gameplay',
+    description: 'Rende immediatamente selezionabili tutti gli stage in Select Mode.',
+    enabled: false,
+  },
+  {
+    id: 'EasyLastStoryUnlock',
+    name: 'Sblocco Rapido Last Story',
+    author: 'ShadowRecomp',
+    category: 'Qualità della vita',
+    description: 'Sblocca la Last Story senza dover completare tutti i 10 finali.',
+    enabled: false,
+  },
+  {
+    id: 'FillChaosControlGaugeOnInput',
+    name: 'Ricarica Chaos Control',
+    author: 'ShadowRecomp',
+    category: 'Gameplay',
+    description: 'Consente di riempire istantaneamente la barra Hero (Chaos Control).',
+    enabled: false,
+  },
+  {
+    id: 'FillChaosBlastGaugeOnInput',
+    name: 'Ricarica Chaos Blast',
+    author: 'ShadowRecomp',
+    category: 'Gameplay',
+    description: 'Consente di riempire istantaneamente la barra Dark (Chaos Blast).',
+    enabled: false,
+  },
+  {
+    id: 'AllPartnersCanHomingAttack',
+    name: 'Homing Attack per Tutti i Partner',
+    author: 'ShadowRecomp',
+    category: 'Gameplay',
+    description: 'Permette a tutti i personaggi partner di eseguire l’Homing Attack.',
     enabled: false,
   },
 ];
