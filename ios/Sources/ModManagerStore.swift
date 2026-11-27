@@ -25,7 +25,7 @@ private final class StreamingFileDownloader: NSObject, URLSessionDownloadDelegat
             self.session = s
 
             var req = URLRequest(url: url)
-            req.setValue("SonicModiOS/1.3 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
+            req.setValue("SonicModiOS/1.4 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
             let task = s.downloadTask(with: req)
             task.resume()
         }
@@ -86,13 +86,11 @@ private final class StreamingFileDownloader: NSObject, URLSessionDownloadDelegat
 
 private enum EdgyIOError: Error, LocalizedError {
     case coordinationFailed(String)
-    case readOnlyOrBlocked(String)
     case verificationFailed(String)
 
     var errorDescription: String? {
         switch self {
         case .coordinationFailed(let msg): return "Errore coordinamento file iOS: \(msg)"
-        case .readOnlyOrBlocked(let msg): return "Scrittura bloccata dal sandbox iOS: \(msg)"
         case .verificationFailed(let msg): return "Verifica su disco fallita: \(msg)"
         }
     }
@@ -110,7 +108,7 @@ final class ModManagerStore: ObservableObject {
             engine: "FoxWorkshop/ShadowRecomp · SA Mod Manager",
             isActive: true,
             gameBananaId: 26416,
-            liveContainerPathHint: "Feather (Su iPhone / EdgyiOS) · LiveContainer (Documents / ShadowRecomp)"
+            liveContainerPathHint: "Feather (Su iPhone / EdgyiOS) · LiveContainer (auto-rilevato)"
         )
     ]
 
@@ -118,6 +116,9 @@ final class ModManagerStore: ObservableObject {
     @Published var flowStep: AppFlowStep = .gameSelect
     @Published var securityScopedBookmarkURL: URL?
     @Published var gameFolderURL: URL?
+    @Published var detectedLiveContainerURL: URL?
+    @Published var isRunningInsideLiveContainer: Bool = false
+    @Published var isLocalExportMode: Bool = false
     @Published var isWriteVerified: Bool = false
     @Published var detectedSentinels: [String] = []
     @Published var mods: [InstalledModRecord] = []
@@ -148,21 +149,22 @@ final class ModManagerStore: ObservableObject {
     @Published var downloadProgress: DownloadProgressInfo?
 
     @Published var hasUnsavedChanges: Bool = false
-    @Published var statusBanner: String = "Seleziona la cartella di EdgyiOS (Su iPhone → EdgyiOS oppure ShadowRecomp)."
+    @Published var statusBanner: String = "Seleziona la cartella di EdgyiOS (entra nella cartella e tocca Apri in alto a destra)."
     @Published var showSaveConfirmation: Bool = false
     @Published var lastSaveSummary: String = ""
     @Published var showRestoreConfirmationAlert: Bool = false
     @Published var lastErrorAlert: String?
-    @Published var exportFolderURL: URL?
-    @Published var showExportPicker: Bool = false
+    @Published var offerLocalExportOnError: Bool = false
 
     nonisolated(unsafe) private var activeSecurityScopedURL: URL?
-    private let bookmarkKey = "sonicmodios_edgyios_bookmark_v3"
+    private let bookmarkKey = "sonicmodios_edgyios_bookmark_v4"
+    private let localModeKey = "sonicmodios_local_export_mode_v4"
     private let baseBackupKey = "sonicmodios_base_backup_v2"
 
     init() {
         loadBaseBackup()
-        restoreSavedBookmark()
+        autoDetectLiveContainerEdgyiOS()
+        restoreSavedConnection()
     }
 
     deinit {
@@ -177,6 +179,9 @@ final class ModManagerStore: ObservableObject {
     }
 
     var connectedFolderDisplayName: String {
+        if isLocalExportMode {
+            return "Area Persistente → Esporta in EdgyiOS"
+        }
         guard let url = gameFolderURL else { return "Non collegata" }
         let parent = url.deletingLastPathComponent().lastPathComponent
         if parent.isEmpty || parent == "/" {
@@ -186,6 +191,9 @@ final class ModManagerStore: ObservableObject {
     }
 
     var resolvedModsPathDisplay: String {
+        if isLocalExportMode {
+            return "SonicModiOS/EdgyiOS_Workspace/mods (Esporta in EdgyiOS)"
+        }
         guard let url = gameFolderURL else { return "—" }
         let comps = url.pathComponents
         if comps.count >= 4 {
@@ -193,6 +201,88 @@ final class ModManagerStore: ObservableObject {
             return ".../\(tail)/mods"
         }
         return url.appendingPathComponent("mods").path
+    }
+
+    /// Scans LiveContainer's shared `Documents/Data/Application/<UUID>/Documents/ShadowRecomp` container tree directly.
+    /// When both SonicModiOS and EdgyiOS live inside LiveContainer, they share the same real iOS sandbox, so we get
+    /// 100% direct native read/write access to EdgyiOS WITHOUT ever touching UIDocumentPickerViewController!
+    func autoDetectLiveContainerEdgyiOS() {
+        let fm = FileManager.default
+        let ownHome = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).standardizedFileURL
+        let path = ownHome.path
+
+        if path.contains("/Documents/Data/Application/") {
+            isRunningInsideLiveContainer = true
+            let appsDataRoot = ownHome.deletingLastPathComponent()
+            let ownUUID = ownHome.lastPathComponent
+
+            if let siblings = try? fm.contentsOfDirectory(at: appsDataRoot, includingPropertiesForKeys: [.isDirectoryKey]) {
+                for sibling in siblings {
+                    if sibling.lastPathComponent == ownUUID || sibling.lastPathComponent.hasPrefix(".") { continue }
+                    guard let vals = try? sibling.resourceValues(forKeys: [.isDirectoryKey]), vals.isDirectory == true else { continue }
+
+                    let docs = sibling.appendingPathComponent("Documents", isDirectory: true)
+                    if let shadowDir = findCaseInsensitiveDirectory(named: "ShadowRecomp", inside: docs) {
+                        if case .success = verifyFolderIsWritable(shadowDir) {
+                            detectedLiveContainerURL = shadowDir
+                            return
+                        }
+                    }
+
+                    // Fallback: check if sibling Documents directly has EdgyiOS sentinels
+                    let hasSentinels = ["config.toml", "default.xbe", "files/ONE/shadow.one"].contains {
+                        fm.fileExists(atPath: docs.appendingPathComponent($0).path)
+                    }
+                    if hasSentinels {
+                        if case .success = verifyFolderIsWritable(docs) {
+                            detectedLiveContainerURL = docs
+                            return
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Connects directly to the auto-detected EdgyiOS container inside LiveContainer (zero file picker needed!).
+    func connectDetectedLiveContainer() {
+        guard let lcURL = detectedLiveContainerURL else { return }
+        activeSecurityScopedURL?.stopAccessingSecurityScopedResource()
+        activeSecurityScopedURL = nil
+        securityScopedBookmarkURL = nil
+        isLocalExportMode = false
+        UserDefaults.standard.set(false, forKey: localModeKey)
+        gameFolderURL = lcURL
+        isWriteVerified = true
+        SA1Feedback.confirm()
+        scanGameFolder()
+        flowStep = .hub
+    }
+
+    /// Connects to a 100% persistent writable local workspace inside SonicModiOS (`Documents/EdgyiOS_Workspace/ShadowRecomp`).
+    /// Mods & profiles NEVER disappear on app reopen, and pressing SALVA exports the ready-to-play `mods/` folder directly
+    /// into `Su iPhone -> EdgyiOS -> ShadowRecomp` via iOS's native Export sheet (works identically on LiveContainer & Feather!).
+    func connectLocalExportWorkspace() {
+        let fm = FileManager.default
+        guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let workspace = docs.appendingPathComponent("EdgyiOS_Workspace/ShadowRecomp", isDirectory: true)
+        do {
+            try fm.createDirectory(at: workspace.appendingPathComponent("mods", isDirectory: true), withIntermediateDirectories: true)
+            activeSecurityScopedURL?.stopAccessingSecurityScopedResource()
+            activeSecurityScopedURL = nil
+            securityScopedBookmarkURL = nil
+            isLocalExportMode = true
+            UserDefaults.standard.set(true, forKey: localModeKey)
+            gameFolderURL = workspace
+            isWriteVerified = true
+            SA1Feedback.confirm()
+            scanGameFolder()
+            statusBanner = "Area persistente pronta! Scarica le mod, premi SALVA e tocca \"Esporta in EdgyiOS\"."
+            flowStep = .hub
+        } catch {
+            SA1Feedback.error()
+            lastErrorAlert = "Impossibile creare l'area persistente locale: \(error.localizedDescription)"
+        }
     }
 
     /// Holds security-scoped access continuously alive for the picked folder so background extraction
@@ -211,6 +301,9 @@ final class ModManagerStore: ObservableObject {
     }
 
     private func coordinatedRead<T>(at url: URL, _ body: (URL) throws -> T) throws -> T {
+        if isLocalExportMode || securityScopedBookmarkURL == nil {
+            return try body(url)
+        }
         let coordinator = NSFileCoordinator(filePresenter: nil)
         var coordError: NSError?
         var innerError: Error?
@@ -237,6 +330,10 @@ final class ModManagerStore: ObservableObject {
     }
 
     private func coordinatedWrite(at url: URL, options: NSFileCoordinator.WritingOptions = [], _ body: (URL) throws -> Void) throws {
+        if isLocalExportMode || securityScopedBookmarkURL == nil {
+            try body(url)
+            return
+        }
         let coordinator = NSFileCoordinator(filePresenter: nil)
         var coordError: NSError?
         var innerError: Error?
@@ -257,17 +354,16 @@ final class ModManagerStore: ObservableObject {
         }
     }
 
-    /// Checks whether iOS / LiveContainer handed back a temporary `-Inbox` or `/tmp/` copy instead of EdgyiOS's real folder.
+    /// Detects temporary `-Inbox` or `/tmp/` copies returned by LiveContainer's Legacy File Picker.
     private func detectTemporaryCopyTrap(_ url: URL) -> String? {
         let path = url.standardizedFileURL.path
         if path.contains("-Inbox/") || path.hasSuffix("-Inbox") || path.contains("/tmp/") || path.contains("/Library/Caches/") {
-            return "iOS/LiveContainer ha restituito una copia temporanea (\(url.lastPathComponent)) invece della cartella reale di EdgyiOS.\n\nSoluzione:\n• Se usi SonicModiOS dentro LiveContainer, attiva \"Fix File Picker\" nelle impostazioni di SonicModiOS su LiveContainer (oppure installa SonicModiOS direttamente tramite Feather come EdgyiOS)."
+            return "LiveContainer ha restituito una copia temporanea in cache (\(url.lastPathComponent)) invece della cartella reale di EdgyiOS.\n\nCosa fare:\n• Tocca \"Usa Area Persistente + Esporta\" qui sotto: potrai scaricare ed estrarre Reloaded normalmente e poi inviare la cartella mods/ in 1 tap dentro Su iPhone → EdgyiOS → ShadowRecomp!\n• Oppure, per scrittura diretta senza esportazione, installa SonicModiOS tramite Feather (stesso metodo di EdgyiOS)."
         }
         return nil
     }
 
-    /// Runs a real read/write/delete probe inside the resolved ShadowRecomp folder via NSFileCoordinator
-    /// so we know immediately whether writes actually persist on disk in EdgyiOS.
+    /// Runs a real read/write/delete probe inside the resolved ShadowRecomp folder.
     private func verifyFolderIsWritable(_ root: URL) -> Result<Void, Error> {
         let fm = FileManager.default
         let probeURL = root.appendingPathComponent(".sonicmodios_write_probe")
@@ -292,19 +388,17 @@ final class ModManagerStore: ObservableObject {
         }
     }
 
-    /// Universally resolves the real `ShadowRecomp` folder read by EdgyiOS (`GetGamePath()` -> `Documents/ShadowRecomp`),
-    /// regardless of whether the user installed via Feather, LiveContainer, TrollStore, AltStore, or picked a parent/child folder.
+    /// Universally resolves the real `ShadowRecomp` folder read by EdgyiOS (`GetGamePath()` -> `Documents/ShadowRecomp`).
     private func resolveEdgyGameRoot(from pickedURL: URL) -> URL? {
         let fm = FileManager.default
         var isDir: ObjCBool = false
         let exists = fm.fileExists(atPath: pickedURL.path, isDirectory: &isDir)
 
-        // Single file URLs on iOS cannot grant write access to their parent directory
         if exists && !isDir.boolValue {
             return nil
         }
 
-        // Case 1: User picked LiveContainer app UUID folder containing Documents/ShadowRecomp
+        // Case 1: LiveContainer app UUID folder containing Documents/ShadowRecomp
         let docsDir = pickedURL.appendingPathComponent("Documents", isDirectory: true)
         if fm.fileExists(atPath: docsDir.path, isDirectory: &isDir), isDir.boolValue {
             if let shadowChild = findCaseInsensitiveDirectory(named: "ShadowRecomp", inside: docsDir) {
@@ -313,12 +407,12 @@ final class ModManagerStore: ObservableObject {
             return docsDir.appendingPathComponent("ShadowRecomp", isDirectory: true)
         }
 
-        // Case 2: User picked Feather's `EdgyiOS` folder (`Documents/`) containing `ShadowRecomp/` (case-insensitive)
+        // Case 2: Feather `EdgyiOS` (`Documents/`) containing `ShadowRecomp/`
         if let shadowChild = findCaseInsensitiveDirectory(named: "ShadowRecomp", inside: pickedURL) {
             return shadowChild
         }
 
-        // Case 3: User picked `mods` folder directly -> step up to parent ShadowRecomp root
+        // Case 3: `mods` folder picked directly -> step up to parent ShadowRecomp
         if pickedURL.lastPathComponent.lowercased() == "mods" {
             let parent = pickedURL.deletingLastPathComponent()
             if parent.lastPathComponent.lowercased() == "shadowrecomp"
@@ -327,14 +421,14 @@ final class ModManagerStore: ObservableObject {
             }
         }
 
-        // Case 4: User picked `ShadowRecomp` directly (or a folder that already has config.toml / default.xbe / files / save)
+        // Case 4: `ShadowRecomp` directly (or folder containing config.toml / default.xbe / files / save)
         let directSentinels = ["config.toml", "default.xbe", "files", "save", "ModsConfig.toml"]
         if pickedURL.lastPathComponent.lowercased() == "shadowrecomp"
             || directSentinels.contains(where: { fm.fileExists(atPath: pickedURL.appendingPathComponent($0).path) }) {
             return pickedURL
         }
 
-        // Case 5: User picked Feather's `EdgyiOS` (`Documents/`) folder before ShadowRecomp/ was created
+        // Case 5: Fresh Feather `EdgyiOS` (`Documents/`) folder before ShadowRecomp/ exists
         let lowerName = pickedURL.lastPathComponent.lowercased()
         if lowerName == "edgyios" || lowerName == "documents" {
             return pickedURL.appendingPathComponent("ShadowRecomp", isDirectory: true)
@@ -359,21 +453,39 @@ final class ModManagerStore: ObservableObject {
         return nil
     }
 
+    /// Handles SwiftUI `.fileImporter` result directly (zero `.sheet` wrapper issues on Feather & iOS 18+).
+    func handleFolderImporterResult(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            if let first = urls.first {
+                attachPickedURL(first)
+            }
+        case .failure(let err):
+            SA1Feedback.error()
+            offerLocalExportOnError = true
+            lastErrorAlert = "Impossibile aprire il selettore cartelle: \(err.localizedDescription)\n\nPuoi usare \"Area Persistente + Esporta\" per moddare EdgyiOS subito senza limitazioni."
+        }
+    }
+
     func attachPickedURL(_ url: URL) {
         if let trapMessage = detectTemporaryCopyTrap(url) {
             SA1Feedback.error()
             isWriteVerified = false
+            offerLocalExportOnError = true
             lastErrorAlert = trapMessage
-            statusBanner = "Cartella temporanea rilevata: abilita \"Fix File Picker\" in LiveContainer o usa Feather."
+            statusBanner = "LiveContainer ha restituito una copia temporanea: usa \"Area Persistente + Esporta\" o installa via Feather."
             return
         }
 
         _ = retainSecurityScope(for: url)
+        securityScopedBookmarkURL = url
+        isLocalExportMode = false
 
         guard let resolved = resolveEdgyGameRoot(from: url) else {
             SA1Feedback.error()
-            lastErrorAlert = "Seleziona la CARTELLA di EdgyiOS (\"Su iPhone → EdgyiOS\" oppure \"ShadowRecomp\"), non un singolo file, altrimenti iOS blocca la scrittura delle mod."
-            statusBanner = "Seleziona una cartella valida di EdgyiOS."
+            offerLocalExportOnError = true
+            lastErrorAlert = "Hai selezionato un file invece di una cartella. Entra dentro \"Su iPhone → EdgyiOS\" (o \"ShadowRecomp\") e tocca il tasto \"Apri\" in alto a destra."
+            statusBanner = "Seleziona la cartella EdgyiOS (tocca Apri in alto a destra)."
             return
         }
 
@@ -384,34 +496,61 @@ final class ModManagerStore: ObservableObject {
         case .failure(let err):
             SA1Feedback.error()
             isWriteVerified = false
-            lastErrorAlert = "Impossibile scrivere nella cartella scelta (\(resolved.path)).\n\nDettaglio iOS: \(err.localizedDescription)\n\nConsiglio: se SonicModiOS è dentro LiveContainer e EdgyiOS è installato con Feather, installa anche SonicModiOS tramite Feather (o attiva \"Fix File Picker\" su LiveContainer)."
-            statusBanner = "Scrittura negata dal sandbox iOS in \(resolved.lastPathComponent)."
+            offerLocalExportOnError = true
+            lastErrorAlert = "iOS ha bloccato la scrittura diretta in \(resolved.lastPathComponent) (\(err.localizedDescription)).\n\nTocca \"Usa Area Persistente + Esporta\" qui sotto: scarichi ed estrai le mod senza errori e poi le esporti in 1 tap dentro Su iPhone → EdgyiOS → ShadowRecomp!"
+            statusBanner = "Scrittura diretta bloccata: usa \"Area Persistente + Esporta\"."
             return
         }
 
         if let bookmark = try? url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil) {
             UserDefaults.standard.set(bookmark, forKey: bookmarkKey)
         }
+        UserDefaults.standard.set(false, forKey: localModeKey)
 
-        securityScopedBookmarkURL = url
         gameFolderURL = resolved
+        offerLocalExportOnError = false
         SA1Feedback.confirm()
         scanGameFolder()
         flowStep = .hub
     }
 
-    private func restoreSavedBookmark() {
+    private func restoreSavedConnection() {
+        // Priority 1: If auto-detected inside LiveContainer, connect automatically!
+        if let lcURL = detectedLiveContainerURL {
+            gameFolderURL = lcURL
+            isLocalExportMode = false
+            isWriteVerified = true
+            scanGameFolder()
+            return
+        }
+
+        // Priority 2: Local persistent export workspace if previously selected
+        if UserDefaults.standard.bool(forKey: localModeKey) {
+            let fm = FileManager.default
+            if let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first {
+                let workspace = docs.appendingPathComponent("EdgyiOS_Workspace/ShadowRecomp", isDirectory: true)
+                try? fm.createDirectory(at: workspace.appendingPathComponent("mods", isDirectory: true), withIntermediateDirectories: true)
+                gameFolderURL = workspace
+                isLocalExportMode = true
+                isWriteVerified = true
+                scanGameFolder()
+                return
+            }
+        }
+
+        // Priority 3: Restored security-scoped bookmark (Feather / standalone)
         guard let data = UserDefaults.standard.data(forKey: bookmarkKey) else { return }
         var isStale = false
         guard let bookmarkedURL = try? URL(resolvingBookmarkData: data, bookmarkDataIsStale: &isStale) else { return }
         if detectTemporaryCopyTrap(bookmarkedURL) != nil { return }
 
         _ = retainSecurityScope(for: bookmarkedURL)
+        securityScopedBookmarkURL = bookmarkedURL
         guard let resolved = resolveEdgyGameRoot(from: bookmarkedURL) else { return }
 
         if case .success = verifyFolderIsWritable(resolved) {
-            securityScopedBookmarkURL = bookmarkedURL
             gameFolderURL = resolved
+            isLocalExportMode = false
             isWriteVerified = true
             scanGameFolder()
         }
@@ -519,7 +658,9 @@ final class ModManagerStore: ObservableObject {
 
                 ensureSingleBaseBackup(root: coordinatedRoot)
                 hasUnsavedChanges = false
-                statusBanner = "EdgyiOS verificato in \(resolvedModsPathDisplay) (\(mods.count) mod su disco)."
+                statusBanner = isLocalExportMode
+                    ? "Area persistente pronta (\(mods.count) mod). Dopo SALVA esporta in EdgyiOS → ShadowRecomp."
+                    : "EdgyiOS verificato in \(resolvedModsPathDisplay) (\(mods.count) mod su disco)."
             }
         } catch {
             statusBanner = "Errore lettura cartella EdgyiOS: \(error.localizedDescription)"
@@ -660,7 +801,7 @@ final class ModManagerStore: ObservableObject {
             if let directURL = URL(string: directURLStr) {
                 do {
                     var req = URLRequest(url: directURL)
-                    req.setValue("SonicModiOS/1.3 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
+                    req.setValue("SonicModiOS/1.4 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
                     let (data, _) = try await URLSession.shared.data(for: req)
                     if let raw = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                        let name = raw["_sName"] as? String {
@@ -709,7 +850,7 @@ final class ModManagerStore: ObservableObject {
         guard let url = URL(string: urlString) else { return }
         do {
             var request = URLRequest(url: url)
-            request.setValue("SonicModiOS/1.3 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
+            request.setValue("SonicModiOS/1.4 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
             let (data, _) = try await URLSession.shared.data(for: request)
             guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let records = json["_aRecords"] as? [[String: Any]] else {
@@ -783,7 +924,7 @@ final class ModManagerStore: ObservableObject {
         }
         do {
             var req = URLRequest(url: url)
-            req.setValue("SonicModiOS/1.3 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
+            req.setValue("SonicModiOS/1.4 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
             let (data, _) = try await URLSession.shared.data(for: req)
             guard let raw = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 return GBModDetail(summary: summary, descriptionText: "Dettagli non disponibili.", files: [])
@@ -866,7 +1007,7 @@ final class ModManagerStore: ObservableObject {
                 modId: summary.id,
                 modName: summary.name,
                 filename: file.filename,
-                phase: file.isSevenZip ? "Estrazione .7z e copia in EdgyiOS" : "Estrazione ZIP e copia in EdgyiOS",
+                phase: file.isSevenZip ? "Estrazione .7z e scrittura" : "Estrazione ZIP e scrittura",
                 progress: 0.02,
                 downloadedBytes: expectedTotal,
                 totalBytes: expectedTotal,
@@ -888,7 +1029,7 @@ final class ModManagerStore: ObservableObject {
                             modId: summary.id,
                             modName: summary.name,
                             filename: file.filename,
-                            phase: file.isSevenZip ? "Estrazione .7z e copia in EdgyiOS" : "Estrazione ZIP e copia in EdgyiOS",
+                            phase: file.isSevenZip ? "Estrazione .7z e scrittura" : "Estrazione ZIP e scrittura",
                             progress: extractFrac,
                             downloadedBytes: expectedTotal,
                             totalBytes: expectedTotal,
@@ -928,7 +1069,7 @@ final class ModManagerStore: ObservableObject {
                 isFinished: true,
                 errorMessage: nil
             )
-            statusBanner = "\"\(summary.name)\" estratta (\(archiveResult.copiedFiles) file) in \(resolvedModsPathDisplay)/\(archiveResult.folderName)! Premi SALVA."
+            statusBanner = "\"\(summary.name)\" estratta (\(archiveResult.copiedFiles) file)! Premi SALVA."
         } catch {
             SA1Feedback.error()
             downloadProgress = DownloadProgressInfo(
@@ -942,6 +1083,7 @@ final class ModManagerStore: ObservableObject {
                 isFinished: true,
                 errorMessage: error.localizedDescription
             )
+            offerLocalExportOnError = !isLocalExportMode
             lastErrorAlert = "Installazione fallita in \(resolvedModsPathDisplay):\n\(error.localizedDescription)"
             statusBanner = "Errore installazione: \(error.localizedDescription)"
         }
@@ -1041,7 +1183,6 @@ final class ModManagerStore: ObservableObject {
                 }
             }
 
-            // Confirm outside the coordinator too
             let checkDefault = profilesDir.appendingPathComponent("Default.json")
             guard fm.fileExists(atPath: checkDefault.path) else {
                 throw EdgyIOError.verificationFailed("Default.json non trovato dopo la scrittura in \(profilesDir.path)")
@@ -1049,46 +1190,39 @@ final class ModManagerStore: ObservableObject {
 
             hasUnsavedChanges = false
             SA1Feedback.save()
-            lastSaveSummary = "Verificati su disco in \(resolvedModsPathDisplay):\n• \(enabledMods.count) mod attive (\(enabledMods.isEmpty ? "nessuna" : enabledMods.joined(separator: ", ")))\n• \(enabledCodes.count) codici attivi\n• profiles.json + Default.json scritti.\n\nOra apri EdgyiOS manualmente per giocare."
-            statusBanner = "Salvataggio verificato su disco in \(resolvedModsPathDisplay)!"
+
+            if isLocalExportMode {
+                lastSaveSummary = "Pacchetto mods/ pronto e verificato (\(enabledMods.count) mod attive, \(enabledCodes.count) codici).\n\nTocca \"Esporta in EdgyiOS\" qui sotto e salva dentro:\nSu iPhone → EdgyiOS → ShadowRecomp\n(se chiede di sostituire \"mods\", accetta)."
+                statusBanner = "Salvato! Ora tocca \"Esporta in EdgyiOS\" per copiarlo in ShadowRecomp."
+            } else {
+                lastSaveSummary = "Verificati su disco in \(resolvedModsPathDisplay):\n• \(enabledMods.count) mod attive (\(enabledMods.isEmpty ? "nessuna" : enabledMods.joined(separator: ", ")))\n• \(enabledCodes.count) codici attivi\n• profiles.json + Default.json scritti.\n\nOra apri EdgyiOS manualmente per giocare."
+                statusBanner = "Salvataggio verificato su disco in \(resolvedModsPathDisplay)!"
+            }
             showSaveConfirmation = true
         } catch {
             SA1Feedback.error()
-            lastErrorAlert = "ERRORE SALVATAGGIO SU EDGYIOS:\n\(error.localizedDescription)\n\nPercorso tentato:\n\(root.path)\n\nSe usi LiveContainer, attiva \"Fix File Picker\" oppure usa il pulsante \"Esporta cartella mods\" per copiarla direttamente in Su iPhone → EdgyiOS → ShadowRecomp."
+            offerLocalExportOnError = !isLocalExportMode
+            lastErrorAlert = "ERRORE SALVATAGGIO SU EDGYIOS:\n\(error.localizedDescription)\n\nPercorso tentato:\n\(root.path)"
             statusBanner = "Salvataggio fallito: \(error.localizedDescription)"
         }
     }
 
-    /// Prepares a clean local copy of `mods/` inside SonicModiOS's own Documents directory so the user can export it
-    /// via iOS's native Export picker (`forExporting:asCopy:true`) directly into `Su iPhone -> EdgyiOS -> ShadowRecomp` if needed.
-    func prepareModsExportBundle() {
+    /// Exports the complete ready-to-play `mods/` folder directly via UIKit's root presenter (`forExporting:asCopy:true`)
+    /// so the user can save it into `Su iPhone -> EdgyiOS -> ShadowRecomp` in 1 tap on BOTH Feather and LiveContainer.
+    func exportModsFolderNow() {
         guard let root = gameFolderURL else { return }
-        let fm = FileManager.default
-        let sourceMods = root.appendingPathComponent("mods", isDirectory: true)
-        guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
-        let exportStage = docs.appendingPathComponent("EdgyiOS_Export", isDirectory: true)
-        let exportMods = exportStage.appendingPathComponent("mods", isDirectory: true)
+        let modsURL = root.appendingPathComponent("mods", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: modsURL.path) else {
+            lastErrorAlert = "Nessuna cartella mods/ trovata da esportare."
+            return
+        }
 
-        do {
-            if fm.fileExists(atPath: exportMods.path) {
-                try fm.removeItem(at: exportMods)
+        NativeDocumentPickerPresenter.shared.presentExport(urls: [modsURL]) { [weak self] success in
+            guard let self = self else { return }
+            if success {
+                SA1Feedback.save()
+                self.statusBanner = "Cartella mods/ esportata con successo! Apri EdgyiOS manualmente per giocare."
             }
-            try fm.createDirectory(at: exportStage, withIntermediateDirectories: true)
-            let files = ModArchiveInstaller.collectRelativeFiles(in: sourceMods)
-            guard !files.isEmpty else {
-                lastErrorAlert = "Nessun file presente in mods/ da esportare."
-                return
-            }
-            for item in files {
-                let dst = exportMods.appendingPathComponent(item.relativePath)
-                try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
-                let data = try Data(contentsOf: item.sourceURL, options: .mappedIfSafe)
-                try data.write(to: dst, options: .atomic)
-            }
-            exportFolderURL = exportMods
-            showExportPicker = true
-        } catch {
-            lastErrorAlert = "Impossibile preparare l'esportazione: \(error.localizedDescription)"
         }
     }
 

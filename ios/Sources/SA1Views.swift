@@ -22,6 +22,11 @@ struct SA1RootContainerView: View {
             }
         }
         .alert("Modifiche salvate e verificate", isPresented: $store.showSaveConfirmation) {
+            if store.isLocalExportMode {
+                Button("Esporta in EdgyiOS") {
+                    store.exportModsFolderNow()
+                }
+            }
             Button("OK", role: .cancel) {}
         } message: {
             Text(store.lastSaveSummary.isEmpty
@@ -37,10 +42,15 @@ struct SA1RootContainerView: View {
             get: { store.lastErrorAlert != nil },
             set: { if !$0 { store.lastErrorAlert = nil } }
         )) {
-            if !store.mods.isEmpty {
+            if store.offerLocalExportOnError {
+                Button("Usa Area Persistente + Esporta") {
+                    store.lastErrorAlert = nil
+                    store.connectLocalExportWorkspace()
+                }
+            } else if !store.mods.isEmpty {
                 Button("Esporta cartella mods/") {
                     store.lastErrorAlert = nil
-                    store.prepareModsExportBundle()
+                    store.exportModsFolderNow()
                 }
             }
             Button("OK", role: .cancel) {
@@ -48,17 +58,6 @@ struct SA1RootContainerView: View {
             }
         } message: {
             Text(store.lastErrorAlert ?? "")
-        }
-        .sheet(isPresented: $store.showExportPicker) {
-            if let exportURL = store.exportFolderURL {
-                ExportFolderPickerView(urls: [exportURL]) { success in
-                    store.showExportPicker = false
-                    if success {
-                        store.statusBanner = "Cartella mods/ esportata! Controlla Su iPhone → EdgyiOS → ShadowRecomp."
-                        SA1Feedback.save()
-                    }
-                }
-            }
         }
     }
 }
@@ -247,7 +246,7 @@ struct Sonic06FolderSelectScreen: View {
             Sonic06HeaderChrome(title: "SELECT FOLDER · 2/3")
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 16) {
                     Button {
                         SA1Feedback.move()
                         store.flowStep = .gameSelect
@@ -257,7 +256,7 @@ struct Sonic06FolderSelectScreen: View {
                             .foregroundColor(SA1Palette.cyanGlow)
                     }
 
-                    EdgyLogoHeaderCard(subtitle: "Funziona ovunque: Feather, LiveContainer, TrollStore o App File")
+                    EdgyLogoHeaderCard(subtitle: "Compatibile con Feather e LiveContainer")
 
                     Text(store.statusBanner)
                         .font(.caption)
@@ -267,25 +266,41 @@ struct Sonic06FolderSelectScreen: View {
                         .sa1Panel()
 
                     VStack(spacing: 10) {
+                        if store.detectedLiveContainerURL != nil {
+                            Sonic06MenuRowButton(title: "EDGYIOS RILEVATO IN LIVECONTAINER", isHighlighted: true) {
+                                store.connectDetectedLiveContainer()
+                            }
+                        }
+
                         if store.isConnected && store.isWriteVerified {
-                            Sonic06MenuRowButton(title: "CONTINUA (\(store.connectedFolderDisplayName))", isHighlighted: true) {
+                            Sonic06MenuRowButton(title: "CONTINUA (\(store.connectedFolderDisplayName))", isHighlighted: store.detectedLiveContainerURL == nil) {
                                 SA1Feedback.confirm()
                                 store.scanGameFolder()
                                 store.flowStep = .hub
                             }
                         }
 
-                        Sonic06MenuRowButton(title: "SELEZIONA CARTELLA EDGYIOS", isHighlighted: !(store.isConnected && store.isWriteVerified)) {
+                        Sonic06MenuRowButton(
+                            title: "SELEZIONA CARTELLA EDGYIOS (FEATHER)",
+                            isHighlighted: store.detectedLiveContainerURL == nil && !(store.isConnected && store.isWriteVerified)
+                        ) {
                             SA1Feedback.confirm()
                             showFolderPicker = true
+                        }
+
+                        Sonic06MenuRowButton(
+                            title: "AREA PERSISTENTE + ESPORTA IN EDGYIOS",
+                            isHighlighted: false
+                        ) {
+                            store.connectLocalExportWorkspace()
                         }
                     }
 
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Rilevamento Automatico & Verifica Scrittura")
+                        Text("Come collegare EdgyiOS su Feather e LiveContainer")
                             .font(.caption.weight(.bold))
                             .foregroundColor(.white)
-                        Text("• Feather: scegli \"Su iPhone → EdgyiOS\" oppure \"ShadowRecomp\" (la scrittura viene testata subito su disco).\n• LiveContainer: se usi SonicModiOS dentro LiveContainer, attiva \"Fix File Picker\" nelle impostazioni dell'app su LiveContainer oppure installa SonicModiOS via Feather.")
+                        Text("• Feather: tocca \"SELEZIONA CARTELLA EDGYIOS\", entra dentro \"Su iPhone → EdgyiOS\" (o \"ShadowRecomp\") e tocca \"Apri\" in alto a destra (i file dentro sono grigi perché stai selezionando la cartella).\n• LiveContainer: se EdgyiOS è in LiveContainer viene rilevato automaticamente qui sopra; se invece EdgyiOS è su Feather e SonicModiOS è in LiveContainer, usa \"AREA PERSISTENTE + ESPORTA IN EDGYIOS\" per scaricare/estrarre le mod e salvarle in 1 tap dentro EdgyiOS → ShadowRecomp.")
                             .font(.caption2)
                             .foregroundColor(SA1Palette.mutedSky)
                     }
@@ -297,15 +312,18 @@ struct Sonic06FolderSelectScreen: View {
             }
 
             Sonic06BottomDescriptionBar(
-                text: "Seleziona la cartella di EdgyiOS: l'app verifica subito i permessi reali di scrittura prima di scaricare le mod."
+                text: "Su Feather entra in EdgyiOS e tocca Apri in alto a destra · Su LiveContainer usa rilevamento automatico o Esporta."
             )
         }
-        .sheet(isPresented: $showFolderPicker) {
-            DocumentPickerView(contentTypes: [.folder]) { urls in
-                if let first = urls.first {
-                    store.attachPickedURL(first)
-                }
-            }
+        .onAppear {
+            store.autoDetectLiveContainerEdgyiOS()
+        }
+        .fileImporter(
+            isPresented: $showFolderPicker,
+            allowedContentTypes: [.folder],
+            allowsMultipleSelection: false
+        ) { result in
+            store.handleFolderImporterResult(result)
         }
     }
 }
@@ -620,15 +638,18 @@ struct InstalledModsScreen: View {
                     if !store.mods.isEmpty {
                         Button {
                             SA1Feedback.move()
-                            store.prepareModsExportBundle()
+                            store.exportModsFolderNow()
                         } label: {
-                            Label("Esporta cartella mods/ (Backup manuale su File)", systemImage: "square.and.arrow.up")
-                                .font(.caption.weight(.bold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 8)
+                            Label(
+                                store.isLocalExportMode ? "Esporta cartella mods/ in EdgyiOS → ShadowRecomp" : "Esporta cartella mods/ (Copia su App File)",
+                                systemImage: "square.and.arrow.up"
+                            )
+                            .font(.caption.weight(.bold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
                         }
-                        .buttonStyle(.bordered)
-                        .tint(SA1Palette.cyanGlow)
+                        .buttonStyle(.borderedProminent)
+                        .tint(SA1Palette.electricBlue)
                     }
 
                     // Single Base Restore Action
@@ -646,8 +667,12 @@ struct InstalledModsScreen: View {
                 .padding(16)
             }
         }
-        .sheet(isPresented: $showModImporter) {
-            DocumentPickerView(contentTypes: [.item, .folder], allowsMultipleSelection: true) { urls in
+        .fileImporter(
+            isPresented: $showModImporter,
+            allowedContentTypes: [.zip, .archive, .data, .folder],
+            allowsMultipleSelection: true
+        ) { result in
+            if case .success(let urls) = result {
                 store.importLocalModURLs(urls)
             }
         }

@@ -194,6 +194,8 @@ test('repository contains native iOS PLzmaSDK .7z extractor, sequential flow, si
   assert.equal(storeSwift.includes('UnleashedRecomp'), false);
   assert.ok(storeSwift.includes('URLSessionDownloadDelegate'), 'iOS downloader must stream with real progress %');
   assert.ok(storeSwift.includes('resolveEdgyGameRoot'), 'iOS store must resolve Feather & LiveContainer paths');
+  assert.ok(storeSwift.includes('autoDetectLiveContainerEdgyiOS'), 'iOS store must auto-detect EdgyiOS inside LiveContainer');
+  assert.ok(storeSwift.includes('connectLocalExportWorkspace'), 'iOS store must provide persistent local workspace + export mode');
   assert.ok(storeSwift.includes('restoreBaseVersion'), 'iOS store must support single base restore');
   assert.ok(storeSwift.includes('NSFileCoordinator'), 'iOS store must coordinate reads/writes with NSFileCoordinator');
   assert.ok(storeSwift.includes('detectTemporaryCopyTrap'), 'iOS store must detect LiveContainer/iOS -Inbox temporary copies');
@@ -202,12 +204,14 @@ test('repository contains native iOS PLzmaSDK .7z extractor, sequential flow, si
   assert.ok(storeSwift.includes('apiv11/Mod/Index'));
 
   const docPickerSwift = fs.readFileSync('ios/Sources/DocumentPicker.swift', 'utf8');
-  assert.ok(docPickerSwift.includes('ExportFolderPickerView'), 'DocumentPicker must provide forExporting fallback');
+  assert.ok(docPickerSwift.includes('NativeDocumentPickerPresenter'), 'DocumentPicker must present directly via UIKit root VC');
+  assert.ok(docPickerSwift.includes('forExporting:'), 'DocumentPicker must provide native forExporting support');
 
   const viewsSwift = fs.readFileSync('ios/Sources/SA1Views.swift', 'utf8');
   assert.ok(viewsSwift.includes('Sonic06GameSelectScreen'));
   assert.ok(viewsSwift.includes('Sonic06FolderSelectScreen'));
   assert.ok(viewsSwift.includes('Sonic06HubScreen'));
+  assert.ok(viewsSwift.includes('.fileImporter('), 'SA1Views must use native SwiftUI .fileImporter instead of nested .sheet DocumentPicker');
   assert.equal(viewsSwift.includes('BackupScreen'), false, 'Separate BackupScreen menu must not exist');
   assert.equal(viewsSwift.includes('SCEGLI FILE MARCATORE'), false, 'Broken iOS single-file picker must not appear on iOS');
 
