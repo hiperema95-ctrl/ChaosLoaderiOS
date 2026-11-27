@@ -1,0 +1,6 @@
+{
+  "name": "Sonic iOS Mod Manager",
+  "description": "Mod Manager stile Sonic Adventure 1 per EdgyiOS e i porting Sonic su iOS tramite LiveContainer, con supporto SA Mod Manager, GameBanana e backup automatici.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

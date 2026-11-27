@@ -1,0 +1,316 @@
+import express from 'express';
+import path from 'path';
+import {fileURLToPath} from 'url';
+import {createServer as createViteServer} from 'vite';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const ALLOWED_GAME_IDS = new Set([26416, 6218]);
+
+interface GbImage {
+  _sBaseUrl?: string;
+  _sFile220?: string;
+  _sFile530?: string;
+  _sFile?: string;
+}
+
+interface GbRawRecord {
+  _idRow?: number;
+  _sModelName?: string;
+  _sName?: string;
+  _sProfileUrl?: string;
+  _tsDateAdded?: number;
+  _tsDateModified?: number;
+  _nLikeCount?: number;
+  _nViewCount?: number;
+  _bHasFiles?: boolean;
+  _bHasContentRatings?: boolean;
+  _aSubmitter?: {_sName?: string; _sProfileUrl?: string};
+  _aRootCategory?: {_sName?: string};
+  _aPreviewMedia?: {_aImages?: GbImage[]};
+  _sVersion?: string;
+}
+
+function normalizeGbRecord(r: GbRawRecord) {
+  const firstImg = r._aPreviewMedia?._aImages?.[0];
+  let thumbnailUrl = '';
+  if (firstImg?._sBaseUrl) {
+    const file = firstImg._sFile530 || firstImg._sFile220 || firstImg._sFile || '';
+    if (file) thumbnailUrl = `${firstImg._sBaseUrl}/${file}`;
+  }
+
+  return {
+    id: r._idRow ?? 0,
+    modelName: r._sModelName ?? 'Mod',
+    name: r._sName ?? 'Mod senza titolo',
+    author: r._aSubmitter?._sName ?? 'Community',
+    category: r._aRootCategory?._sName ?? 'Altro',
+    version: r._sVersion ?? '1.0',
+    likes: r._nLikeCount ?? 0,
+    views: r._nViewCount ?? 0,
+    dateAdded: r._tsDateAdded ? new Date(r._tsDateAdded * 1000).toISOString() : new Date().toISOString(),
+    thumbnailUrl,
+    profileUrl: r._sProfileUrl ?? `https://gamebanana.com/mods/${r._idRow ?? 0}`,
+    hasFiles: r._bHasFiles !== false,
+  };
+}
+
+async function startServer() {
+  const app = express();
+  const PORT = 3000;
+
+  app.use(express.json({limit: '2mb'}));
+
+  // GameBanana v11 Mod Feed Proxy (avoids browser CORS issues safely)
+  app.get('/api/gamebanana/mods', async (req, res) => {
+    const rawGameId = Number(req.query.gameId ?? 26416);
+    const gameId = ALLOWED_GAME_IDS.has(rawGameId) ? rawGameId : 26416;
+    const page = Math.max(1, Math.min(20, Number(req.query.page ?? 1) || 1));
+    const perPage = Math.max(6, Math.min(30, Number(req.query.perPage ?? 18) || 18));
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 80) : '';
+    const sort = typeof req.query.sort === 'string' ? req.query.sort : 'default';
+
+    try {
+      let apiUrl: string;
+      if (search.length >= 2) {
+        const params = new URLSearchParams({
+          _sSearchString: search,
+          _idGameRow: String(gameId),
+          _nPage: String(page),
+          _nPerpage: String(perPage),
+          _sModelName: 'Mod',
+        });
+        apiUrl = `https://gamebanana.com/apiv11/Util/Search/Results?${params.toString()}`;
+      } else {
+        const params = new URLSearchParams({
+          _nPage: String(page),
+          _nPerpage: String(perPage),
+        });
+        if (sort === 'newest') params.set('_sSort', 'new');
+        if (sort === 'popular') params.set('_sSort', 'popular');
+        apiUrl = `https://gamebanana.com/apiv11/Game/${gameId}/Subfeed?${params.toString()}`;
+      }
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      const upstream = await fetch(apiUrl, {
+        headers: {'User-Agent': 'SonicIOSModManager/1.0 (+EdgyiOS LiveContainer)'},
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+
+      if (!upstream.ok) {
+        res.status(502).json({error: `GameBanana ha risposto con stato ${upstream.status}`});
+        return;
+      }
+
+      const data = (await upstream.json()) as {
+        _aRecords?: GbRawRecord[];
+        _aMetadata?: {_nRecordCount?: number; _bIsComplete?: boolean};
+      };
+
+      const records = (data._aRecords ?? [])
+        .filter((r) => r._sModelName === 'Mod' || r._sModelName === 'Sound' || !r._sModelName)
+        .map(normalizeGbRecord);
+
+      res.json({
+        gameId,
+        page,
+        totalCount: data._aMetadata?._nRecordCount ?? records.length,
+        isComplete: data._aMetadata?._bIsComplete ?? true,
+        records,
+      });
+    } catch (err) {
+      res.status(502).json({
+        error: 'Impossibile raggiungere GameBanana in questo momento.',
+        detail: err instanceof Error ? err.message : 'Network error',
+      });
+    }
+  });
+
+  // GameBanana v11 Mod Detail & Files Proxy
+  app.get('/api/gamebanana/mod/:id', async (req, res) => {
+    const id = Number(req.params.id);
+    const model = req.query.model === 'Sound' ? 'Sound' : 'Mod';
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({error: 'ID mod non valido.'});
+      return;
+    }
+
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      const upstream = await fetch(`https://gamebanana.com/apiv11/${model}/${id}/ProfilePage`, {
+        headers: {'User-Agent': 'SonicIOSModManager/1.0 (+EdgyiOS LiveContainer)'},
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+
+      if (!upstream.ok) {
+        res.status(502).json({error: `GameBanana ha risposto con stato ${upstream.status}`});
+        return;
+      }
+
+      const raw = (await upstream.json()) as Record<string, unknown>;
+      const rawFiles = Array.isArray(raw._aFiles) ? (raw._aFiles as Array<Record<string, unknown>>) : [];
+      const files = rawFiles.map((f) => ({
+        id: Number(f._idRow ?? 0),
+        filename: String(f._sFile ?? 'mod.zip'),
+        filesize: Number(f._nFilesize ?? 0),
+        description: String(f._sDescription ?? ''),
+        downloadUrl: String(f._sDownloadUrl ?? ''),
+        downloadCount: Number(f._nDownloadCount ?? 0),
+        md5: String(f._sMd5Checksum ?? ''),
+        isZip: String(f._sFile ?? '').toLowerCase().endsWith('.zip'),
+        mayContainDll: String(f._sFile ?? '').toLowerCase().includes('dll'),
+      }));
+
+      const rawMedia = raw._aPreviewMedia as {_aImages?: GbImage[]} | undefined;
+      const screenshots = (rawMedia?._aImages ?? [])
+        .map((img) => (img._sBaseUrl && (img._sFile530 || img._sFile) ? `${img._sBaseUrl}/${img._sFile530 || img._sFile}` : ''))
+        .filter(Boolean);
+
+      const rawSubmitter = raw._aSubmitter as {_sName?: string} | undefined;
+      const rawCategory = raw._aCategory as {_sName?: string} | undefined;
+
+      // Strip HTML tags safely for clean plain-text summary
+      const rawText = String(raw._sText ?? raw._sDescription ?? '');
+      const cleanDescription = rawText
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<\/p>/gi, '\n\n')
+        .replace(/<[^>]+>/g, '')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/&amp;/g, '&')
+        .replace(/&quot;/g, '"')
+        .replace(/&#039;/g, "'")
+        .trim();
+
+      res.json({
+        id,
+        modelName: model,
+        name: String(raw._sName ?? 'Mod'),
+        author: rawSubmitter?._sName ?? 'Community',
+        category: rawCategory?._sName ?? 'Mod',
+        version: String(raw._sVersion ?? '1.0'),
+        description: cleanDescription || 'Nessuna descrizione disponibile su GameBanana.',
+        profileUrl: String(raw._sProfileUrl ?? `https://gamebanana.com/mods/${id}`),
+        likes: Number(raw._nLikeCount ?? 0),
+        views: Number(raw._nViewCount ?? 0),
+        screenshots,
+        files,
+      });
+    } catch (err) {
+      res.status(502).json({
+        error: 'Errore durante il caricamento dei dettagli da GameBanana.',
+        detail: err instanceof Error ? err.message : 'Network error',
+      });
+    }
+  });
+
+  // Allowlisted GameBanana archive download proxy (prevents SSRF)
+  app.get('/api/gamebanana/download', async (req, res) => {
+    const targetUrl = typeof req.query.url === 'string' ? req.query.url : '';
+    let parsed: URL;
+    try {
+      parsed = new URL(targetUrl);
+    } catch {
+      res.status(400).json({error: 'URL di download non valido.'});
+      return;
+    }
+
+    const allowedHosts = new Set(['gamebanana.com', 'files.gamebanana.com']);
+    if (parsed.protocol !== 'https:' || !allowedHosts.has(parsed.hostname)) {
+      res.status(403).json({error: 'Dominio di download non consentito.'});
+      return;
+    }
+
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 20000);
+      const upstream = await fetch(parsed.toString(), {
+        headers: {'User-Agent': 'SonicIOSModManager/1.0 (+EdgyiOS LiveContainer)'},
+        redirect: 'follow',
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+
+      if (!upstream.ok) {
+        res.status(502).json({error: `Download fallito (${upstream.status})`});
+        return;
+      }
+
+      const contentLength = Number(upstream.headers.get('content-length') ?? 0);
+      if (contentLength > 60 * 1024 * 1024) {
+        res.status(413).json({error: 'Archivio troppo grande per il proxy web (>60 MB). Usa l’importazione locale o l’app iOS nativa.'});
+        return;
+      }
+
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/octet-stream');
+      res.setHeader('X-Archive-Size', String(buf.length));
+      res.send(buf);
+    } catch (err) {
+      res.status(502).json({
+        error: 'Download archivio interrotto.',
+        detail: err instanceof Error ? err.message : 'Download error',
+      });
+    }
+  });
+
+  // EdgyiOS GitHub metadata check
+  app.get('/api/edgyios/info', async (_req, res) => {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      const upstream = await fetch('https://api.github.com/repos/hiperema95-ctrl/edgyios', {
+        headers: {'User-Agent': 'SonicIOSModManager/1.0'},
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (!upstream.ok) {
+        res.json({repo: 'hiperema95-ctrl/edgyios', version: '1.0.1', status: 'cached'});
+        return;
+      }
+      const data = (await upstream.json()) as {
+        full_name?: string;
+        stargazers_count?: number;
+        updated_at?: string;
+        html_url?: string;
+      };
+      res.json({
+        repo: data.full_name ?? 'hiperema95-ctrl/edgyios',
+        stars: data.stargazers_count ?? 0,
+        updatedAt: data.updated_at ?? null,
+        url: data.html_url ?? 'https://github.com/hiperema95-ctrl/edgyios',
+        status: 'live',
+      });
+    } catch {
+      res.json({
+        repo: 'hiperema95-ctrl/edgyios',
+        url: 'https://github.com/hiperema95-ctrl/edgyios',
+        status: 'cached',
+      });
+    }
+  });
+
+  if (process.env.NODE_ENV !== 'production') {
+    const vite = await createViteServer({
+      server: {middlewareMode: true},
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Sonic iOS Mod Manager in ascolto su http://localhost:${PORT}`);
+  });
+}
+
+startServer();
