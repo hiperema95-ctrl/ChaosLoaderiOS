@@ -290,8 +290,8 @@ final class GameBananaService {
     /// Game ID 26416 = Shadow the Hedgehog (PC / ShadowRecomp / EdgyiOS)
     static let shadowRecompGameId = 26416
 
-    func fetchMods(page: Int = 1) async throws -> [GBModSummary] {
-        let url = URL(string: "https://gamebanana.com/apiv11/Game/\\(Self.shadowRecompGameId)/Subfeed?_nPage=\\(page)&_nPerpage=20")!
+    func fetchMods(page: Int = 1, sort: String = "Generic_MostDownloaded") async throws -> [GBModSummary] {
+        let url = URL(string: "https://gamebanana.com/apiv11/Mod/Index?_nPage=\\(page)&_nPerpage=50&_sSort=\\(sort)&_aFilters%5BGeneric_Game%5D=\\(Self.shadowRecompGameId)")!
         let (data, _) = try await URLSession.shared.data(from: url)
         let decoded = try JSONDecoder().decode(GBSubfeedResponse.self, from: data)
         return decoded.records

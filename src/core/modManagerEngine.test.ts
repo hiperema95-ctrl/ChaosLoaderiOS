@@ -210,4 +210,24 @@ test('repository contains complete EdgyiOS-style GitHub Actions IPA workflow and
 
   const storeSwift = fs.readFileSync('ios/Sources/ModManagerStore.swift', 'utf8');
   assert.equal(storeSwift.includes('UIApplication.shared.open'), false);
+  assert.equal(storeSwift.includes('Sonic Adventure DX'), false, 'Must not include unrequested SADX game');
+  assert.equal(storeSwift.includes('UnleashedRecomp'), false, 'Must not include unrequested UnleashedRecomp game');
+  assert.ok(storeSwift.includes('apiv11/Mod/Index'), 'iOS catalog must query GameBanana Mod/Index');
+  assert.ok(storeSwift.includes('Generic_MostDownloaded'));
+
+  const gamesTs = fs.readFileSync('src/core/games.ts', 'utf8');
+  assert.equal(gamesTs.includes('Sonic Adventure DX'), false, 'games.ts must not include SADX');
+  assert.equal(gamesTs.includes('UnleashedRecomp'), false, 'games.ts must not include UnleashedRecomp');
+  assert.equal(fs.existsSync('public/assets/edgyios-logo.jpg'), true, 'Official EdgyiOS GitHub logo must be present');
+
+  const serverTs = fs.readFileSync('server.ts', 'utf8');
+  assert.ok(serverTs.includes('apiv11/Mod/Index'), 'server.ts must query GameBanana Mod/Index');
+  assert.ok(serverTs.includes('Generic_MostDownloaded'));
+
+  const {SUPPORTED_GAMES} = await import('./games');
+  assert.equal(SUPPORTED_GAMES.length, 1);
+  assert.equal(SUPPORTED_GAMES[0].id, 'edgyios');
+
+  const {FALLBACK_GAMEBANANA_MODS} = await import('./modManagerEngine');
+  assert.ok(FALLBACK_GAMEBANANA_MODS.some((m) => m.id === 741459), 'Fallback catalog must include Shadow The Hedgehog Reloaded (741459)');
 });

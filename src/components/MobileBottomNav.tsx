@@ -11,14 +11,14 @@ const ITEMS: Array<{id: ActiveTab; label: string; icon: typeof Layers}> = [
   {id: 'catalog', label: 'Catalogo', icon: Globe},
   {id: 'codes', label: 'Codici', icon: SlidersHorizontal},
   {id: 'backups', label: 'Backup', icon: History},
-  {id: 'sideload', label: 'Sideload', icon: Smartphone},
+  {id: 'sideload', label: 'IPA iOS', icon: Smartphone},
 ];
 
 export function MobileBottomNav({activeTab, onSelectTab}: MobileBottomNavProps) {
   return (
     <nav
       aria-label="Navigazione mobile"
-      className="fixed bottom-0 left-0 right-0 z-40 border-t border-sky-400/25 bg-[#061638]/95 backdrop-blur-md md:hidden"
+      className="fixed bottom-0 left-0 right-0 z-40 border-t border-slate-300/30 bg-[#02091d]/95 backdrop-blur-md md:hidden"
     >
       <div className="grid h-14 grid-cols-5 items-center pb-safe">
         {ITEMS.map((item) => {
@@ -31,7 +31,7 @@ export function MobileBottomNav({activeTab, onSelectTab}: MobileBottomNavProps) 
               onClick={() => onSelectTab(item.id)}
               aria-current={active ? 'page' : undefined}
               className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
-                active ? 'text-amber-300' : 'text-sky-200/70 hover:text-white'
+                active ? 'text-sky-300' : 'text-slate-300/75 hover:text-white'
               }`}
             >
               <Icon className="h-5 w-5" />

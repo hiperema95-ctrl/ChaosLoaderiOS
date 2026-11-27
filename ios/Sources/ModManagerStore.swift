@@ -3,6 +3,8 @@ import SwiftUI
 
 @MainActor
 final class ModManagerStore: ObservableObject {
+    static let edgyLogoURL = URL(string: "https://raw.githubusercontent.com/hiperema95-ctrl/edgyios/main/ios/AppIcon.jpg")
+
     static let supportedGames: [GamePortInfo] = [
         GamePortInfo(
             id: "edgyios",
@@ -12,28 +14,11 @@ final class ModManagerStore: ObservableObject {
             isActive: true,
             gameBananaId: 26416,
             liveContainerPathHint: "LiveContainer / Data / Application / <UUID-EdgyiOS> / Documents / ShadowRecomp"
-        ),
-        GamePortInfo(
-            id: "sadx-ios",
-            title: "Sonic Adventure DX iOS",
-            subtitle: "Prossimo aggiornamento",
-            engine: "SA Mod Manager · Dreamcast Conversion",
-            isActive: false,
-            gameBananaId: 5832,
-            liveContainerPathHint: "Supporto pianificato nei prossimi aggiornamenti"
-        ),
-        GamePortInfo(
-            id: "unleashed-ios",
-            title: "UnleashedRecomp iOS",
-            subtitle: "Prossimo aggiornamento",
-            engine: "HedgeModManager · Static Recomp",
-            isActive: false,
-            gameBananaId: 19953,
-            liveContainerPathHint: "Supporto pianificato nei prossimi aggiornamenti"
         )
     ]
 
     @Published var inWorkspace: Bool = false
+    @Published var activeTab: Int = 0
     @Published var gameFolderURL: URL?
     @Published var detectedSentinels: [String] = []
     @Published var mods: [InstalledModRecord] = []
@@ -49,6 +34,10 @@ final class ModManagerStore: ObservableObject {
     @Published var backups: [BackupSnapshotRecord] = []
     @Published var catalogMods: [GBModSummary] = []
     @Published var catalogGameId: Int = 26416
+    @Published var catalogSort: String = "Generic_MostDownloaded"
+    @Published var catalogPage: Int = 1
+    @Published var catalogTotalCount: Int = 0
+    @Published var catalogIsComplete: Bool = true
     @Published var isLoadingCatalog: Bool = false
     @Published var isInstallingModId: Int?
     @Published var hasUnsavedChanges: Bool = false
@@ -283,29 +272,75 @@ final class ModManagerStore: ObservableObject {
         statusBanner = "Pacchetto mod importato. Premi Salva per applicarlo a EdgyiOS."
     }
 
-    func fetchGameBananaCatalog(search: String = "") async {
+    func fetchGameBananaCatalog(search: String = "", page: Int = 1, append: Bool = false) async {
         isLoadingCatalog = true
         defer { isLoadingCatalog = false }
 
         let trimmed = search.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // Direct ID or GameBanana URL lookup (e.g. "741459" or "https://gamebanana.com/mods/741459")
+        if let directId = extractDirectGameBananaId(from: trimmed) {
+            let directURLStr = "https://gamebanana.com/apiv11/Mod/\(directId)/ProfilePage"
+            if let directURL = URL(string: directURLStr) {
+                do {
+                    var req = URLRequest(url: directURL)
+                    req.setValue("SonicModiOS/1.1 (+LiveContainer)", forHTTPHeaderField: "User-Agent")
+                    let (data, _) = try await URLSession.shared.data(for: req)
+                    if let raw = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let name = raw["_sName"] as? String {
+                        let submitter = (raw["_aSubmitter"] as? [String: Any])?["_sName"] as? String ?? "Community"
+                        let category = (raw["_aCategory"] as? [String: Any])?["_sName"] as? String ?? "Mod"
+                        let likes = (raw["_nLikeCount"] as? Int) ?? 0
+                        let profileUrl = (raw["_sProfileUrl"] as? String) ?? "https://gamebanana.com/mods/\(directId)"
+                        var thumb: String?
+                        if let media = raw["_aPreviewMedia"] as? [String: Any],
+                           let images = media["_aImages"] as? [[String: Any]],
+                           let first = images.first,
+                           let base = first["_sBaseUrl"] as? String,
+                           let file = (first["_sFile530"] as? String) ?? (first["_sFile220"] as? String) ?? (first["_sFile"] as? String) {
+                            thumb = "\(base)/\(file)"
+                        }
+                        catalogMods = [
+                            GBModSummary(
+                                id: directId,
+                                modelName: "Mod",
+                                name: name,
+                                author: submitter,
+                                category: category,
+                                likes: likes,
+                                thumbnailUrl: thumb,
+                                profileUrl: profileUrl
+                            )
+                        ]
+                        catalogPage = 1
+                        catalogTotalCount = 1
+                        catalogIsComplete = true
+                        return
+                    }
+                } catch {
+                    // Fall through to standard search
+                }
+            }
+        }
+
         let urlString: String
         if trimmed.count >= 2, let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
-            urlString = "https://gamebanana.com/apiv11/Util/Search/Results?_sSearchString=\(encoded)&_idGameRow=\(catalogGameId)&_nPage=1&_nPerpage=18&_sModelName=Mod"
+            urlString = "https://gamebanana.com/apiv11/Util/Search/Results?_sSearchString=\(encoded)&_idGameRow=\(catalogGameId)&_nPage=\(page)&_nPerpage=50&_sModelName=Mod"
         } else {
-            urlString = "https://gamebanana.com/apiv11/Game/\(catalogGameId)/Subfeed?_nPage=1&_nPerpage=18"
+            urlString = "https://gamebanana.com/apiv11/Mod/Index?_nPage=\(page)&_nPerpage=50&_sSort=\(catalogSort)&_aFilters%5BGeneric_Game%5D=\(catalogGameId)"
         }
 
         guard let url = URL(string: urlString) else { return }
         do {
             var request = URLRequest(url: url)
-            request.setValue("SonicModiOS/1.0 (+LiveContainer)", forHTTPHeaderField: "User-Agent")
+            request.setValue("SonicModiOS/1.1 (+LiveContainer)", forHTTPHeaderField: "User-Agent")
             let (data, _) = try await URLSession.shared.data(for: request)
             guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let records = json["_aRecords"] as? [[String: Any]] else {
                 return
             }
 
-            catalogMods = records.compactMap { rec -> GBModSummary? in
+            let parsed: [GBModSummary] = records.compactMap { rec -> GBModSummary? in
                 let model = (rec["_sModelName"] as? String) ?? "Mod"
                 guard model == "Mod" || model == "Sound" else { return nil }
                 guard let id = rec["_idRow"] as? Int, let name = rec["_sName"] as? String else { return nil }
@@ -334,9 +369,35 @@ final class ModManagerStore: ObservableObject {
                     profileUrl: profileUrl
                 )
             }
+
+            if append {
+                let existingIds = Set(catalogMods.map(\.id))
+                catalogMods.append(contentsOf: parsed.filter { !existingIds.contains($0.id) })
+            } else {
+                catalogMods = parsed
+            }
+            catalogPage = page
+            if let meta = json["_aMetadata"] as? [String: Any] {
+                catalogTotalCount = (meta["_nRecordCount"] as? Int) ?? catalogMods.count
+                catalogIsComplete = (meta["_bIsComplete"] as? Bool) ?? true
+            } else {
+                catalogTotalCount = catalogMods.count
+                catalogIsComplete = true
+            }
         } catch {
             statusBanner = "Errore connessione GameBanana: \(error.localizedDescription)"
         }
+    }
+
+    private func extractDirectGameBananaId(from input: String) -> Int? {
+        if let direct = Int(input), direct > 0 { return direct }
+        if let range = input.range(of: #"gamebanana\.com/mods/(\d+)"#, options: .regularExpression) {
+            let sub = String(input[range])
+            if let last = sub.split(separator: "/").last, let num = Int(last), num > 0 {
+                return num
+            }
+        }
+        return nil
     }
 
     func fetchGameBananaDetail(for summary: GBModSummary) async -> GBModDetail {

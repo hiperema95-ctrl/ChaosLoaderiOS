@@ -1,10 +1,10 @@
 import type {GameProfile, ShadowRecompCode} from './types';
 
 export const COVER_IMAGES = {
-  sa1Backdrop: '/src/assets/images/sa1_hero_backdrop_1795788579112.jpg',
+  edgyiosLogoLocal: '/assets/edgyios-logo.jpg',
+  edgyiosLogoGithub: 'https://raw.githubusercontent.com/hiperema95-ctrl/edgyios/main/ios/AppIcon.jpg',
   edgyiosCover: '/src/assets/images/edgyios_cover_art_1795788582534.jpg',
-  futurePortsCover: '/src/assets/images/future_ports_art_1795788581532.jpg',
-  appIcon: '/src/assets/images/app_icon_sonic_mod_1795788582290.jpg',
+  appIcon: '/assets/edgyios-logo.jpg',
 } as const;
 
 export const SUPPORTED_GAMES: GameProfile[] = [
@@ -18,8 +18,8 @@ export const SUPPORTED_GAMES: GameProfile[] = [
     status: 'active',
     gameBananaId: 26416,
     gameBananaAltId: 6218,
-    coverImage: COVER_IMAGES.edgyiosCover,
-    accentColor: '#E11D48',
+    coverImage: COVER_IMAGES.edgyiosLogoLocal,
+    accentColor: '#CC1414',
     defaultFolderName: 'ShadowRecomp',
     liveContainerHint: 'Su iPhone / LiveContainer / Data / Application / <UUID-EdgyiOS> / Documents / ShadowRecomp',
     sentinelFiles: [
@@ -32,38 +32,6 @@ export const SUPPORTED_GAMES: GameProfile[] = [
       'ModsConfig.toml',
     ],
     modLoaderFormat: 'sa-mod-manager',
-  },
-  {
-    id: 'sadx-ios',
-    title: 'Sonic Adventure DX iOS',
-    subtitle: 'Prossimo porting — Supporto pianificato',
-    engine: 'SA Mod Manager · Dreamcast Conversion',
-    repoUrl: 'https://github.com/X-Hax/SA-Mod-Manager',
-    upstreamUrl: 'https://github.com/X-Hax/SA-Mod-Manager',
-    status: 'coming-soon',
-    gameBananaId: 5832,
-    coverImage: COVER_IMAGES.futurePortsCover,
-    accentColor: '#2563EB',
-    defaultFolderName: 'SADX_iOS',
-    liveContainerHint: 'In arrivo con il prossimo aggiornamento',
-    sentinelFiles: ['sonic.exe', 'mods/SADXModLoader.ini'],
-    modLoaderFormat: 'sa-mod-manager',
-  },
-  {
-    id: 'unleashed-ios',
-    title: 'UnleashedRecomp iOS',
-    subtitle: 'Prossimo porting — Supporto pianificato',
-    engine: 'HedgeModManager · Static Recomp',
-    repoUrl: 'https://github.com/thesupersonic16/hedgemodmanager',
-    upstreamUrl: 'https://github.com/thesupersonic16/hedgemodmanager',
-    status: 'coming-soon',
-    gameBananaId: 19953,
-    coverImage: COVER_IMAGES.futurePortsCover,
-    accentColor: '#0EA5E9',
-    defaultFolderName: 'UnleashedRecomp',
-    liveContainerHint: 'In arrivo con il prossimo aggiornamento',
-    sentinelFiles: ['config.toml', 'mods/ModsDB.ini'],
-    modLoaderFormat: 'hedgemodmanager',
   },
 ];
 

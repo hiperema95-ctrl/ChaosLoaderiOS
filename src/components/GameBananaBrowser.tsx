@@ -27,7 +27,14 @@ interface GameBananaBrowserProps {
   onGoToMods: () => void;
 }
 
-const CATEGORIES = ['Tutte', 'Models/Skins', 'Effects/Graphics', 'Cutscenes/FMVs', 'GUIs', 'Translations', 'Other/Misc'];
+type SortMode = 'popular' | 'newest' | 'liked' | 'updated';
+
+const SORT_OPTIONS: Array<{id: SortMode; label: string}> = [
+  {id: 'popular', label: 'Più scaricate'},
+  {id: 'liked', label: 'Più apprezzate'},
+  {id: 'newest', label: 'Più recenti'},
+  {id: 'updated', label: 'Aggiornate'},
+];
 
 export function GameBananaBrowser({
   installedMods,
@@ -36,11 +43,16 @@ export function GameBananaBrowser({
   onGoToMods,
 }: GameBananaBrowserProps) {
   const [gameId, setGameId] = useState<26416 | 6218>(26416);
+  const [sort, setSort] = useState<SortMode>('popular');
+  const [page, setPage] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [isComplete, setIsComplete] = useState(true);
   const [searchInput, setSearchInput] = useState('');
   const [activeQuery, setActiveQuery] = useState('');
   const [category, setCategory] = useState('Tutte');
   const [mods, setMods] = useState<GameBananaMod[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [usingFallback, setUsingFallback] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -57,51 +69,91 @@ export function GameBananaBrowser({
     [installedMods],
   );
 
-  const fetchCatalog = useCallback(async (targetGameId: number, query: string) => {
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      const params = new URLSearchParams({
-        gameId: String(targetGameId),
-        perPage: '18',
-      });
-      if (query.trim().length >= 2) {
-        params.set('search', query.trim());
-      }
-      const res = await fetch(`/api/gamebanana/mods?${params.toString()}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as {records?: GameBananaMod[]};
-      if (Array.isArray(data.records) && data.records.length > 0) {
-        setMods(data.records);
-        setUsingFallback(false);
-      } else if (query.trim().length >= 2) {
-        setMods([]);
-        setUsingFallback(false);
+  const fetchCatalog = useCallback(
+    async (targetGameId: number, query: string, sortMode: SortMode, targetPage: number, append = false) => {
+      if (append) {
+        setLoadingMore(true);
       } else {
-        setMods(FALLBACK_GAMEBANANA_MODS);
-        setUsingFallback(true);
+        setLoading(true);
       }
-    } catch {
-      const filteredFallback = query.trim()
-        ? FALLBACK_GAMEBANANA_MODS.filter((m) =>
-            m.name.toLowerCase().includes(query.trim().toLowerCase()),
-          )
-        : FALLBACK_GAMEBANANA_MODS;
-      setMods(filteredFallback);
-      setUsingFallback(true);
-      setErrorMsg('Connessione diretta a GameBanana non disponibile: mostrato il catalogo locale ShadowRecomp.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      setErrorMsg(null);
+      try {
+        const params = new URLSearchParams({
+          gameId: String(targetGameId),
+          perPage: '50',
+          page: String(targetPage),
+          sort: sortMode,
+        });
+        if (query.trim().length >= 2) {
+          params.set('search', query.trim());
+        }
+        const res = await fetch(`/api/gamebanana/mods?${params.toString()}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = (await res.json()) as {
+          records?: GameBananaMod[];
+          totalCount?: number;
+          isComplete?: boolean;
+        };
+        const incoming = Array.isArray(data.records) ? data.records : [];
+        if (incoming.length > 0) {
+          setMods((prev) => {
+            if (!append) return incoming;
+            const seen = new Set(prev.map((m) => m.id));
+            return [...prev, ...incoming.filter((m) => !seen.has(m.id))];
+          });
+          setTotalCount(data.totalCount ?? incoming.length);
+          setIsComplete(Boolean(data.isComplete));
+          setUsingFallback(false);
+        } else if (query.trim().length >= 2) {
+          if (!append) setMods([]);
+          setTotalCount(0);
+          setIsComplete(true);
+          setUsingFallback(false);
+        } else if (!append) {
+          setMods(FALLBACK_GAMEBANANA_MODS);
+          setTotalCount(FALLBACK_GAMEBANANA_MODS.length);
+          setIsComplete(true);
+          setUsingFallback(true);
+        }
+      } catch {
+        if (!append) {
+          const qLower = query.trim().toLowerCase();
+          const filteredFallback = qLower
+            ? FALLBACK_GAMEBANANA_MODS.filter(
+                (m) => m.name.toLowerCase().includes(qLower) || String(m.id) === qLower,
+              )
+            : FALLBACK_GAMEBANANA_MODS;
+          setMods(filteredFallback);
+          setTotalCount(filteredFallback.length);
+          setIsComplete(true);
+          setUsingFallback(true);
+          setErrorMsg('Connessione diretta a GameBanana non disponibile: mostrato il catalogo locale ShadowRecomp.');
+        }
+      } finally {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
-    fetchCatalog(gameId, activeQuery);
-  }, [gameId, activeQuery, fetchCatalog]);
+    setPage(1);
+    setCategory('Tutte');
+    fetchCatalog(gameId, activeQuery, sort, 1, false);
+  }, [gameId, activeQuery, sort, fetchCatalog]);
+
+  const availableCategories = useMemo(() => {
+    const set = new Set<string>();
+    for (const m of mods) {
+      if (m.category && m.category.trim()) set.add(m.category.trim());
+    }
+    return ['Tutte', ...Array.from(set).sort((a, b) => a.localeCompare(b))];
+  }, [mods]);
 
   const filteredMods = useMemo(() => {
     if (category === 'Tutte') return mods;
-    return mods.filter((m) => m.category.toLowerCase().includes(category.toLowerCase().split('/')[0]));
+    return mods.filter((m) => m.category === category);
   }, [mods, category]);
 
   const openModDetail = async (mod: GameBananaMod) => {
@@ -155,9 +207,9 @@ export function GameBananaBrowser({
         gameBananaItemId: mod.id,
       });
       let assetPaths = ['mod.ini', 'files/ONE/shadow.one'];
+      const isSevenZip = Boolean(filename && /\.(7z|rar)$/i.test(filename));
 
-      // Attempt real GameBanana ZIP download & inspection when a direct zip URL is present
-      if (downloadUrl && downloadUrl.startsWith('https://')) {
+      if (downloadUrl && downloadUrl.startsWith('https://') && !isSevenZip) {
         try {
           const dlRes = await fetch(`/api/gamebanana/download?url=${encodeURIComponent(downloadUrl)}`);
           if (dlRes.ok) {
@@ -186,7 +238,7 @@ export function GameBananaBrowser({
             }
           }
         } catch {
-          // Fall back gracefully to metadata-staged package if archive is large or non-ZIP (.7z/.rar)
+          // Fall back cleanly to staged profile entry
         }
       }
 
@@ -196,7 +248,10 @@ export function GameBananaBrowser({
         name: mod.name,
         author: mod.author,
         version: mod.version || '1.0',
-        description: detail?.id === mod.id && detail.description ? detail.description.slice(0, 220) : `Mod GameBanana per ShadowRecomp / EdgyiOS (${mod.category}).`,
+        description:
+          detail?.id === mod.id && detail.description
+            ? detail.description.slice(0, 220)
+            : `Mod GameBanana per ShadowRecomp / EdgyiOS (${mod.category}).`,
         category: mod.category,
         enabled: true,
         source: 'gamebanana',
@@ -213,7 +268,11 @@ export function GameBananaBrowser({
       };
 
       onInstallMod(installed, archiveBlob);
-      setInstallNotice(`"${mod.name}" aggiunta alla coda di EdgyiOS. Premi "Salva Modifiche" in alto per applicare.`);
+      setInstallNotice(
+        isSevenZip
+          ? `"${mod.name}" aggiunta al profilo EdgyiOS. Nota: l’archivio ${filename} è in formato .7z — scaricalo dal link GameBanana ed estrailo in mods/${folderName}/, poi premi SALVA.`
+          : `"${mod.name}" aggiunta alla coda di EdgyiOS. Premi SALVA in alto per applicare.`,
+      );
       setSelectedMod(null);
     } finally {
       setInstallingId(null);
@@ -225,26 +284,32 @@ export function GameBananaBrowser({
     setActiveQuery(searchInput.trim());
   };
 
+  const handleLoadMore = () => {
+    const nextPage = page + 1;
+    setPage(nextPage);
+    fetchCatalog(gameId, activeQuery, sort, nextPage, true);
+  };
+
   return (
     <div className="space-y-5">
-      {/* Search & Source Header */}
-      <div className="sa1-panel rounded-xl p-5">
+      {/* Search, Game Hub, & Sort Controls */}
+      <div className="s06-panel rounded-xl p-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h2 className="font-display text-2xl font-extrabold italic tracking-wide text-white">
-              Catalogo Automatico GameBanana
+            <h2 className="font-display text-lg font-extrabold tracking-[0.1em] text-white sm:text-xl">
+              CATALOGO COMPLETO GAMEBANANA
             </h2>
             <p className="mt-1 text-sm text-sky-100/80">
-              Scarica mod nel formato SA Mod Manager direttamente dal portale <span className="font-semibold text-amber-200">Shadow the Hedgehog (PC / ShadowRecomp)</span>.
+              Carica tutte le mod di <span className="font-semibold text-sky-200">Shadow the Hedgehog (PC / ShadowRecomp)</span> — oppure incolla un URL/ID diretto come <span className="font-mono text-sky-300">741459</span>.
             </p>
           </div>
 
-          <div className="flex items-center gap-1 rounded-lg border border-sky-400/25 bg-[#07183B] p-1 shrink-0">
+          <div className="flex items-center gap-1 rounded-lg border border-sky-400/25 bg-[#030e2c] p-1 shrink-0">
             <button
               type="button"
               onClick={() => setGameId(26416)}
               className={`min-h-[38px] rounded-md px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                gameId === 26416 ? 'bg-amber-400 text-slate-950' : 'text-sky-100/80 hover:text-white'
+                gameId === 26416 ? 'bg-sky-400 text-slate-950' : 'text-sky-100/80 hover:text-white'
               }`}
             >
               ShadowRecomp PC (26416)
@@ -253,7 +318,7 @@ export function GameBananaBrowser({
               type="button"
               onClick={() => setGameId(6218)}
               className={`min-h-[38px] rounded-md px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                gameId === 6218 ? 'bg-amber-400 text-slate-950' : 'text-sky-100/80 hover:text-white'
+                gameId === 6218 ? 'bg-sky-400 text-slate-950' : 'text-sky-100/80 hover:text-white'
               }`}
             >
               Hub Classico (6218)
@@ -268,43 +333,68 @@ export function GameBananaBrowser({
               type="search"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Cerca skin, texture HD, voci beta, HUD su GameBanana..."
+              placeholder="Cerca per nome (es. Reloaded), ID (741459) o incolla URL GameBanana..."
               aria-label="Cerca mod su GameBanana"
-              className="min-h-[44px] w-full rounded-lg border border-sky-400/35 bg-[#061636] pl-10 pr-4 text-sm text-white placeholder:text-sky-200/45"
+              className="min-h-[44px] w-full rounded-lg border border-sky-400/35 bg-[#030e2c] pl-10 pr-4 text-sm text-white placeholder:text-sky-200/45"
             />
           </div>
           <button
             type="submit"
-            className="sa1-gold-btn min-h-[44px] px-6 py-2 text-sm font-bold whitespace-nowrap shrink-0"
+            className="s06-crimson-btn min-h-[44px] px-6 py-2 font-display text-xs font-bold tracking-[0.1em] whitespace-nowrap shrink-0"
           >
-            Cerca
+            CERCA
           </button>
           <button
             type="button"
             onClick={() => {
               setSearchInput('');
               setActiveQuery('');
-              fetchCatalog(gameId, '');
+              setPage(1);
+              fetchCatalog(gameId, '', sort, 1, false);
             }}
             aria-label="Aggiorna catalogo GameBanana"
-            className="flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-sky-400/30 bg-[#0A204C] px-4 py-2 text-sm font-medium text-sky-100 hover:border-amber-300/60 hover:text-white whitespace-nowrap shrink-0"
+            className="flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-sky-400/30 bg-[#061b4c] px-4 py-2 text-sm font-medium text-sky-100 hover:border-sky-300/70 hover:text-white whitespace-nowrap shrink-0"
           >
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             <span>Aggiorna</span>
           </button>
         </form>
 
-        {/* Category Filter Bar */}
-        <div className="mt-4 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtra per categoria">
-          {CATEGORIES.map((cat) => (
+        {/* Sort & Total Count Row */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-sky-400/15 pt-3.5">
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Ordina catalogo">
+            {SORT_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setSort(opt.id)}
+                className={`min-h-[34px] rounded-md px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  sort === opt.id
+                    ? 'bg-sky-400 text-slate-950'
+                    : 'bg-[#04143a] text-sky-200/80 hover:text-white'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <span className="text-xs font-medium text-sky-200/80 tabular-nums">
+            Mostrate {filteredMods.length} di {Math.max(totalCount, mods.length)} mod su GameBanana
+          </span>
+        </div>
+
+        {/* Dynamic Category Filter Bar (populated directly from loaded mods, includes Overhauls/Extensions!) */}
+        <div className="mt-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtra per categoria">
+          {availableCategories.map((cat) => (
             <button
               key={cat}
               type="button"
               onClick={() => setCategory(cat)}
-              className={`min-h-[36px] rounded-md px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`min-h-[34px] rounded-md px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
                 category === cat
-                  ? 'bg-sky-400/25 text-amber-300 ring-1 ring-amber-300/50'
-                  : 'text-sky-200/80 hover:bg-sky-900/50 hover:text-white'
+                  ? 'bg-sky-400/25 text-sky-200 ring-1 ring-sky-300/60'
+                  : 'text-sky-200/75 hover:bg-sky-900/50 hover:text-white'
               }`}
             >
               {cat}
@@ -314,8 +404,8 @@ export function GameBananaBrowser({
       </div>
 
       {!isConnected && (
-        <div className="flex items-center gap-2.5 rounded-lg border border-amber-400/35 bg-amber-950/35 px-4 py-3 text-sm text-amber-200">
-          <AlertTriangle className="h-4 w-4 shrink-0" />
+        <div className="flex items-center gap-2.5 rounded-lg border border-sky-400/35 bg-[#051a4a]/80 px-4 py-3 text-sm text-sky-100">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-sky-300" />
           <span>
             Puoi già sfogliare e mettere in coda le mod: collega la cartella <span className="font-mono">ShadowRecomp</span> nella scheda <strong>Mod</strong> prima di salvare.
           </span>
@@ -323,8 +413,8 @@ export function GameBananaBrowser({
       )}
 
       {errorMsg && usingFallback && (
-        <div role="status" className="flex items-center gap-2.5 rounded-lg border border-sky-400/30 bg-[#0A204C]/80 px-4 py-2.5 text-xs text-sky-200">
-          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" />
+        <div role="status" className="flex items-center gap-2.5 rounded-lg border border-sky-400/30 bg-[#061c4d]/80 px-4 py-2.5 text-xs text-sky-200">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-sky-300" />
           <span>{errorMsg}</span>
         </div>
       )}
@@ -338,7 +428,7 @@ export function GameBananaBrowser({
           <button
             type="button"
             onClick={onGoToMods}
-            className="text-xs font-bold text-amber-300 underline-offset-2 hover:underline whitespace-nowrap"
+            className="text-xs font-bold text-sky-300 underline-offset-2 hover:underline whitespace-nowrap"
           >
             Vai a Mod Installate
           </button>
@@ -349,7 +439,7 @@ export function GameBananaBrowser({
       {loading ? (
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true">
           {Array.from({length: 6}).map((_, i) => (
-            <div key={i} className="sa1-panel-subtle animate-pulse overflow-hidden rounded-xl">
+            <div key={i} className="s06-panel-subtle animate-pulse overflow-hidden rounded-xl">
               <div className="h-44 bg-sky-900/40" />
               <div className="space-y-3 p-4">
                 <div className="h-5 w-3/4 rounded bg-sky-800/45" />
@@ -360,89 +450,108 @@ export function GameBananaBrowser({
           ))}
         </div>
       ) : filteredMods.length === 0 ? (
-        <div className="sa1-panel-subtle rounded-xl p-10 text-center">
-          <h3 className="font-display text-2xl font-bold italic text-white">
-            Nessuna mod trovata su GameBanana
+        <div className="s06-panel-subtle rounded-xl p-10 text-center">
+          <h3 className="font-display text-lg font-bold tracking-wider text-white">
+            NESSUNA MOD TROVATA
           </h3>
           <p className="mt-2 text-sm text-sky-200/80">
-            Prova con un altro termine di ricerca o seleziona la categoria Tutte.
+            Prova con un altro termine, incolla l’ID GameBanana (es. 741459) oppure seleziona la categoria Tutte.
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3" data-testid="gamebanana-grid">
-          {filteredMods.map((mod) => {
-            const isInstalled = installedGbIds.has(mod.id);
-            const isBusy = installingId === mod.id;
-            const showFallbackThumb = !mod.thumbnailUrl || brokenImages[mod.id];
+        <>
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3" data-testid="gamebanana-grid">
+            {filteredMods.map((mod) => {
+              const isInstalled = installedGbIds.has(mod.id);
+              const isBusy = installingId === mod.id;
+              const showFallbackThumb = !mod.thumbnailUrl || brokenImages[mod.id];
 
-            return (
-              <article key={mod.id} className="sa1-panel flex flex-col overflow-hidden rounded-xl">
-                <div className="relative h-44 w-full shrink-0 overflow-hidden bg-[#06132E]">
-                  {!showFallbackThumb ? (
-                    <img
-                      src={mod.thumbnailUrl}
-                      alt={mod.name}
-                      referrerPolicy="no-referrer"
-                      onError={() => setBrokenImages((prev) => ({...prev, [mod.id]: true}))}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#0F3174] via-[#091F4E] to-[#1D1230] px-4 text-center">
-                      <ImageIcon className="h-8 w-8 text-sky-300/60" />
-                      <span className="line-clamp-2 font-display text-lg font-bold italic text-sky-100/85">
+              return (
+                <article key={mod.id} className="s06-panel flex flex-col overflow-hidden rounded-xl">
+                  <div className="relative h-44 w-full shrink-0 overflow-hidden bg-[#030c24]">
+                    {!showFallbackThumb ? (
+                      <img
+                        src={mod.thumbnailUrl}
+                        alt={mod.name}
+                        referrerPolicy="no-referrer"
+                        onError={() => setBrokenImages((prev) => ({...prev, [mod.id]: true}))}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#062875] via-[#031642] to-[#1a0814] px-4 text-center">
+                        <ImageIcon className="h-8 w-8 text-sky-300/60" />
+                        <span className="line-clamp-2 font-display text-sm font-bold text-sky-100/85">
+                          {mod.name}
+                        </span>
+                      </div>
+                    )}
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#031032]/90 via-transparent to-transparent" />
+                  </div>
+
+                  <div className="flex flex-1 flex-col justify-between p-4">
+                    <div>
+                      <h3 className="line-clamp-2 text-base font-bold leading-snug text-white">
                         {mod.name}
-                      </span>
+                      </h3>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-sky-200/80 tabular-nums">
+                        <span>{mod.author}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{mod.category}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>ID {mod.id}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{mod.likes} like</span>
+                      </div>
                     </div>
-                  )}
-                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#081C44]/90 via-transparent to-transparent" />
-                </div>
 
-                <div className="flex flex-1 flex-col justify-between p-4">
-                  <div>
-                    <h3 className="line-clamp-2 text-base font-bold leading-snug text-white">
-                      {mod.name}
-                    </h3>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-sky-200/80 tabular-nums">
-                      <span>{mod.author}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{mod.category}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{mod.likes} like</span>
+                    <div className="mt-4 flex items-center gap-2 border-t border-sky-400/15 pt-3">
+                      <button
+                        type="button"
+                        onClick={() => handleQuickInstall(mod)}
+                        disabled={isBusy}
+                        className={`flex min-h-[44px] flex-1 items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold whitespace-nowrap ${
+                          isInstalled ? 's06-cobalt-btn text-emerald-200' : 's06-crimson-btn'
+                        }`}
+                      >
+                        {isBusy ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : isInstalled ? (
+                          <CheckCircle2 className="h-4 w-4" />
+                        ) : (
+                          <Download className="h-4 w-4" />
+                        )}
+                        <span>{isBusy ? 'Installo...' : isInstalled ? 'Reinstalla' : 'Installa'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openModDetail(mod)}
+                        className="min-h-[44px] rounded-lg border border-sky-400/30 bg-[#051a4a] px-3.5 py-2 text-xs font-semibold text-sky-100 transition-colors hover:border-sky-300/70 hover:text-white whitespace-nowrap shrink-0"
+                      >
+                        Dettagli
+                      </button>
                     </div>
                   </div>
+                </article>
+              );
+            })}
+          </div>
 
-                  <div className="mt-4 flex items-center gap-2 pt-3 border-t border-sky-400/15">
-                    <button
-                      type="button"
-                      onClick={() => handleQuickInstall(mod)}
-                      disabled={isBusy}
-                      className={`flex min-h-[44px] flex-1 items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold whitespace-nowrap ${
-                        isInstalled ? 'sa1-bevel-btn text-emerald-200' : 'sa1-gold-btn'
-                      }`}
-                    >
-                      {isBusy ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : isInstalled ? (
-                        <CheckCircle2 className="h-4 w-4" />
-                      ) : (
-                        <Download className="h-4 w-4" />
-                      )}
-                      <span>{isBusy ? 'Installo...' : isInstalled ? 'Reinstalla' : 'Installa'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => openModDetail(mod)}
-                      className="min-h-[44px] rounded-lg border border-sky-400/30 bg-[#0A204C] px-3.5 py-2 text-xs font-semibold text-sky-100 transition-colors hover:border-amber-300/60 hover:text-white whitespace-nowrap shrink-0"
-                    >
-                      Dettagli
-                    </button>
-                  </div>
-                </div>
-              </article>
-            );
-          })}
-        </div>
+          {/* Load More Pagination */}
+          {!isComplete && !usingFallback && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                onClick={handleLoadMore}
+                disabled={loadingMore}
+                className="s06-cobalt-btn flex min-h-[46px] items-center gap-2 px-7 py-2.5 font-display text-xs font-bold tracking-[0.1em] text-white"
+              >
+                {loadingMore && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>{loadingMore ? 'CARICAMENTO...' : 'CARICA ALTRE MOD'}</span>
+              </button>
+            </div>
+          )}
+        </>
       )}
 
       {/* Mod Detail Modal with Real GameBanana Files */}
@@ -452,14 +561,14 @@ export function GameBananaBrowser({
             role="dialog"
             aria-modal="true"
             aria-labelledby="gb-detail-title"
-            className="sa1-panel max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-xl p-6"
+            className="s06-panel max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-xl p-6"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-xs font-semibold text-amber-300">
+                <p className="font-mono text-xs font-semibold text-sky-300">
                   GameBanana ID {selectedMod.id} · {selectedMod.category}
                 </p>
-                <h3 id="gb-detail-title" className="mt-1 font-display text-3xl font-extrabold italic text-white">
+                <h3 id="gb-detail-title" className="mt-1 font-display text-xl font-extrabold tracking-wide text-white sm:text-2xl">
                   {selectedMod.name}
                 </h3>
                 <p className="mt-1 text-xs text-sky-200/80">
@@ -478,7 +587,7 @@ export function GameBananaBrowser({
 
             {loadingDetail ? (
               <div className="flex items-center justify-center gap-3 py-12 text-sm text-sky-200">
-                <Loader2 className="h-5 w-5 animate-spin text-amber-300" />
+                <Loader2 className="h-5 w-5 animate-spin text-sky-300" />
                 <span>Recupero file e descrizione da GameBanana...</span>
               </div>
             ) : (
@@ -497,35 +606,55 @@ export function GameBananaBrowser({
                         Nessun archivio diretto esposto dall’API: usa il pulsante Installa per creare il profilo mod o apri la pagina GameBanana.
                       </p>
                     ) : (
-                      detail!.files.map((f) => (
-                        <div
-                          key={f.id}
-                          className="flex flex-col gap-3 rounded-lg border border-sky-400/25 bg-[#07183B] p-3.5 sm:flex-row sm:items-center sm:justify-between"
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate font-mono text-xs font-semibold text-white">
-                              {f.filename}
-                            </p>
-                            <p className="mt-0.5 text-xs text-sky-200/75 tabular-nums">
-                              {formatBytes(f.filesize)} · {f.downloadCount.toLocaleString('it-IT')} download
-                              {f.description ? ` · ${f.description}` : ''}
-                            </p>
-                            {f.mayContainDll && (
-                              <p className="mt-1 text-xs font-medium text-amber-300">
-                                Attenzione: il nome suggerisce codice DLL Windows (su iOS verranno caricati solo gli asset).
-                              </p>
-                            )}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleQuickInstall(selectedMod, f.downloadUrl, f.filename, f.filesize)}
-                            disabled={installingId === selectedMod.id}
-                            className="sa1-gold-btn min-h-[42px] px-4 py-2 text-xs font-bold whitespace-nowrap shrink-0"
+                      detail!.files.map((f) => {
+                        const isSevenZip = /\.(7z|rar)$/i.test(f.filename);
+                        return (
+                          <div
+                            key={f.id}
+                            className="flex flex-col gap-3 rounded-lg border border-sky-400/25 bg-[#031032] p-3.5 sm:flex-row sm:items-center sm:justify-between"
                           >
-                            {installingId === selectedMod.id ? 'Scarico...' : 'Scarica e Installa'}
-                          </button>
-                        </div>
-                      ))
+                            <div className="min-w-0">
+                              <p className="truncate font-mono text-xs font-semibold text-white">
+                                {f.filename}
+                              </p>
+                              <p className="mt-0.5 text-xs text-sky-200/75 tabular-nums">
+                                {formatBytes(f.filesize)} · {f.downloadCount.toLocaleString('it-IT')} download
+                                {f.description ? ` · ${f.description}` : ''}
+                              </p>
+                              {isSevenZip && (
+                                <p className="mt-1 text-xs font-medium text-sky-300">
+                                  Archivio {f.filename.split('.').pop()?.toUpperCase()}: puoi scaricarlo direttamente da GameBanana oppure aggiungerlo al profilo mod qui.
+                                </p>
+                              )}
+                              {f.mayContainDll && (
+                                <p className="mt-1 text-xs font-medium text-amber-300">
+                                  Attenzione: il nome suggerisce codice DLL Windows (su iOS verranno caricati solo gli asset).
+                                </p>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              {isSevenZip && f.downloadUrl && (
+                                <a
+                                  href={f.downloadUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="s06-cobalt-btn inline-flex min-h-[42px] items-center px-3.5 py-2 text-xs font-bold whitespace-nowrap"
+                                >
+                                  Download Diretto
+                                </a>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleQuickInstall(selectedMod, f.downloadUrl, f.filename, f.filesize)}
+                                disabled={installingId === selectedMod.id}
+                                className="s06-crimson-btn min-h-[42px] px-4 py-2 text-xs font-bold whitespace-nowrap"
+                              >
+                                {installingId === selectedMod.id ? 'Scarico...' : isSevenZip ? 'Aggiungi al Profilo' : 'Scarica e Installa'}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })
                     )}
                   </div>
                 </div>
@@ -535,7 +664,7 @@ export function GameBananaBrowser({
                     href={selectedMod.profileUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 hover:underline"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-300 hover:underline"
                   >
                     Apri pagina completa su GameBanana <ExternalLink className="h-3.5 w-3.5" />
                   </a>

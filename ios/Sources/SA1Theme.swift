@@ -2,17 +2,24 @@ import AudioToolbox
 import SwiftUI
 import UIKit
 
+/// Sonic the Hedgehog (2006) — Authentic Brushed Chrome, Crimson Scanline & Royal Cobalt Chevron Palette
 enum SA1Palette {
-    static let abyss = Color(red: 0.024, green: 0.078, blue: 0.180)
-    static let deepCobalt = Color(red: 0.043, green: 0.133, blue: 0.322)
-    static let panelTop = Color(red: 0.063, green: 0.180, blue: 0.400)
-    static let panelBottom = Color(red: 0.035, green: 0.106, blue: 0.251)
-    static let borderSky = Color(red: 0.439, green: 0.706, blue: 1.0).opacity(0.35)
-    static let gold = Color(red: 0.980, green: 0.800, blue: 0.082)
-    static let goldDark = Color(red: 0.792, green: 0.541, blue: 0.016)
-    static let crimson = Color(red: 0.882, green: 0.114, blue: 0.282)
+    static let abyss = Color(red: 0.008, green: 0.047, blue: 0.165)
+    static let deepCobalt = Color(red: 0.000, green: 0.176, blue: 0.541)
+    static let royalBlue = Color(red: 0.000, green: 0.369, blue: 0.878)
+    static let panelTop = Color(red: 0.024, green: 0.102, blue: 0.290)
+    static let panelBottom = Color(red: 0.012, green: 0.059, blue: 0.180)
+    static let borderSky = Color(red: 0.690, green: 0.800, blue: 0.961).opacity(0.32)
+    static let chromeLight = Color(red: 0.922, green: 0.937, blue: 0.953)
+    static let chromeMid = Color(red: 0.725, green: 0.761, blue: 0.796)
+    static let chromeDark = Color(red: 0.549, green: 0.588, blue: 0.631)
+    static let crimsonLight = Color(red: 0.831, green: 0.110, blue: 0.051)
+    static let crimson = Color(red: 0.616, green: 0.035, blue: 0.035)
+    static let crimsonDark = Color(red: 0.349, green: 0.016, blue: 0.016)
+    static let cyanGlow = Color(red: 0.220, green: 0.741, blue: 0.973)
+    static let gold = Color(red: 0.220, green: 0.741, blue: 0.973)
     static let emerald = Color(red: 0.204, green: 0.827, blue: 0.600)
-    static let mutedSky = Color(red: 0.729, green: 0.875, blue: 1.0).opacity(0.78)
+    static let mutedSky = Color(red: 0.780, green: 0.890, blue: 1.0).opacity(0.82)
 }
 
 struct SA1BevelShape: Shape {
@@ -30,16 +37,82 @@ struct SA1BevelShape: Shape {
     }
 }
 
+struct Sonic06ChevronBackground: View {
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [SA1Palette.abyss, SA1Palette.deepCobalt, SA1Palette.royalBlue],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            GeometryReader { geo in
+                Path { path in
+                    let step: CGFloat = 110
+                    let h = geo.size.height
+                    for i in -2..<Int(geo.size.width / step) + 4 {
+                        let x = CGFloat(i) * step
+                        path.move(to: CGPoint(x: x, y: 0))
+                        path.addLine(to: CGPoint(x: x + 70, y: h * 0.5))
+                        path.addLine(to: CGPoint(x: x, y: h))
+                        path.addLine(to: CGPoint(x: x + 38, y: h))
+                        path.addLine(to: CGPoint(x: x + 108, y: h * 0.5))
+                        path.addLine(to: CGPoint(x: x + 38, y: 0))
+                        path.closeSubpath()
+                    }
+                }
+                .fill(Color.black.opacity(0.18))
+            }
+        }
+        .ignoresSafeArea()
+    }
+}
+
+struct Sonic06HeaderChrome: View {
+    let title: String
+
+    var body: some View {
+        VStack(spacing: 0) {
+            LinearGradient(
+                colors: [SA1Palette.chromeLight, SA1Palette.chromeMid, SA1Palette.chromeDark],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 12)
+
+            HStack {
+                Text(title)
+                    .font(.system(.headline, design: .rounded).weight(.black))
+                    .tracking(2.2)
+                    .foregroundColor(.white)
+                    .shadow(color: .black.opacity(0.75), radius: 2, y: 1)
+                Spacer()
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 9)
+            .background(
+                LinearGradient(
+                    colors: [SA1Palette.crimson, SA1Palette.crimsonLight, SA1Palette.crimsonDark],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            )
+            .overlay(Rectangle().fill(Color.white.opacity(0.35)).frame(height: 1), alignment: .top)
+            .overlay(Rectangle().fill(Color.black.opacity(0.75)).frame(height: 2), alignment: .bottom)
+        }
+    }
+}
+
 struct SA1GoldButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(.callout, design: .rounded).weight(.heavy).italic())
-            .foregroundColor(SA1Palette.abyss)
+            .font(.system(.callout, design: .rounded).weight(.heavy))
+            .tracking(0.8)
+            .foregroundColor(.white)
             .padding(.horizontal, 18)
             .padding(.vertical, 11)
             .background(
                 LinearGradient(
-                    colors: [Color(red: 0.99, green: 0.88, blue: 0.28), SA1Palette.gold, SA1Palette.goldDark],
+                    colors: [SA1Palette.crimsonLight, SA1Palette.crimson, SA1Palette.crimsonDark],
                     startPoint: .top,
                     endPoint: .bottom
                 )
@@ -47,7 +120,7 @@ struct SA1GoldButtonStyle: ButtonStyle {
             .clipShape(SA1BevelShape(slant: 10))
             .overlay(
                 SA1BevelShape(slant: 10)
-                    .stroke(Color.white.opacity(0.55), lineWidth: 1)
+                    .stroke(Color.white.opacity(0.45), lineWidth: 1)
             )
             .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
             .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
@@ -57,13 +130,13 @@ struct SA1GoldButtonStyle: ButtonStyle {
 struct SA1CobaltButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(.callout, design: .rounded).weight(.bold).italic())
+            .font(.system(.callout, design: .rounded).weight(.bold))
             .foregroundColor(.white)
             .padding(.horizontal, 16)
             .padding(.vertical, 11)
             .background(
                 LinearGradient(
-                    colors: [Color(red: 0.114, green: 0.392, blue: 0.847), Color(red: 0.055, green: 0.239, blue: 0.580)],
+                    colors: [Color(red: 0.075, green: 0.329, blue: 0.788), Color(red: 0.020, green: 0.122, blue: 0.361)],
                     startPoint: .top,
                     endPoint: .bottom
                 )
@@ -71,7 +144,7 @@ struct SA1CobaltButtonStyle: ButtonStyle {
             .clipShape(SA1BevelShape(slant: 10))
             .overlay(
                 SA1BevelShape(slant: 10)
-                    .stroke(Color.white.opacity(0.32), lineWidth: 1)
+                    .stroke(SA1Palette.cyanGlow.opacity(0.55), lineWidth: 1)
             )
             .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
             .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
@@ -88,9 +161,9 @@ struct SA1PanelModifier: ViewModifier {
                     endPoint: .bottom
                 )
             )
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .stroke(SA1Palette.borderSky, lineWidth: 1)
             )
     }

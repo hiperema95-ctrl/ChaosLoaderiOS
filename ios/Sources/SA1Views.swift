@@ -6,12 +6,7 @@ struct SA1RootContainerView: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(
-                colors: [SA1Palette.abyss, SA1Palette.deepCobalt, SA1Palette.abyss],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
+            Sonic06ChevronBackground()
 
             if store.inWorkspace {
                 SA1MainWorkspaceView()
@@ -27,141 +22,217 @@ struct SA1RootContainerView: View {
     }
 }
 
+private struct Sonic06MenuChoice: Identifiable {
+    let id: Int
+    let title: String
+    let description: String
+    let tab: Int
+}
+
 struct SA1GameSelectScreen: View {
     @EnvironmentObject var store: ModManagerStore
     @State private var selectedIndex: Int = 0
 
-    private var focused: GamePortInfo {
-        ModManagerStore.supportedGames[selectedIndex]
-    }
+    private let menuChoices: [Sonic06MenuChoice] = [
+        Sonic06MenuChoice(id: 0, title: "EDGYIOS — MOD MANAGER", description: "Collega la cartella ShadowRecomp in LiveContainer e gestisci le mod installate.", tab: 0),
+        Sonic06MenuChoice(id: 1, title: "CATALOGO GAMEBANANA", description: "Sfoglia tutte le mod ShadowRecomp (inclusa Reloaded 741459) e scaricale.", tab: 1),
+        Sonic06MenuChoice(id: 2, title: "CODICI SHADOWRECOMP", description: "Attiva le patch native compatibili con iOS arm64 Zero-JIT.", tab: 2),
+        Sonic06MenuChoice(id: 3, title: "BACKUP & RIPRISTINO", description: "Ripristina rapidamente la configurazione originale salvata automaticamente.", tab: 3)
+    ]
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Selezione Titolo · LiveContainer")
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(SA1Palette.gold)
-                    Text("Sonic iOS Mod Manager")
-                        .font(.system(size: 36, weight: .black, design: .rounded).italic())
-                        .foregroundColor(.white)
-                    Text("Mod manager stile Sonic Adventure 1 per EdgyiOS e i futuri porting Sonic su iOS.")
-                        .font(.subheadline)
-                        .foregroundColor(SA1Palette.mutedSky)
-                }
+        VStack(spacing: 0) {
+            Sonic06HeaderChrome(title: "MAIN MENU")
 
-                VStack(spacing: 12) {
-                    ForEach(Array(ModManagerStore.supportedGames.enumerated()), id: \.element.id) { idx, game in
-                        let isSelected = idx == selectedIndex
-                        Button {
-                            selectedIndex = idx
-                            SA1Feedback.move()
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack(spacing: 8) {
-                                        Text(game.title)
-                                            .font(.system(.title3, design: .rounded).weight(.heavy).italic())
-                                            .foregroundColor(.white)
-                                        Text(game.isActive ? "Attivo" : "Prossimamente")
-                                            .font(.caption2.weight(.semibold))
-                                            .foregroundColor(game.isActive ? SA1Palette.gold : SA1Palette.mutedSky)
-                                    }
-                                    Text(game.subtitle)
-                                        .font(.caption)
-                                        .foregroundColor(SA1Palette.mutedSky)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    // Official EdgyiOS GitHub Logo + Title (ONLY EdgyiOS)
+                    HStack(spacing: 14) {
+                        AsyncImage(url: ModManagerStore.edgyLogoURL) { phase in
+                            switch phase {
+                            case .success(let image):
+                                image
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fill)
+                            default:
+                                ZStack {
+                                    SA1Palette.panelTop
+                                    Image(systemName: "bolt.shield.fill")
+                                        .font(.title)
+                                        .foregroundColor(SA1Palette.crimsonLight)
                                 }
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .foregroundColor(isSelected ? SA1Palette.gold : SA1Palette.mutedSky)
                             }
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 14)
-                            .background(
-                                LinearGradient(
-                                    colors: isSelected
-                                        ? [SA1Palette.crimson.opacity(0.92), SA1Palette.deepCobalt]
-                                        : [SA1Palette.panelTop.opacity(0.9), SA1Palette.panelBottom],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
+                        }
+                        .frame(width: 68, height: 68)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(SA1Palette.chromeLight.opacity(0.7), lineWidth: 1.5)
+                        )
+                        .shadow(color: .black.opacity(0.55), radius: 8, y: 4)
+
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("EDGYIOS")
+                                .font(.system(size: 26, weight: .black, design: .rounded))
+                                .tracking(2)
+                                .foregroundColor(.white)
+                                .shadow(color: .black.opacity(0.7), radius: 3, y: 1)
+                            Text("Shadow The Hedgehog Recompiled · iOS")
+                                .font(.caption.weight(.semibold))
+                                .foregroundColor(SA1Palette.mutedSky)
+                            Text("hiperema95-ctrl/edgyios · GameBanana 26416")
+                                .font(.system(.caption2, design: .monospaced))
+                                .foregroundColor(SA1Palette.cyanGlow)
+                        }
+                    }
+                    .padding(.top, 6)
+
+                    // Sonic '06 Stepped Selection Menu
+                    VStack(spacing: 8) {
+                        ForEach(menuChoices) { choice in
+                            let isSelected = choice.id == selectedIndex
+                            Button {
+                                selectedIndex = choice.id
+                                SA1Feedback.confirm()
+                                store.activeTab = choice.tab
+                                store.inWorkspace = true
+                            } label: {
+                                HStack(spacing: 10) {
+                                    if isSelected {
+                                        Text(">>>")
+                                            .font(.system(.callout, design: .monospaced).weight(.black))
+                                            .foregroundColor(SA1Palette.cyanGlow)
+                                    } else {
+                                        Color.clear.frame(width: 30, height: 1)
+                                    }
+
+                                    Text(choice.title)
+                                        .font(.system(.subheadline, design: .rounded).weight(.heavy))
+                                        .tracking(1.1)
+                                        .foregroundColor(.white)
+                                        .shadow(color: .black.opacity(0.75), radius: 2, y: 1)
+
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 14)
+                                .background(
+                                    Group {
+                                        if isSelected {
+                                            LinearGradient(
+                                                colors: [Color.black.opacity(0.92), SA1Palette.abyss.opacity(0.85), Color.clear],
+                                                startPoint: .leading,
+                                                endPoint: .trailing
+                                            )
+                                        } else {
+                                            Color.clear
+                                        }
+                                    }
                                 )
-                            )
-                            .clipShape(SA1BevelShape(slant: 12))
-                            .overlay(
-                                SA1BevelShape(slant: 12)
-                                    .stroke(isSelected ? SA1Palette.gold : SA1Palette.borderSky, lineWidth: isSelected ? 1.5 : 1)
-                            )
+                                .clipShape(SA1BevelShape(slant: 10))
+                                .overlay(
+                                    SA1BevelShape(slant: 10)
+                                        .stroke(isSelected ? SA1Palette.cyanGlow.opacity(0.45) : Color.clear, lineWidth: 1)
+                                )
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
-                }
 
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(focused.title)
-                        .font(.system(.title2, design: .rounded).weight(.black).italic())
-                        .foregroundColor(.white)
-                    Text(focused.engine)
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(SA1Palette.gold)
-                    Text(focused.liveContainerPathHint)
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundColor(SA1Palette.mutedSky)
-
-                    if focused.isActive {
-                        Button("Gestisci EdgyiOS") {
-                            SA1Feedback.confirm()
-                            store.inWorkspace = true
-                        }
-                        .buttonStyle(SA1GoldButtonStyle())
-                        .padding(.top, 4)
-                    } else {
-                        Text("Questo porting sarà abilitato nei prossimi aggiornamenti.")
-                            .font(.caption)
-                            .foregroundColor(SA1Palette.mutedSky)
+                    Button("APRI EDGYIOS") {
+                        SA1Feedback.confirm()
+                        store.activeTab = 0
+                        store.inWorkspace = true
                     }
+                    .buttonStyle(SA1GoldButtonStyle())
+                    .padding(.top, 6)
                 }
-                .padding(18)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .sa1Panel()
+                .padding(20)
             }
-            .padding(20)
+
+            // Sonic '06 Bottom Royal-Blue Glass Description Bar + Chrome Trim
+            VStack(spacing: 0) {
+                Text(menuChoices[selectedIndex].description)
+                    .font(.caption.weight(.medium))
+                    .foregroundColor(.white)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(
+                        LinearGradient(
+                            colors: [SA1Palette.deepCobalt, SA1Palette.royalBlue.opacity(0.85), SA1Palette.deepCobalt],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(SA1Palette.cyanGlow.opacity(0.45), lineWidth: 1)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(Color.black.opacity(0.88))
+
+                LinearGradient(
+                    colors: [SA1Palette.chromeLight, SA1Palette.chromeMid, SA1Palette.chromeDark],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 10)
+            }
         }
     }
 }
 
 struct SA1MainWorkspaceView: View {
     @EnvironmentObject var store: ModManagerStore
-    @State private var activeTab = 0
 
     var body: some View {
         VStack(spacing: 0) {
+            // Sonic '06 Brushed Chrome + Crimson Top Bar
+            LinearGradient(
+                colors: [SA1Palette.chromeLight, SA1Palette.chromeMid, SA1Palette.chromeDark],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 8)
+
             HStack(spacing: 12) {
                 Button {
                     SA1Feedback.move()
                     store.inWorkspace = false
                 } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 6) {
                         Image(systemName: "chevron.left")
-                        Text("EdgyiOS")
-                            .font(.system(.headline, design: .rounded).weight(.black).italic())
+                        Text("EDGYIOS")
+                            .font(.system(.headline, design: .rounded).weight(.black))
+                            .tracking(1.4)
                     }
                     .foregroundColor(.white)
                 }
 
                 Spacer()
 
-                Button(store.hasUnsavedChanges ? "Salva*" : "Salva") {
+                Button(store.hasUnsavedChanges ? "SALVA*" : "SALVA") {
                     store.saveChanges()
                 }
-                .buttonStyle(SA1GoldButtonStyle())
+                .buttonStyle(SA1CobaltButtonStyle())
                 .disabled(!store.isConnected)
                 .opacity(store.isConnected ? 1.0 : 0.45)
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(SA1Palette.abyss.opacity(0.95))
+            .padding(.vertical, 9)
+            .background(
+                LinearGradient(
+                    colors: [SA1Palette.crimson, SA1Palette.crimsonLight, SA1Palette.crimsonDark],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            )
 
-            TabView(selection: $activeTab) {
+            TabView(selection: $store.activeTab) {
                 InstalledModsScreen()
                     .tabItem { Label("Mod", systemImage: "square.stack.3d.up.fill") }
                     .tag(0)
@@ -178,7 +249,7 @@ struct SA1MainWorkspaceView: View {
                     .tabItem { Label("Backup", systemImage: "arrow.counterclockwise.circle.fill") }
                     .tag(3)
             }
-            .tint(SA1Palette.gold)
+            .tint(SA1Palette.cyanGlow)
         }
     }
 }
@@ -192,10 +263,9 @@ struct InstalledModsScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                // Directory Connector Card
                 VStack(alignment: .leading, spacing: 10) {
                     Text(store.isConnected ? "Cartella EdgyiOS collegata" : "Collega EdgyiOS (LiveContainer)")
-                        .font(.system(.title3, design: .rounded).weight(.heavy).italic())
+                        .font(.system(.title3, design: .rounded).weight(.heavy))
                         .foregroundColor(.white)
 
                     Text(store.statusBanner)
@@ -205,7 +275,7 @@ struct InstalledModsScreen: View {
                     if let url = store.gameFolderURL {
                         Text(url.lastPathComponent)
                             .font(.system(.caption, design: .monospaced))
-                            .foregroundColor(SA1Palette.gold)
+                            .foregroundColor(SA1Palette.cyanGlow)
                         if !store.detectedSentinels.isEmpty {
                             Text("Marcatori: \(store.detectedSentinels.joined(separator: " · "))")
                                 .font(.system(.caption2, design: .monospaced))
@@ -232,7 +302,7 @@ struct InstalledModsScreen: View {
                 if store.isConnected {
                     HStack {
                         Text("Mod Installate (\(store.mods.filter(\.enabled).count)/\(store.mods.count))")
-                            .font(.system(.headline, design: .rounded).weight(.bold).italic())
+                            .font(.system(.headline, design: .rounded).weight(.bold))
                             .foregroundColor(.white)
                         Spacer()
                         Button("Importa ZIP") {
@@ -258,7 +328,7 @@ struct InstalledModsScreen: View {
                                         } label: {
                                             Image(systemName: mod.enabled ? "checkmark.square.fill" : "square")
                                                 .font(.title2)
-                                                .foregroundColor(mod.enabled ? SA1Palette.gold : SA1Palette.mutedSky)
+                                                .foregroundColor(mod.enabled ? SA1Palette.cyanGlow : SA1Palette.mutedSky)
                                         }
 
                                         VStack(alignment: .leading, spacing: 3) {
@@ -278,7 +348,7 @@ struct InstalledModsScreen: View {
                                     if mod.hasDllWarning {
                                         Text("Attenzione: contiene .dll Windows (su iOS arm64 vengono caricati solo gli asset).")
                                             .font(.caption2.weight(.semibold))
-                                            .foregroundColor(SA1Palette.gold)
+                                            .foregroundColor(.yellow)
                                     }
 
                                     HStack(spacing: 10) {
@@ -318,7 +388,7 @@ struct InstalledModsScreen: View {
             }
             .padding(16)
         }
-        .background(SA1Palette.abyss.ignoresSafeArea())
+        .background(Sonic06ChevronBackground())
         .sheet(isPresented: $showFolderPicker) {
             DocumentPickerView(contentTypes: [.folder]) { urls in
                 if let first = urls.first { store.attachPickedURL(first) }
@@ -347,8 +417,8 @@ struct GameBananaScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Catalogo GameBanana")
-                        .font(.system(.title3, design: .rounded).weight(.heavy).italic())
+                    Text("Catalogo Completo GameBanana")
+                        .font(.system(.title3, design: .rounded).weight(.heavy))
                         .foregroundColor(.white)
 
                     Picker("Hub GameBanana", selection: $store.catalogGameId) {
@@ -357,28 +427,42 @@ struct GameBananaScreen: View {
                     }
                     .pickerStyle(.segmented)
                     .onChange(of: store.catalogGameId) { _, _ in
-                        Task { await store.fetchGameBananaCatalog(search: searchText) }
+                        Task { await store.fetchGameBananaCatalog(search: searchText, page: 1, append: false) }
+                    }
+
+                    Picker("Ordina per", selection: $store.catalogSort) {
+                        Text("Più scaricate").tag("Generic_MostDownloaded")
+                        Text("Più apprezzate").tag("Generic_MostLiked")
+                        Text("Più recenti").tag("Generic_Newest")
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: store.catalogSort) { _, _ in
+                        Task { await store.fetchGameBananaCatalog(search: searchText, page: 1, append: false) }
                     }
 
                     HStack(spacing: 8) {
-                        TextField("Cerca mod su GameBanana...", text: $searchText)
+                        TextField("Cerca nome, ID (741459) o URL...", text: $searchText)
                             .textFieldStyle(.roundedBorder)
                             .submitLabel(.search)
                             .onSubmit {
-                                Task { await store.fetchGameBananaCatalog(search: searchText) }
+                                Task { await store.fetchGameBananaCatalog(search: searchText, page: 1, append: false) }
                             }
                         Button("Cerca") {
-                            Task { await store.fetchGameBananaCatalog(search: searchText) }
+                            Task { await store.fetchGameBananaCatalog(search: searchText, page: 1, append: false) }
                         }
                         .buttonStyle(SA1GoldButtonStyle())
                     }
+
+                    Text("Mostrate \(store.catalogMods.count) di \(max(store.catalogTotalCount, store.catalogMods.count)) mod")
+                        .font(.caption2)
+                        .foregroundColor(SA1Palette.mutedSky)
                 }
                 .padding(16)
                 .sa1Panel()
 
-                if store.isLoadingCatalog {
-                    ProgressView("Caricamento da GameBanana...")
-                        .tint(SA1Palette.gold)
+                if store.isLoadingCatalog && store.catalogMods.isEmpty {
+                    ProgressView("Caricamento catalogo GameBanana...")
+                        .tint(SA1Palette.cyanGlow)
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .padding(30)
@@ -388,7 +472,7 @@ struct GameBananaScreen: View {
                             Text(mod.name)
                                 .font(.headline)
                                 .foregroundColor(.white)
-                            Text("\(mod.author) · \(mod.category) · \(mod.likes) like")
+                            Text("\(mod.author) · \(mod.category) · ID \(mod.id) · \(mod.likes) like")
                                 .font(.caption)
                                 .foregroundColor(SA1Palette.mutedSky)
 
@@ -409,14 +493,25 @@ struct GameBananaScreen: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .sa1Panel()
                     }
+
+                    if !store.catalogIsComplete {
+                        Button("Carica Altre Mod") {
+                            Task {
+                                await store.fetchGameBananaCatalog(search: searchText, page: store.catalogPage + 1, append: true)
+                            }
+                        }
+                        .buttonStyle(SA1GoldButtonStyle())
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                    }
                 }
             }
             .padding(16)
         }
-        .background(SA1Palette.abyss.ignoresSafeArea())
+        .background(Sonic06ChevronBackground())
         .task {
             if store.catalogMods.isEmpty {
-                await store.fetchGameBananaCatalog()
+                await store.fetchGameBananaCatalog(page: 1, append: false)
             }
         }
         .sheet(item: Binding(
@@ -447,11 +542,11 @@ private struct ModDetailSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(detail.summary.name)
-                        .font(.system(.title2, design: .rounded).weight(.black).italic())
+                        .font(.system(.title2, design: .rounded).weight(.black))
                         .foregroundColor(.white)
-                    Text("\(detail.summary.author) · \(detail.summary.category)")
+                    Text("\(detail.summary.author) · \(detail.summary.category) · ID \(detail.summary.id)")
                         .font(.caption)
-                        .foregroundColor(SA1Palette.gold)
+                        .foregroundColor(SA1Palette.cyanGlow)
                     Text(detail.descriptionText.prefix(500))
                         .font(.subheadline)
                         .foregroundColor(SA1Palette.mutedSky)
@@ -469,7 +564,7 @@ private struct ModDetailSheet: View {
                             if file.mayContainDll {
                                 Text("Attenzione: possibile DLL Windows (su iOS verranno caricati solo gli asset).")
                                     .font(.caption2)
-                                    .foregroundColor(SA1Palette.gold)
+                                    .foregroundColor(.yellow)
                             }
                             Button("Scarica e Installa") {
                                 onInstallFile(file)
@@ -498,7 +593,7 @@ struct CodesScreen: View {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Codici Integrati ShadowRecomp")
-                        .font(.system(.title3, design: .rounded).weight(.heavy).italic())
+                        .font(.system(.title3, design: .rounded).weight(.heavy))
                         .foregroundColor(.white)
                     Text("Patch native compatibili con iOS arm64 Zero-JIT salvate in Default.json → EnabledCodes.")
                         .font(.caption)
@@ -519,7 +614,7 @@ struct CodesScreen: View {
                                 .foregroundColor(SA1Palette.mutedSky)
                             Text("\(code.category) · \(code.id)")
                                 .font(.system(.caption2, design: .monospaced))
-                                .foregroundColor(SA1Palette.gold)
+                                .foregroundColor(SA1Palette.cyanGlow)
                         }
                         Spacer()
                         Toggle("", isOn: Binding(
@@ -527,7 +622,7 @@ struct CodesScreen: View {
                             set: { _ in store.toggleCode(code.id) }
                         ))
                         .labelsHidden()
-                        .tint(SA1Palette.gold)
+                        .tint(SA1Palette.cyanGlow)
                         .disabled(!store.isConnected)
                     }
                     .padding(14)
@@ -536,7 +631,7 @@ struct CodesScreen: View {
             }
             .padding(16)
         }
-        .background(SA1Palette.abyss.ignoresSafeArea())
+        .background(Sonic06ChevronBackground())
     }
 }
 
@@ -548,7 +643,7 @@ struct BackupScreen: View {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Backup Automatici & Ripristino")
-                        .font(.system(.title3, design: .rounded).weight(.heavy).italic())
+                        .font(.system(.title3, design: .rounded).weight(.heavy))
                         .foregroundColor(.white)
                     Text("Prima di ogni salvataggio viene creata una copia sicura in mods/.modloader/backups/.")
                         .font(.caption)
@@ -573,7 +668,7 @@ struct BackupScreen: View {
                             if snap.isOriginal {
                                 Text("Originale")
                                     .font(.caption.weight(.bold))
-                                    .foregroundColor(SA1Palette.gold)
+                                    .foregroundColor(SA1Palette.cyanGlow)
                             }
                         }
                         Text("\(snap.enabledMods.count) mod attive · \(snap.enabledCodes.count) codici · \(snap.id)")
@@ -593,6 +688,6 @@ struct BackupScreen: View {
             }
             .padding(16)
         }
-        .background(SA1Palette.abyss.ignoresSafeArea())
+        .background(Sonic06ChevronBackground())
     }
 }

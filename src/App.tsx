@@ -109,12 +109,12 @@ export default function App() {
     if (!next) sa1Audio.play('move');
   };
 
-  const handleSelectGame = (_game: GameProfile, loadDemo = false) => {
+  const handleSelectGame = (_game: GameProfile, loadDemo = false, initialTab: ActiveTab = 'mods') => {
     if (loadDemo) {
       setWorkspace(createDemoEdgyWorkspace());
     }
     setInWorkspace(true);
-    setActiveTab('mods');
+    setActiveTab(initialTab);
   };
 
   const handleSelectTab = (tab: ActiveTab) => {
@@ -468,21 +468,8 @@ export default function App() {
   }
 
   return (
-    <div className="relative min-h-screen w-full overflow-x-hidden bg-[#06142E] pb-20 text-slate-100 md:pb-12">
-      {/* Subtle Dreamcast Cobalt Backdrop */}
-      <div className="pointer-events-none fixed inset-0 z-0">
-        <img
-          src={COVER_IMAGES.sa1Backdrop}
-          alt=""
-          aria-hidden="true"
-          referrerPolicy="no-referrer"
-          className="h-full w-full object-cover opacity-20"
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#06142E]/90 via-[#07183B]/92 to-[#040E24]/96" />
-        <div className="sa1-grid-bg absolute inset-0" />
-      </div>
-
-      {/* Strict 3-Zone Top Bar */}
+    <div className="s06-workspace-bg relative min-h-screen w-full overflow-x-hidden pb-20 text-slate-100 md:pb-12">
+      {/* Strict 3-Zone Sonic '06 Chrome + Crimson Top Bar */}
       <SA1TopBar
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
@@ -497,27 +484,35 @@ export default function App() {
 
       {/* Main Content */}
       <main className="relative z-10 mx-auto max-w-7xl space-y-6 px-4 pt-6 sm:px-6">
-        {/* Compact Workspace Context Strip */}
-        <div className="flex items-start justify-between gap-3 border-b border-sky-400/20 pb-4 sm:items-center">
-          <div className="min-w-0">
-            <h1 className="font-display text-2xl font-extrabold italic tracking-wide text-white sm:text-4xl">
-              {activeGame.title} · {activeGame.subtitle}
-            </h1>
-            <p className="mt-0.5 text-xs text-sky-200/80 tabular-nums">
-              {workspace.mods.filter((m) => m.enabled).length} mod attive · {workspace.codes.filter((c) => c.enabled).length} codici attivi · {workspace.backups.length} backup salvati
-              {workspace.hasUnsavedChanges ? ' · Modifiche non ancora salvate' : ''}
-            </p>
+        {/* Compact Workspace Context Strip with Official EdgyiOS GitHub Logo */}
+        <div className="flex items-start justify-between gap-3 border-b border-sky-300/25 pb-4 sm:items-center">
+          <div className="flex min-w-0 items-center gap-3.5">
+            <img
+              src={COVER_IMAGES.edgyiosLogoLocal}
+              alt="Logo ufficiale EdgyiOS"
+              referrerPolicy="no-referrer"
+              className="h-12 w-12 shrink-0 rounded-lg border border-slate-200/50 object-cover shadow-md"
+            />
+            <div className="min-w-0">
+              <h1 className="font-display text-lg font-extrabold tracking-[0.1em] text-white sm:text-2xl">
+                {activeGame.title.toUpperCase()} · {activeGame.subtitle}
+              </h1>
+              <p className="mt-0.5 text-xs text-sky-200/85 tabular-nums">
+                {workspace.mods.filter((m) => m.enabled).length} mod attive · {workspace.codes.filter((c) => c.enabled).length} codici attivi · {workspace.backups.length} backup salvati
+                {workspace.hasUnsavedChanges ? ' · Modifiche non ancora salvate' : ''}
+              </p>
+            </div>
           </div>
 
           <div className="flex items-center shrink-0">
             <button
               type="button"
               onClick={handleToggleSound}
-              aria-label={soundMuted ? 'Attiva suoni menu SA1' : 'Silenzia suoni menu SA1'}
-              className="flex min-h-[40px] items-center gap-1.5 rounded-lg border border-sky-400/25 bg-[#091D46]/80 px-3 py-1.5 text-xs font-medium text-sky-100 hover:border-amber-300/60 hover:text-amber-200 whitespace-nowrap"
+              aria-label={soundMuted ? 'Attiva suoni menu' : 'Silenzia suoni menu'}
+              className="flex min-h-[40px] items-center gap-1.5 rounded-lg border border-sky-300/30 bg-[#04143a]/85 px-3 py-1.5 text-xs font-medium text-sky-100 hover:border-sky-300/70 hover:text-white whitespace-nowrap"
             >
               {soundMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-              <span className="hidden sm:inline">{soundMuted ? 'Audio off' : 'Audio SA1'}</span>
+              <span className="hidden sm:inline">{soundMuted ? 'Audio off' : 'Audio Menu'}</span>
             </button>
           </div>
         </div>

@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Barlow Condensed", system-ui, sans-serif;
+  --font-display: "Orbitron", system-ui, sans-serif;
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
@@ -9,7 +9,7 @@
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #06142e;
+    background-color: #001858;
     color: #f1f5f9;
     scroll-behavior: smooth;
   }
@@ -20,91 +20,150 @@
   select,
   textarea {
     &:focus-visible {
-      outline: 2px solid #facc15;
+      outline: 2px solid #38bdf8;
       outline-offset: 2px;
     }
   }
 }
 
-/* Sonic Adventure 1 (1998 Dreamcast) authentic chamfered beveled surfaces */
+/* ============================================================================
+   Sonic the Hedgehog (2006) — Authentic Next-Gen Menu Design System
+   Brushed Chrome Bezels · Metallic Crimson Bar · Royal Cobalt Chevron Field
+   ============================================================================ */
+
+.s06-chrome-bar {
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.08) 0px,
+      rgba(255, 255, 255, 0.08) 1px,
+      rgba(0, 0, 0, 0.03) 1px,
+      rgba(0, 0, 0, 0.03) 2px
+    ),
+    linear-gradient(180deg, #eff2f5 0%, #d4dbe2 38%, #aeb7c1 72%, #8e98a3 100%);
+  color: #0c1424;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -1px 0 rgba(30, 41, 59, 0.55);
+}
+
+.s06-crimson-strip {
+  background:
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.06) 0px,
+      rgba(255, 255, 255, 0.06) 2px,
+      rgba(0, 0, 0, 0.16) 2px,
+      rgba(0, 0, 0, 0.16) 4px
+    ),
+    linear-gradient(90deg, #9d0909 0%, #d41c0d 34%, #880606 72%, #590404 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 190, 180, 0.45),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.65);
+}
+
+/* Vibrant Sonic '06 Cobalt-to-Royal Blue Gradient with Translucent Geometric Chevrons */
+.s06-blue-field {
+  background-color: #00359e;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='260' viewBox='0 0 320 260'%3E%3Cpath d='M40 0 L155 130 L40 260 L105 260 L220 130 L105 0 Z' fill='%23001a5c' fill-opacity='0.24'/%3E%3Cpath d='M165 0 L280 130 L165 260 L215 260 L320 142 L320 118 L215 0 Z' fill='%233b82f6' fill-opacity='0.14'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, #00144d 0%, #002d8a 34%, #004fd0 74%, #0264e8 100%);
+  background-size: 320px 260px, 100% 100%;
+  background-position: center center, 0 0;
+}
+
+/* Deepened readable workspace canvas using the same Sonic '06 chevron DNA */
+.s06-workspace-bg {
+  background-color: #031545;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='340' height='280' viewBox='0 0 340 280'%3E%3Cpath d='M40 0 L165 140 L40 280 L105 280 L230 140 L105 0 Z' fill='%23000d30' fill-opacity='0.34'/%3E%3Cpath d='M180 0 L305 140 L180 280 L228 280 L340 154 L340 126 L228 0 Z' fill='%231d63e6' fill-opacity='0.11'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, #020f36 0%, #041e61 48%, #03297e 100%);
+  background-size: 340px 280px, 100% 100%;
+  background-attachment: fixed;
+}
+
+/* Sonic '06 Active Menu Row — Black Tapering Parallelogram fading right */
+.s06-menu-active {
+  background: linear-gradient(90deg, #030712 0%, #05112c 54%, rgba(3, 12, 34, 0.82) 78%, rgba(3, 12, 34, 0) 100%);
+  clip-path: polygon(0 0, 100% 0, 98% 100%, 16px 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(125, 211, 252, 0.35),
+    inset 0 -1px 0 rgba(14, 165, 233, 0.25);
+}
+
+/* Sonic '06 Bottom Royal-Blue Glass Description Strip */
+.s06-desc-bar {
+  background: linear-gradient(180deg, #08389b 0%, #0d4bc7 48%, #07338f 100%);
+  border: 1px solid rgba(110, 178, 255, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(186, 224, 255, 0.35),
+    inset 0 -6px 14px rgba(0, 14, 48, 0.65),
+    0 0 0 2px rgba(2, 8, 24, 0.85);
+}
+
+/* Sonic '06 Structural Panels (mapped to both .s06-panel and .sa1-panel for seamless cohesion) */
+.s06-panel,
 .sa1-panel {
-  background: linear-gradient(180deg, rgba(16, 46, 102, 0.92) 0%, rgba(9, 27, 64, 0.96) 100%);
-  border: 1px solid rgba(112, 180, 255, 0.34);
+  background: linear-gradient(180deg, rgba(6, 26, 74, 0.92) 0%, rgba(3, 15, 46, 0.96) 100%);
+  border: 1px solid rgba(176, 204, 245, 0.28);
   box-shadow:
-    inset 0 1px 0 rgba(196, 228, 255, 0.25),
-    0 12px 32px rgba(2, 10, 28, 0.48);
+    inset 0 1px 0 rgba(226, 238, 255, 0.18),
+    0 12px 30px rgba(0, 8, 28, 0.52);
 }
 
+.s06-panel-subtle,
 .sa1-panel-subtle {
-  background: linear-gradient(180deg, rgba(13, 36, 82, 0.86) 0%, rgba(8, 23, 55, 0.92) 100%);
-  border: 1px solid rgba(100, 165, 240, 0.24);
-  box-shadow: inset 0 1px 0 rgba(186, 222, 255, 0.14);
+  background: linear-gradient(180deg, rgba(5, 22, 64, 0.86) 0%, rgba(3, 13, 40, 0.92) 100%);
+  border: 1px solid rgba(148, 184, 235, 0.22);
+  box-shadow: inset 0 1px 0 rgba(210, 228, 255, 0.1);
 }
 
-.sa1-bevel-btn {
-  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
-  background: linear-gradient(180deg, #1d64d8 0%, #0e3d94 52%, #0a2d70 100%);
-  border-top: 1px solid rgba(191, 226, 255, 0.65);
-  box-shadow:
-    inset 0 -2px 0 rgba(4, 15, 42, 0.7),
-    0 4px 12px rgba(3, 12, 34, 0.45);
-  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), filter 160ms ease;
-}
-
-.sa1-bevel-btn:hover:not(:disabled) {
-  filter: brightness(1.14);
-  transform: translateY(-1px);
-}
-
-.sa1-bevel-btn:active:not(:disabled) {
-  transform: translateY(1px) scale(0.99);
-}
-
+/* Sonic '06 Crimson Primary Action Button (replaces SA1 gold CTA with authentic Sonic '06 crimson-chrome energy) */
+.s06-crimson-btn,
 .sa1-gold-btn {
   clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
-  background: linear-gradient(180deg, #fde047 0%, #eab308 55%, #ca8a04 100%);
-  color: #071430;
-  border-top: 1px solid rgba(255, 252, 220, 0.9);
+  background: linear-gradient(180deg, #e11d2e 0%, #b9101f 54%, #7f0814 100%);
+  color: #ffffff;
+  border-top: 1px solid rgba(255, 200, 200, 0.72);
   box-shadow:
-    inset 0 -2px 0 rgba(113, 63, 18, 0.55),
-    0 4px 16px rgba(234, 179, 8, 0.28);
+    inset 0 -2px 0 rgba(45, 2, 8, 0.75),
+    0 4px 16px rgba(185, 16, 31, 0.35);
   transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), filter 160ms ease;
 }
 
+.s06-crimson-btn:hover:not(:disabled),
 .sa1-gold-btn:hover:not(:disabled) {
-  filter: brightness(1.07);
+  filter: brightness(1.12);
   transform: translateY(-1px);
 }
 
+.s06-crimson-btn:active:not(:disabled),
 .sa1-gold-btn:active:not(:disabled) {
   transform: translateY(1px) scale(0.99);
 }
 
-.sa1-crimson-btn {
+/* Sonic '06 Sleek Cobalt-Chrome Secondary Button */
+.s06-cobalt-btn,
+.sa1-bevel-btn {
   clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
-  background: linear-gradient(180deg, #f43f5e 0%, #be123c 58%, #881337 100%);
-  color: #fff1f2;
-  border-top: 1px solid rgba(255, 205, 214, 0.6);
+  background: linear-gradient(180deg, #1354c9 0%, #09328a 56%, #051f5c 100%);
+  color: #f8fafc;
+  border-top: 1px solid rgba(186, 224, 255, 0.65);
   box-shadow:
-    inset 0 -2px 0 rgba(56, 4, 21, 0.7),
-    0 4px 14px rgba(190, 18, 60, 0.3);
+    inset 0 -2px 0 rgba(2, 10, 32, 0.8),
+    0 4px 14px rgba(2, 12, 42, 0.45);
   transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), filter 160ms ease;
 }
 
-.sa1-crimson-btn:hover:not(:disabled) {
-  filter: brightness(1.1);
+.s06-cobalt-btn:hover:not(:disabled),
+.sa1-bevel-btn:hover:not(:disabled) {
+  filter: brightness(1.16);
   transform: translateY(-1px);
 }
 
-.sa1-chamfer-card {
-  clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 18px 100%, 0 calc(100% - 18px));
-}
-
-.sa1-grid-bg {
-  background-image:
-    linear-gradient(rgba(96, 165, 250, 0.055) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(96, 165, 250, 0.055) 1px, transparent 1px);
-  background-size: 36px 36px;
+.s06-cobalt-btn:active:not(:disabled),
+.sa1-bevel-btn:active:not(:disabled) {
+  transform: translateY(1px) scale(0.99);
 }
 
 .tabular-nums {
@@ -129,7 +188,7 @@
 @keyframes sa1SpotlightEnter {
   from {
     opacity: 0;
-    transform: translateX(14px);
+    transform: translateX(12px);
   }
   to {
     opacity: 1;
@@ -142,7 +201,7 @@
 }
 
 .sa1-spotlight-enter {
-  animation: sa1SpotlightEnter 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: sa1SpotlightEnter 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {

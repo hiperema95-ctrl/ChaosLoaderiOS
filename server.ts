@@ -62,16 +62,58 @@ async function startServer() {
 
   app.use(express.json({limit: '2mb'}));
 
-  // GameBanana v11 Mod Feed Proxy (avoids browser CORS issues safely)
+  // GameBanana v11 Mod Index & Direct Lookup Proxy (returns full Mod catalog including 741459)
   app.get('/api/gamebanana/mods', async (req, res) => {
     const rawGameId = Number(req.query.gameId ?? 26416);
     const gameId = ALLOWED_GAME_IDS.has(rawGameId) ? rawGameId : 26416;
     const page = Math.max(1, Math.min(20, Number(req.query.page ?? 1) || 1));
-    const perPage = Math.max(6, Math.min(30, Number(req.query.perPage ?? 18) || 18));
-    const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 80) : '';
-    const sort = typeof req.query.sort === 'string' ? req.query.sort : 'default';
+    const perPage = Math.max(10, Math.min(50, Number(req.query.perPage ?? 50) || 50));
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 140) : '';
+    const sortParam = typeof req.query.sort === 'string' ? req.query.sort : 'popular';
+
+    const sortMap: Record<string, string> = {
+      popular: 'Generic_MostDownloaded',
+      liked: 'Generic_MostLiked',
+      newest: 'Generic_Newest',
+      updated: 'Generic_LatestUpdated',
+      default: 'Generic_MostDownloaded',
+    };
+    const gbSort = sortMap[sortParam] ?? 'Generic_MostDownloaded';
 
     try {
+      // Direct GameBanana URL or numeric Mod ID lookup (e.g. "741459" or "https://gamebanana.com/mods/741459")
+      const directIdMatch = search.match(/^(?:https?:\/\/(?:www\.)?gamebanana\.com\/(?:mods|sounds)\/)?(\d+)(?:\/.*)?$/i);
+      if (directIdMatch) {
+        const directId = Number(directIdMatch[1]);
+        const isSound = /\/sounds\//i.test(search);
+        const model = isSound ? 'Sound' : 'Mod';
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 9000);
+        const upstream = await fetch(`https://gamebanana.com/apiv11/${model}/${directId}/ProfilePage`, {
+          headers: {'User-Agent': 'SonicIOSModManager/1.1 (+EdgyiOS LiveContainer)'},
+          signal: controller.signal,
+        });
+        clearTimeout(timeout);
+
+        if (upstream.ok) {
+          const raw = (await upstream.json()) as GbRawRecord & {_aCategory?: {_sName?: string}};
+          const record = normalizeGbRecord({
+            ...raw,
+            _idRow: raw._idRow ?? directId,
+            _sModelName: model,
+            _aRootCategory: raw._aRootCategory ?? raw._aCategory,
+          });
+          res.json({
+            gameId,
+            page: 1,
+            totalCount: 1,
+            isComplete: true,
+            records: [record],
+          });
+          return;
+        }
+      }
+
       let apiUrl: string;
       if (search.length >= 2) {
         const params = new URLSearchParams({
@@ -86,16 +128,16 @@ async function startServer() {
         const params = new URLSearchParams({
           _nPage: String(page),
           _nPerpage: String(perPage),
+          _sSort: gbSort,
         });
-        if (sort === 'newest') params.set('_sSort', 'new');
-        if (sort === 'popular') params.set('_sSort', 'popular');
-        apiUrl = `https://gamebanana.com/apiv11/Game/${gameId}/Subfeed?${params.toString()}`;
+        params.set('_aFilters[Generic_Game]', String(gameId));
+        apiUrl = `https://gamebanana.com/apiv11/Mod/Index?${params.toString()}`;
       }
 
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 8000);
+      const timeout = setTimeout(() => controller.abort(), 10000);
       const upstream = await fetch(apiUrl, {
-        headers: {'User-Agent': 'SonicIOSModManager/1.0 (+EdgyiOS LiveContainer)'},
+        headers: {'User-Agent': 'SonicIOSModManager/1.1 (+EdgyiOS LiveContainer)'},
         signal: controller.signal,
       });
       clearTimeout(timeout);

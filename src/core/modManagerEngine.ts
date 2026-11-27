@@ -490,6 +490,20 @@ export function removeMod(mods: InstalledMod[], id: string): InstalledMod[] {
  */
 export const FALLBACK_GAMEBANANA_MODS: GameBananaMod[] = [
   {
+    id: 741459,
+    modelName: 'Mod',
+    name: 'Shadow The Hedgehog Reloaded',
+    author: 'dreamsyntax',
+    category: 'Overhauls/Extensions',
+    version: '1.2.1',
+    likes: 312,
+    views: 19450,
+    dateAdded: '2026-11-18T12:00:00.000Z',
+    thumbnailUrl: 'https://images.gamebanana.com/img/ss/mods/530-90_6afaa95099008.jpg',
+    profileUrl: 'https://gamebanana.com/mods/741459',
+    hasFiles: true,
+  },
+  {
     id: 744120,
     modelName: 'Mod',
     name: '2A Shadow Improved (Game/Events)',

@@ -1,230 +1,299 @@
-import {ChevronRight, FolderCheck, ShieldCheck, Volume2, VolumeX} from 'lucide-react';
-import {useState} from 'react';
+import {Volume2, VolumeX} from 'lucide-react';
+import {useEffect, useState} from 'react';
 import {COVER_IMAGES, SUPPORTED_GAMES} from '../core/games';
 import {sa1Audio} from '../core/sa1Audio';
-import type {GameProfile} from '../core/types';
+import type {ActiveTab, GameProfile} from '../core/types';
 
 interface SA1GameSelectProps {
-  onSelectGame: (game: GameProfile, loadDemo?: boolean) => void;
+  onSelectGame: (game: GameProfile, loadDemo?: boolean, initialTab?: ActiveTab) => void;
   soundMuted: boolean;
   onToggleSound: () => void;
 }
 
+interface Sonic06MenuItem {
+  id: string;
+  label: string;
+  description: string;
+  tab: ActiveTab;
+  loadDemo?: boolean;
+}
+
+const MENU_ITEMS: Sonic06MenuItem[] = [
+  {
+    id: 'edgyios-mods',
+    label: 'EDGYIOS MODS',
+    description: 'EdgyiOS: Collega la cartella ShadowRecomp in LiveContainer e gestisci le mod installate.',
+    tab: 'mods',
+  },
+  {
+    id: 'catalog',
+    label: 'CATALOGO GAMEBANANA',
+    description: 'Catalogo GameBanana: Sfoglia tutte le mod ShadowRecomp (inclusa Reloaded 741459) e scaricale.',
+    tab: 'catalog',
+  },
+  {
+    id: 'codes',
+    label: 'CODICI SHADOWRECOMP',
+    description: 'Codici ShadowRecomp: Attiva patch native compatibili iOS arm64 senza file .dll Windows.',
+    tab: 'codes',
+  },
+  {
+    id: 'backups',
+    label: 'BACKUP & RIPRISTINO',
+    description: 'Backup & Ripristino: Ripristina i valori originali salvati automaticamente prima di ogni modifica.',
+    tab: 'backups',
+  },
+  {
+    id: 'demo',
+    label: 'AMBIENTE DEMO',
+    description: 'Ambiente Demo: Prova subito il mod manager con una configurazione EdgyiOS precaricata.',
+    tab: 'mods',
+    loadDemo: true,
+  },
+  {
+    id: 'sideload',
+    label: 'SIDELOAD & IPA iOS',
+    description: 'Sideload iOS: Esporta il progetto SwiftUI e il workflow GitHub Actions per generare il file .ipa.',
+    tab: 'sideload',
+  },
+];
+
+function Sonic06Chevrons() {
+  return (
+    <svg
+      width="34"
+      height="20"
+      viewBox="0 0 34 20"
+      fill="none"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <path d="M2 2L10 10L2 18H6.5L14.5 10L6.5 2H2Z" fill="#0ea5e9" fillOpacity="0.65" />
+      <path d="M10.5 2L18.5 10L10.5 18H15L23 10L15 2H10.5Z" fill="#38bdf8" fillOpacity="0.88" />
+      <path d="M19 2L27 10L19 18H23.5L31.5 10L23.5 2H19Z" fill="#7dd3fc" />
+    </svg>
+  );
+}
+
 export function SA1GameSelect({onSelectGame, soundMuted, onToggleSound}: SA1GameSelectProps) {
+  const edgyGame = SUPPORTED_GAMES[0];
   const [focusedIndex, setFocusedIndex] = useState(0);
-  const focusedGame = SUPPORTED_GAMES[focusedIndex] ?? SUPPORTED_GAMES[0];
+  const [logoSrc, setLogoSrc] = useState<string>(COVER_IMAGES.edgyiosLogoLocal);
+  const activeItem = MENU_ITEMS[focusedIndex] ?? MENU_ITEMS[0];
 
-  const handleCardSelect = (index: number) => {
-    setFocusedIndex(index);
-    sa1Audio.play('move');
-  };
-
-  const handleConfirm = (loadDemo = false) => {
-    if (focusedGame.status !== 'active') {
-      sa1Audio.play('error');
-      return;
-    }
+  const activateItem = (item: Sonic06MenuItem) => {
     sa1Audio.play('confirm');
-    onSelectGame(focusedGame, loadDemo);
+    onSelectGame(edgyGame, Boolean(item.loadDemo), item.tab);
   };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        sa1Audio.play('move');
+        setFocusedIndex((prev) => (prev + 1) % MENU_ITEMS.length);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        sa1Audio.play('move');
+        setFocusedIndex((prev) => (prev - 1 + MENU_ITEMS.length) % MENU_ITEMS.length);
+      } else if (e.key === 'Enter') {
+        const tag = (document.activeElement?.tagName || '').toLowerCase();
+        if (tag !== 'button' && tag !== 'a') {
+          e.preventDefault();
+          activateItem(MENU_ITEMS[focusedIndex] ?? MENU_ITEMS[0]);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [focusedIndex]);
 
   return (
-    <div className="relative min-h-screen w-full overflow-x-hidden bg-[#06142E] text-slate-100">
-      {/* Authentic SA1 Aquatic Cobalt Backdrop */}
-      <div className="pointer-events-none fixed inset-0 z-0">
-        <img
-          src={COVER_IMAGES.sa1Backdrop}
-          alt=""
-          aria-hidden="true"
-          referrerPolicy="no-referrer"
-          className="h-full w-full object-cover opacity-35"
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#05122B]/80 via-[#071A40]/85 to-[#040E24]/95" />
-        <div className="sa1-grid-bg absolute inset-0" />
-      </div>
+    <div className="flex min-h-screen w-full flex-col overflow-x-hidden bg-[#020818] text-white select-none">
+      {/* ============================================================
+          SONIC '06 TOP BRUSHED CHROME BEZEL + METALLIC CRIMSON BAR
+         ============================================================ */}
+      <header className="relative z-20 w-full shrink-0">
+        {/* Top brushed metallic silver bar */}
+        <div className="s06-chrome-bar h-7 w-full sm:h-9" />
 
-      {/* Minimal Title Header */}
-      <header className="relative z-10 mx-auto flex max-w-7xl items-center justify-between gap-6 px-6 py-5">
-        <div className="flex items-center gap-3">
-          <img
-            src={COVER_IMAGES.appIcon}
-            alt="Logo Sonic iOS Mod Manager"
-            referrerPolicy="no-referrer"
-            className="h-10 w-10 rounded-lg object-cover ring-1 ring-amber-300/60"
+        {/* Stepped angled notch into metallic crimson title strip */}
+        <div className="relative -mt-2 flex items-stretch bg-[#030916] pb-[2px] sm:-mt-3">
+          {/* Left chrome bevel tail */}
+          <div
+            className="s06-chrome-bar hidden w-16 shrink-0 sm:block md:w-28"
+            style={{clipPath: 'polygon(0 0, 100% 0, 74% 100%, 0 100%)'}}
           />
-          <span className="font-display text-2xl font-extrabold italic tracking-wide text-white whitespace-nowrap">
-            Sonic iOS Mod Manager
-          </span>
-        </div>
 
-        <button
-          type="button"
-          onClick={onToggleSound}
-          aria-label={soundMuted ? 'Attiva effetti sonori menu' : 'Disattiva effetti sonori menu'}
-          className="flex min-h-[44px] items-center gap-2 rounded-lg border border-sky-400/30 bg-[#0B2352]/80 px-4 py-2 text-sm font-medium text-sky-100 transition-colors hover:border-amber-300/60 hover:text-amber-200 whitespace-nowrap shrink-0"
-        >
-          {soundMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-          <span>{soundMuted ? 'Audio spento' : 'Audio SA1 attivo'}</span>
-        </button>
+          {/* Metallic Crimson Scanline Bar */}
+          <div
+            className="s06-crimson-strip flex flex-1 items-center justify-between gap-4 border-t border-white/40 px-5 py-2 sm:-ml-6 sm:pl-10 sm:pr-8"
+            style={{clipPath: 'polygon(18px 0, 100% 0, 100% 100%, 0 100%)'}}
+          >
+            <h1 className="font-display text-lg font-extrabold tracking-[0.14em] text-white drop-shadow-[0_2px_3px_rgba(0,0,0,0.75)] sm:text-2xl">
+              MAIN MENU
+            </h1>
+
+            <div className="flex items-center gap-3">
+              <span className="hidden text-xs font-semibold tracking-wider text-rose-100/90 sm:inline">
+                SONIC iOS MOD MANAGER
+              </span>
+              <button
+                type="button"
+                onClick={onToggleSound}
+                aria-label={soundMuted ? 'Attiva suoni menu' : 'Silenzia suoni menu'}
+                className="flex min-h-[34px] items-center gap-1.5 rounded border border-white/30 bg-black/45 px-3 py-1 text-xs font-semibold text-white transition-colors hover:bg-black/70 whitespace-nowrap shrink-0"
+              >
+                {soundMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                <span>{soundMuted ? 'Audio Off' : 'Audio'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       </header>
 
-      {/* Main SA1 Dynamic Selection Stage */}
-      <main className="relative z-10 mx-auto max-w-7xl px-6 pb-16 pt-4 md:pt-8">
-        <div className="grid grid-cols-1 items-stretch gap-8 lg:grid-cols-12">
-          {/* Left Column: SA1 Angled Menu Wheel */}
-          <section className="flex flex-col justify-between lg:col-span-5" aria-label="Selezione gioco iOS">
-            <div>
-              <p className="text-sm font-medium text-amber-300">
-                Selezione Titolo · LiveContainer &amp; SA Mod Manager
+      {/* ============================================================
+          SONIC '06 VIBRANT COBALT-BLUE CHEVRON MAIN STAGE
+         ============================================================ */}
+      <main className="s06-blue-field relative flex flex-1 items-center border-y-2 border-[#030b22]">
+        <div className="mx-auto grid w-full max-w-6xl grid-cols-1 items-center gap-10 px-6 py-8 lg:grid-cols-12 lg:px-10 lg:py-12">
+          {/* Left Column (7 cols): Authentic Sonic '06 Stepped Selection Menu */}
+          <section className="lg:col-span-7" aria-label="Menu principale EdgyiOS">
+            {/* Section Title matching "SINGLE PLAYER" in reference */}
+            <div className="mb-5 pl-1">
+              <p className="font-display text-xl font-extrabold tracking-[0.14em] text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.65)] sm:text-2xl">
+                EDGYIOS
               </p>
-              <h1 className="mt-2 font-display text-5xl font-extrabold italic leading-[0.98] tracking-tight text-white [text-wrap:balance] sm:text-6xl">
-                Scegli il porting Sonic da moddare su iOS
-              </h1>
-              <p className="mt-4 max-w-xl text-base leading-relaxed text-sky-100/85">
-                Rileva la cartella del gioco, scarica le mod compatibili da GameBanana, crea backup automatici prima di ogni scrittura e prepara i profili per LiveContainer.
+              <p className="text-xs font-medium text-sky-100/85">
+                Shadow The Hedgehog Recompiled · LiveContainer
               </p>
+            </div>
 
-              {/* Dynamic SA1 Menu Buttons */}
-              <div className="mt-8 space-y-3" role="listbox" aria-label="Giochi supportati">
-                {SUPPORTED_GAMES.map((game, index) => {
-                  const isSelected = index === focusedIndex;
-                  const isActive = game.status === 'active';
-                  return (
-                    <button
-                      key={game.id}
-                      type="button"
-                      role="option"
-                      aria-selected={isSelected}
-                      onClick={() => handleCardSelect(index)}
-                      className={`group relative flex min-h-[72px] w-full items-center justify-between gap-4 px-6 py-4 text-left transition-transform duration-150 ${
-                        isSelected
-                          ? 'translate-x-2 text-white'
-                          : 'text-sky-100/80 hover:translate-x-1 hover:text-white'
+            {/* Sonic '06 Menu List */}
+            <nav className="space-y-1.5" aria-label="Azioni EdgyiOS">
+              {MENU_ITEMS.map((item, idx) => {
+                const isFocused = idx === focusedIndex;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onMouseEnter={() => {
+                      if (focusedIndex !== idx) {
+                        setFocusedIndex(idx);
+                        sa1Audio.play('move');
+                      }
+                    }}
+                    onFocus={() => setFocusedIndex(idx)}
+                    onClick={() => activateItem(item)}
+                    className={`group relative flex min-h-[52px] w-full items-center gap-3.5 py-2.5 pl-5 pr-8 text-left transition-transform duration-150 ${
+                      isFocused
+                        ? 's06-menu-active translate-x-1 text-white'
+                        : 'pl-14 text-white/90 hover:text-white'
+                    }`}
+                  >
+                    {isFocused && <Sonic06Chevrons />}
+                    <span
+                      className={`font-display text-sm font-bold tracking-[0.12em] drop-shadow-[0_2px_3px_rgba(0,0,0,0.75)] sm:text-base ${
+                        isFocused ? 'text-white' : 'text-white/95'
                       }`}
-                      style={{
-                        clipPath: 'polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%)',
-                        background: isSelected
-                          ? 'linear-gradient(90deg, rgba(225,29,72,0.92) 0%, rgba(16,66,158,0.96) 58%, rgba(10,36,92,0.96) 100%)'
-                          : 'linear-gradient(90deg, rgba(14,44,104,0.88) 0%, rgba(9,27,68,0.92) 100%)',
-                        boxShadow: isSelected
-                          ? 'inset 0 1px 0 rgba(254,240,138,0.7), inset 0 -2px 0 rgba(250,204,21,0.85)'
-                          : 'inset 0 1px 0 rgba(147,197,253,0.28)',
-                      }}
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-baseline gap-3">
-                          <span className="font-display text-2xl font-extrabold italic tracking-wide">
-                            {game.title}
-                          </span>
-                          <span className="text-xs font-medium text-sky-200/85">
-                            {isActive ? 'Attivo ora' : 'Prossimo aggiornamento'}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 truncate text-xs text-sky-100/75">
-                          {game.subtitle} · {game.engine}
-                        </p>
-                      </div>
-                      <ChevronRight
-                        className={`h-5 w-5 shrink-0 transition-transform ${
-                          isSelected ? 'translate-x-1 text-amber-300' : 'text-sky-300/60'
-                        }`}
-                      />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="mt-8 grid grid-cols-2 gap-4 border-t border-sky-400/20 pt-6 text-sm text-sky-200/85">
-              <div className="flex items-start gap-2.5">
-                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
-                <span>Backup automatico prima di ogni sovrascrittura</span>
-              </div>
-              <div className="flex items-start gap-2.5">
-                <FolderCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
-                <span>Nessun avvio diretto: sicuro per LiveContainer</span>
-              </div>
-            </div>
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
           </section>
 
-          {/* Right Column: Spotlight Detail Panel */}
-          <section
-            key={focusedGame.id}
-            className="sa1-panel sa1-spotlight-enter flex flex-col overflow-hidden rounded-xl border-t-2 border-t-sky-300/60 lg:col-span-7"
-            aria-label="Dettagli titolo selezionato"
+          {/* Right Column (5 cols): Official EdgyiOS GitHub Emblem & Info (ONLY EdgyiOS!) */}
+          <aside
+            className="flex flex-col items-center text-center lg:col-span-5"
+            aria-label="Scheda gioco EdgyiOS"
           >
-            <div className="relative h-64 w-full shrink-0 overflow-hidden bg-[#040D22] sm:h-72">
+            <div className="relative rounded-2xl border-2 border-slate-200/55 bg-[#030b20]/75 p-2.5 shadow-[0_18px_42px_rgba(0,0,0,0.55)]">
               <img
-                src={focusedGame.coverImage}
-                alt={`Copertina ${focusedGame.title}`}
+                src={logoSrc}
+                alt="Icona ufficiale EdgyiOS da GitHub"
                 referrerPolicy="no-referrer"
-                className="h-full w-full object-cover"
+                onError={() => {
+                  if (logoSrc !== COVER_IMAGES.edgyiosLogoGithub) {
+                    setLogoSrc(COVER_IMAGES.edgyiosLogoGithub);
+                  }
+                }}
+                className="h-44 w-44 rounded-xl object-cover sm:h-52 sm:w-52"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#081C44] via-[#081C44]/40 to-transparent" />
-              <div className="absolute bottom-5 left-6 right-6">
-                <p className="text-xs font-medium text-amber-300">
-                  {focusedGame.engine}
-                </p>
-                <h2 className="mt-1 font-display text-4xl font-extrabold italic tracking-wide text-white sm:text-5xl">
-                  {focusedGame.title}
-                </h2>
-                <p className="mt-1 text-sm text-sky-100/90">{focusedGame.subtitle}</p>
-              </div>
             </div>
 
-            <div className="flex flex-1 flex-col justify-between p-6 sm:p-8">
-              <div className="space-y-5">
-                <div>
-                  <h3 className="text-xs font-semibold text-sky-300">Percorso LiveContainer atteso</h3>
-                  <p className="mt-1.5 break-all font-mono text-xs text-sky-100/90">
-                    {focusedGame.liveContainerHint}
-                  </p>
-                </div>
+            <h2 className="mt-5 font-display text-2xl font-black tracking-[0.16em] text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.7)]">
+              {edgyGame.title.toUpperCase()}
+            </h2>
+            <p className="mt-1 text-sm font-medium text-sky-100/90">
+              {edgyGame.subtitle}
+            </p>
+            <p className="mt-2 font-mono text-xs text-sky-200/80">
+              hiperema95-ctrl/edgyios · GameBanana ID {edgyGame.gameBananaId}
+            </p>
 
-                <div className="grid grid-cols-1 gap-4 border-t border-sky-400/20 pt-5 sm:grid-cols-2">
-                  <div>
-                    <h3 className="text-xs font-semibold text-sky-300">File identificativi riconosciuti</h3>
-                    <p className="mt-1.5 font-mono text-xs leading-relaxed text-sky-100/85">
-                      {focusedGame.sentinelFiles.slice(0, 4).join(' · ')}
-                    </p>
-                  </div>
-                  <div>
-                    <h3 className="text-xs font-semibold text-sky-300">Integrazione Mod</h3>
-                    <p className="mt-1.5 text-sm text-sky-100/90">
-                      GameBanana ID <span className="font-mono tabular-nums text-amber-300">{focusedGame.gameBananaId}</span> · Formato <span className="font-mono">mod.ini</span> + <span className="font-mono">Default.json</span>
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-sky-400/20 pt-6">
-                {focusedGame.status === 'active' ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => handleConfirm(false)}
-                      className="sa1-gold-btn min-h-[48px] px-7 py-3 font-display text-lg font-extrabold italic tracking-wide whitespace-nowrap shrink-0"
-                    >
-                      Gestisci EdgyiOS
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleConfirm(true)}
-                      className="sa1-bevel-btn min-h-[48px] px-6 py-3 font-display text-base font-bold italic tracking-wide text-white whitespace-nowrap shrink-0"
-                    >
-                      Prova con Ambiente Demo
-                    </button>
-                  </>
-                ) : (
-                  <p className="text-sm text-sky-200/80">
-                    Questo titolo sarà attivato nei prossimi aggiornamenti del Mod Manager. Seleziona <strong>EdgyiOS</strong> per iniziare subito.
-                  </p>
-                )}
-              </div>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => activateItem(MENU_ITEMS[0])}
+                className="s06-crimson-btn min-h-[46px] px-7 py-2.5 font-display text-xs font-extrabold tracking-[0.12em] text-white whitespace-nowrap"
+              >
+                APRI EDGYIOS
+              </button>
+              <a
+                href={edgyGame.repoUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="s06-cobalt-btn inline-flex min-h-[46px] items-center px-5 py-2.5 font-display text-xs font-bold tracking-[0.1em] text-white whitespace-nowrap"
+              >
+                GITHUB EDGYIOS
+              </a>
             </div>
-          </section>
+          </aside>
         </div>
       </main>
+
+      {/* ============================================================
+          SONIC '06 BOTTOM DESCRIPTION STRIP & BRUSHED CHROME BEZEL
+         ============================================================ */}
+      <footer className="relative z-20 shrink-0 bg-[#020817]">
+        {/* Centered Royal-Blue Glass Description Bar (exact reference match) */}
+        <div className="mx-auto max-w-5xl px-4 pb-3 pt-3.5 sm:px-8">
+          <div className="s06-desc-bar rounded px-4 py-2 text-center">
+            <p className="text-xs font-medium tracking-wide text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] sm:text-sm">
+              {activeItem.description}
+            </p>
+          </div>
+        </div>
+
+        {/* Bottom Brushed Silver-Chrome Bezel with Dark Console Prompt Pill */}
+        <div className="relative flex items-end justify-between">
+          <div
+            className="s06-chrome-bar h-7 w-1/4 sm:h-9 sm:w-1/3"
+            style={{clipPath: 'polygon(0 0, 82% 0, 100% 100%, 0 100%)'}}
+          />
+
+          <div className="flex items-center justify-end gap-4 px-4 pb-1.5 sm:px-8">
+            <div className="flex items-center gap-4 rounded-full border border-slate-400/50 bg-[#050b19]/95 px-4 py-1 text-xs font-semibold text-slate-100 shadow-inner">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-sky-400/70 bg-sky-950 text-[10px] font-bold text-sky-300">
+                  A
+                </span>
+                Seleziona
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-slate-300">
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-rose-400/70 bg-rose-950 text-[10px] font-bold text-rose-300">
+                  ↑↓
+                </span>
+                Naviga
+              </span>
+            </div>
+          </div>
+        </div>
+        <div className="s06-chrome-bar h-2.5 w-full sm:h-3.5" />
+      </footer>
     </div>
   );
 }

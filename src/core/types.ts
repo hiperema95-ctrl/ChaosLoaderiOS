@@ -1,4 +1,4 @@
-export type GameId = 'edgyios' | 'sadx-ios' | 'sa2-ios' | 'unleashed-ios';
+export type GameId = 'edgyios';
 
 export interface GameProfile {
   id: GameId;
