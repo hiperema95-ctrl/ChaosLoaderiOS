@@ -2,9 +2,14 @@ import Foundation
 import SwiftUI
 import UIKit
 
+struct DownloadPausedError: Error {
+    let resumeData: Data?
+}
+
 /// Persistent iOS background URLSession downloader (`nsurlsessiond`) that keeps downloading
-/// even when the iPhone screen locks or the user switches apps, automatically resumes on transient
-/// connection drops, runs at maximum non-discretionary priority, and reports smooth real-time speed (bytes/sec).
+/// even when the iPhone screen locks or the user switches apps, supports pausing with `resumeData`
+/// for multi-download queue switching, automatically resumes on transient connection drops,
+/// runs at maximum non-discretionary priority, and reports smooth real-time speed (bytes/sec).
 final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
     static let shared = BackgroundModDownloader()
 
@@ -12,6 +17,7 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
     private var activeTaskId: Int?
     private var activeTask: URLSessionDownloadTask?
     private var wasCancelledByUser: Bool = false
+    private var wasPausedByUser: Bool = false
     private var continuation: CheckedContinuation<URL, Error>?
     private var onProgress: ((Int64, Int64, Double) -> Void)?
     private var backgroundCompletionHandler: (() -> Void)?
@@ -54,15 +60,23 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
         _ = backgroundSession
     }
 
-    func download(from url: URL, onProgress: @escaping (Int64, Int64, Double) -> Void) async throws -> URL {
+    func download(
+        from url: URL,
+        resumeData: Data? = nil,
+        onProgress: @escaping (Int64, Int64, Double) -> Void
+    ) async throws -> URL {
         try await withCheckedThrowingContinuation { cont in
             let now = CFAbsoluteTimeGetCurrent()
-            var req = URLRequest(url: url)
-            req.cachePolicy = .reloadIgnoringLocalCacheData
-            req.timeoutInterval = 120
-            req.setValue("ChaosLoaderiOS/1.0 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
-
-            let task = backgroundSession.downloadTask(with: req)
+            let task: URLSessionDownloadTask
+            if let resumeData = resumeData, !resumeData.isEmpty {
+                task = backgroundSession.downloadTask(withResumeData: resumeData)
+            } else {
+                var req = URLRequest(url: url)
+                req.cachePolicy = .reloadIgnoringLocalCacheData
+                req.timeoutInterval = 120
+                req.setValue("ChaosLoaderiOS/1.0 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
+                task = backgroundSession.downloadTask(with: req)
+            }
             task.priority = URLSessionTask.highPriority
 
             lock.lock()
@@ -71,12 +85,13 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
             self.currentSourceURL = url
             self.retryCount = 0
             self.wasCancelledByUser = false
+            self.wasPausedByUser = false
             self.activeTask = task
             self.activeTaskId = task.taskIdentifier
             self.lastReportedTime = 0
             self.lastReportedPercent = -1
             self.lastSpeedSampleTime = now
-            self.lastSpeedSampleBytes = 0
+            self.lastSpeedSampleBytes = -1
             self.smoothedSpeed = 0
             lock.unlock()
 
@@ -84,9 +99,36 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
         }
     }
 
+    func pauseActiveDownload() async -> Data? {
+        lock.lock()
+        wasPausedByUser = true
+        let taskToPause = activeTask
+        let cont = continuation
+        activeTask = nil
+        activeTaskId = nil
+        continuation = nil
+        onProgress = nil
+        currentSourceURL = nil
+        retryCount = 0
+        lock.unlock()
+
+        guard let taskToPause = taskToPause else {
+            cont?.resume(throwing: DownloadPausedError(resumeData: nil))
+            return nil
+        }
+
+        return await withCheckedContinuation { pauseCont in
+            taskToPause.cancel { data in
+                cont?.resume(throwing: DownloadPausedError(resumeData: data))
+                pauseCont.resume(returning: data)
+            }
+        }
+    }
+
     func cancelActiveDownload() {
         lock.lock()
         wasCancelledByUser = true
+        wasPausedByUser = false
         let taskToCancel = activeTask
         let cont = continuation
         activeTask = nil
@@ -205,6 +247,10 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
         let nsErr = error as NSError
 
         lock.lock()
+        if wasPausedByUser {
+            lock.unlock()
+            return
+        }
         if wasCancelledByUser || nsErr.code == NSURLErrorCancelled {
             lock.unlock()
             finish(taskId: task.taskIdentifier, with: .failure(CancellationError()))
@@ -305,7 +351,7 @@ final class ModManagerStore: ObservableObject {
     @Published var catalogTotalCount: Int = 0
     @Published var catalogIsComplete: Bool = true
     @Published var isLoadingCatalog: Bool = false
-    @Published var downloadProgress: DownloadProgressInfo?
+    @Published var downloadQueue: [DownloadQueueItem] = []
 
     @Published var pendingDeletedFolders: Set<String> = []
     private var pendingConfigChanges: [String: [String: [String: String]]] = [:]
@@ -316,7 +362,10 @@ final class ModManagerStore: ObservableObject {
     @Published var lastErrorAlert: String?
 
     private var activeBackgroundTaskId: UIBackgroundTaskIdentifier = .invalid
-    private var activeDownloadCancelled: Bool = false
+    private var activeDownloadItemId: UUID?
+    private var resumeDataById: [UUID: Data] = [:]
+    private var pausedItemIds: Set<UUID> = []
+    private var cancelledItemIds: Set<UUID> = []
 
     init() {
         connectLocalExportWorkspace(navigateToHub: false)
@@ -331,11 +380,186 @@ final class ModManagerStore: ObservableObject {
         }
     }
 
+    var aggregateDownloadSummary: DownloadAggregateSummary? {
+        DownloadQueueAggregator.summarize(downloadQueue)
+    }
+
+    var isDownloadingOrExtracting: Bool {
+        downloadQueue.contains { $0.isActiveTransfer }
+    }
+
+    func queueItem(forModId modId: Int) -> DownloadQueueItem? {
+        downloadQueue.first(where: { $0.summary.id == modId && !$0.isFinished })
+            ?? downloadQueue.first(where: { $0.summary.id == modId })
+    }
+
+    func handleScenePhase(_ phase: ScenePhase) {
+        switch phase {
+        case .active:
+            syncLiveActivity(force: true)
+        case .background:
+            if isDownloadingOrExtracting {
+                BackgroundDownloadKeepAlive.shared.activate()
+            }
+            syncLiveActivity(force: true)
+        case .inactive:
+            break
+        @unknown default:
+            break
+        }
+    }
+
+    private func syncLiveActivity(force: Bool = false) {
+        DownloadLiveActivityManager.shared.sync(queue: downloadQueue, force: force)
+    }
+
+    func enqueueGameBananaMod(summary: GBModSummary, file: GBModFile) {
+        if let existing = downloadQueue.first(where: { $0.summary.id == summary.id && $0.file.id == file.id && !$0.isFinished }) {
+            if existing.status == .paused {
+                resumeOrStartDownload(id: existing.id)
+            }
+            return
+        }
+
+        // Remove any previous finished/failed entry for the exact same mod+file before re-queueing
+        downloadQueue.removeAll { $0.summary.id == summary.id && $0.file.id == file.id && $0.isFinished }
+
+        let newItem = DownloadQueueItem(
+            id: UUID(),
+            summary: summary,
+            file: file,
+            status: .queued,
+            phase: L10n.phaseQueued,
+            progress: 0.0,
+            downloadedBytes: 0,
+            totalBytes: Int64(file.filesize),
+            bytesPerSecond: 0,
+            errorMessage: nil
+        )
+        downloadQueue.append(newItem)
+        SA1Feedback.move()
+        syncLiveActivity(force: true)
+        pumpDownloadQueue()
+    }
+
+    func pauseDownload(id: UUID) {
+        guard let idx = downloadQueue.firstIndex(where: { $0.id == id }) else { return }
+        let currentStatus = downloadQueue[idx].status
+
+        if activeDownloadItemId == id && currentStatus == .downloading {
+            pausedItemIds.insert(id)
+            downloadQueue[idx].status = .paused
+            downloadQueue[idx].phase = L10n.phasePaused
+            downloadQueue[idx].bytesPerSecond = 0
+            SA1Feedback.move()
+            syncLiveActivity(force: true)
+
+            Task { [weak self] in
+                let data = await BackgroundModDownloader.shared.pauseActiveDownload()
+                guard let self = self else { return }
+                if let data = data, !data.isEmpty {
+                    self.resumeDataById[id] = data
+                }
+                if self.activeDownloadItemId == id {
+                    self.activeDownloadItemId = nil
+                }
+                self.syncLiveActivity(force: true)
+                self.pumpDownloadQueue()
+            }
+        } else if currentStatus == .queued {
+            pausedItemIds.insert(id)
+            downloadQueue[idx].status = .paused
+            downloadQueue[idx].phase = L10n.phasePaused
+            downloadQueue[idx].bytesPerSecond = 0
+            SA1Feedback.move()
+            syncLiveActivity(force: true)
+        }
+    }
+
+    func resumeOrStartDownload(id: UUID) {
+        guard let idx = downloadQueue.firstIndex(where: { $0.id == id }) else { return }
+        let status = downloadQueue[idx].status
+        guard status == .paused || status == .queued || status == .failed else { return }
+
+        pausedItemIds.remove(id)
+        var targetItem = downloadQueue.remove(at: idx)
+        targetItem.status = .queued
+        targetItem.phase = L10n.phaseQueued
+        targetItem.errorMessage = nil
+        if status == .failed {
+            targetItem.progress = 0.0
+            targetItem.downloadedBytes = 0
+            resumeDataById.removeValue(forKey: id)
+        }
+        downloadQueue.insert(targetItem, at: 0)
+        SA1Feedback.confirm()
+
+        if let currentActiveId = activeDownloadItemId, currentActiveId != id,
+           let activeIdx = downloadQueue.firstIndex(where: { $0.id == currentActiveId }),
+           downloadQueue[activeIdx].status == .downloading {
+            pausedItemIds.insert(currentActiveId)
+            downloadQueue[activeIdx].status = .paused
+            downloadQueue[activeIdx].phase = L10n.phasePaused
+            downloadQueue[activeIdx].bytesPerSecond = 0
+            syncLiveActivity(force: true)
+
+            Task { [weak self] in
+                let data = await BackgroundModDownloader.shared.pauseActiveDownload()
+                guard let self = self else { return }
+                if let data = data, !data.isEmpty {
+                    self.resumeDataById[currentActiveId] = data
+                }
+                if self.activeDownloadItemId == currentActiveId {
+                    self.activeDownloadItemId = nil
+                }
+                self.syncLiveActivity(force: true)
+                self.pumpDownloadQueue()
+            }
+        } else {
+            syncLiveActivity(force: true)
+            pumpDownloadQueue()
+        }
+    }
+
+    func removeDownload(id: UUID) {
+        cancelledItemIds.insert(id)
+        pausedItemIds.remove(id)
+        resumeDataById.removeValue(forKey: id)
+        downloadQueue.removeAll { $0.id == id }
+        SA1Feedback.move()
+
+        if activeDownloadItemId == id {
+            activeDownloadItemId = nil
+            BackgroundModDownloader.shared.cancelActiveDownload()
+            pumpDownloadQueue()
+        }
+        syncLiveActivity(force: true)
+    }
+
+    func clearFinishedDownloads() {
+        downloadQueue.removeAll { $0.isFinished }
+        SA1Feedback.move()
+        syncLiveActivity(force: true)
+    }
+
     func cancelActiveDownload() {
-        activeDownloadCancelled = true
+        if let activeId = activeDownloadItemId {
+            removeDownload(id: activeId)
+            return
+        }
+        cancelAllDownloads()
+    }
+
+    func cancelAllDownloads() {
+        for item in downloadQueue {
+            cancelledItemIds.insert(item.id)
+        }
+        pausedItemIds.removeAll()
+        resumeDataById.removeAll()
+        activeDownloadItemId = nil
+        downloadQueue.removeAll()
         BackgroundModDownloader.shared.cancelActiveDownload()
         DownloadLiveActivityManager.shared.cancel()
-        downloadProgress = nil
         UIApplication.shared.isIdleTimerDisabled = false
         endInstallBackgroundTask()
         SA1Feedback.move()
@@ -357,9 +581,19 @@ final class ModManagerStore: ObservableObject {
         }
     }
 
-    var isDownloadingOrExtracting: Bool {
-        guard let dl = downloadProgress else { return false }
-        return !dl.isFinished && dl.errorMessage == nil
+    private func pumpDownloadQueue() {
+        guard activeDownloadItemId == nil else { return }
+        guard let nextItem = downloadQueue.first(where: { $0.status == .queued }) else {
+            UIApplication.shared.isIdleTimerDisabled = false
+            endInstallBackgroundTask()
+            syncLiveActivity(force: true)
+            return
+        }
+
+        activeDownloadItemId = nextItem.id
+        Task { [weak self] in
+            await self?.runDownloadItem(id: nextItem.id)
+        }
     }
 
     /// Automatically activates the persistent local workspace inside SonicModiOS (`Documents/EdgyiOS_Workspace/ShadowRecomp`)
@@ -811,91 +1045,90 @@ final class ModManagerStore: ObservableObject {
         }
     }
 
-    /// Streams archive to disk with real 0–100% progress, extracts .zip, .7z (PLzmaSDK), or .rar (Unrar.swift) natively,
-    /// writes every file into the persistent workspace, and activates the mod.
+    /// Enqueues a GameBanana mod archive into the multi-download queue (starts immediately if idle,
+    /// or waits in queue with pause/resume/switch/remove controls and aggregate Dynamic Island progress).
     func downloadAndInstallGameBananaMod(summary: GBModSummary, file: GBModFile) async {
+        enqueueGameBananaMod(summary: summary, file: file)
+    }
+
+    private func runDownloadItem(id: UUID) async {
         if gameFolderURL == nil {
             connectLocalExportWorkspace(navigateToHub: false)
         }
-        guard let root = gameFolderURL else { return }
-        guard let dlURL = URL(string: file.downloadUrl) else { return }
+        guard let root = gameFolderURL,
+              let startIdx = downloadQueue.firstIndex(where: { $0.id == id }) else {
+            if activeDownloadItemId == id { activeDownloadItemId = nil }
+            pumpDownloadQueue()
+            return
+        }
+
+        let summary = downloadQueue[startIdx].summary
+        let file = downloadQueue[startIdx].file
+
+        guard let dlURL = URL(string: file.downloadUrl) else {
+            downloadQueue[startIdx].status = .failed
+            downloadQueue[startIdx].phase = L10n.errorTitle
+            downloadQueue[startIdx].errorMessage = L10n.oneClickInvalidLink
+            if activeDownloadItemId == id { activeDownloadItemId = nil }
+            syncLiveActivity(force: true)
+            pumpDownloadQueue()
+            return
+        }
 
         let expectedTotal = Int64(file.filesize)
         let extractPhaseLabel = file.isRar
             ? L10n.phaseExtractingRar
             : (file.isSevenZip ? L10n.phaseExtracting7z : L10n.phaseExtractingZip)
 
-        // Keep screen awake during active download/extraction and ask iOS for extra background execution time
-        activeDownloadCancelled = false
+        cancelledItemIds.remove(id)
+        pausedItemIds.remove(id)
         UIApplication.shared.isIdleTimerDisabled = true
         beginInstallBackgroundTask()
-        defer {
-            UIApplication.shared.isIdleTimerDisabled = false
-            endInstallBackgroundTask()
-        }
 
-        let initialInfo = DownloadProgressInfo(
-            modId: summary.id,
-            modName: summary.name,
-            filename: file.filename,
-            phase: L10n.phaseDownloading,
-            progress: 0.0,
-            downloadedBytes: 0,
-            totalBytes: expectedTotal,
-            bytesPerSecond: 0,
-            isFinished: false,
-            errorMessage: nil
-        )
-        downloadProgress = initialInfo
-        DownloadLiveActivityManager.shared.start(
-            modName: summary.name,
-            filename: file.filename,
-            phase: L10n.phaseDownloading,
-            totalBytes: expectedTotal
-        )
+        downloadQueue[startIdx].status = .downloading
+        downloadQueue[startIdx].phase = L10n.phaseDownloading
+        downloadQueue[startIdx].errorMessage = nil
+        syncLiveActivity(force: true)
+
+        let existingResumeData = resumeDataById.removeValue(forKey: id)
 
         do {
-            let downloadedFileURL = try await BackgroundModDownloader.shared.download(from: dlURL) { [weak self] written, expected, speed in
+            let downloadedFileURL = try await BackgroundModDownloader.shared.download(
+                from: dlURL,
+                resumeData: existingResumeData
+            ) { [weak self] written, expected, speed in
                 let total = expected > 0 ? expected : expectedTotal
                 let frac = total > 0 ? min(0.99, Double(written) / Double(total)) : 0.25
                 Task { @MainActor [weak self] in
-                    guard let self = self, !self.activeDownloadCancelled else { return }
-                    let info = DownloadProgressInfo(
-                        modId: summary.id,
-                        modName: summary.name,
-                        filename: file.filename,
-                        phase: L10n.phaseDownloading,
-                        progress: frac,
-                        downloadedBytes: written,
-                        totalBytes: max(total, written),
-                        bytesPerSecond: speed,
-                        isFinished: false,
-                        errorMessage: nil
-                    )
-                    self.downloadProgress = info
-                    DownloadLiveActivityManager.shared.update(progress: info)
+                    guard let self = self,
+                          !self.cancelledItemIds.contains(id),
+                          !self.pausedItemIds.contains(id),
+                          let idx = self.downloadQueue.firstIndex(where: { $0.id == id }) else { return }
+                    self.downloadQueue[idx].status = .downloading
+                    self.downloadQueue[idx].phase = L10n.phaseDownloading
+                    self.downloadQueue[idx].progress = frac
+                    self.downloadQueue[idx].downloadedBytes = written
+                    self.downloadQueue[idx].totalBytes = max(total, written)
+                    self.downloadQueue[idx].bytesPerSecond = speed
+                    self.syncLiveActivity(force: false)
                 }
             }
             defer { try? FileManager.default.removeItem(at: downloadedFileURL) }
 
-            if activeDownloadCancelled || Task.isCancelled {
+            if cancelledItemIds.contains(id) || Task.isCancelled {
                 throw CancellationError()
             }
+            if pausedItemIds.contains(id) {
+                throw DownloadPausedError(resumeData: nil)
+            }
 
-            let extractStartInfo = DownloadProgressInfo(
-                modId: summary.id,
-                modName: summary.name,
-                filename: file.filename,
-                phase: extractPhaseLabel,
-                progress: 0.02,
-                downloadedBytes: expectedTotal,
-                totalBytes: expectedTotal,
-                bytesPerSecond: 0,
-                isFinished: false,
-                errorMessage: nil
-            )
-            downloadProgress = extractStartInfo
-            DownloadLiveActivityManager.shared.update(progress: extractStartInfo)
+            if let idx = downloadQueue.firstIndex(where: { $0.id == id }) {
+                downloadQueue[idx].status = .extracting
+                downloadQueue[idx].phase = extractPhaseLabel
+                downloadQueue[idx].progress = max(downloadQueue[idx].progress, 0.90)
+                downloadQueue[idx].bytesPerSecond = 0
+                syncLiveActivity(force: true)
+            }
 
             let modsRoot = root.appendingPathComponent("mods", isDirectory: true)
             let preferredFolder = ModIniParser.sanitizeFolderName(summary.name)
@@ -907,26 +1140,20 @@ final class ModManagerStore: ObservableObject {
                     preferredFolderName: preferredFolder
                 ) { extractFrac in
                     Task { @MainActor [weak self] in
-                        guard let self = self, !self.activeDownloadCancelled else { return }
-                        let info = DownloadProgressInfo(
-                            modId: summary.id,
-                            modName: summary.name,
-                            filename: file.filename,
-                            phase: extractPhaseLabel,
-                            progress: extractFrac,
-                            downloadedBytes: expectedTotal,
-                            totalBytes: expectedTotal,
-                            bytesPerSecond: 0,
-                            isFinished: false,
-                            errorMessage: nil
-                        )
-                        self.downloadProgress = info
-                        DownloadLiveActivityManager.shared.update(progress: info)
+                        guard let self = self,
+                              !self.cancelledItemIds.contains(id),
+                              let idx = self.downloadQueue.firstIndex(where: { $0.id == id }) else { return }
+                        self.downloadQueue[idx].status = .extracting
+                        self.downloadQueue[idx].phase = extractPhaseLabel
+                        // Map extraction to 90%..99% so overall progress never jumps backward in Dynamic Island
+                        self.downloadQueue[idx].progress = 0.90 + (0.09 * max(0.0, min(1.0, extractFrac)))
+                        self.downloadQueue[idx].bytesPerSecond = 0
+                        self.syncLiveActivity(force: false)
                     }
                 }
             }.value
 
-            if activeDownloadCancelled || Task.isCancelled {
+            if cancelledItemIds.contains(id) || Task.isCancelled {
                 let dst = modsRoot.appendingPathComponent(archiveResult.folderName, isDirectory: true)
                 try? FileManager.default.removeItem(at: dst)
                 throw CancellationError()
@@ -949,50 +1176,55 @@ final class ModManagerStore: ObservableObject {
             hasUnsavedChanges = true
             SA1Feedback.confirm()
 
-            let completedInfo = DownloadProgressInfo(
-                modId: summary.id,
-                modName: summary.name,
-                filename: file.filename,
-                phase: L10n.phaseCompleted(archiveResult.copiedFiles),
-                progress: 1.0,
-                downloadedBytes: expectedTotal,
-                totalBytes: expectedTotal,
-                bytesPerSecond: 0,
-                isFinished: true,
-                errorMessage: nil
-            )
-            downloadProgress = completedInfo
-            DownloadLiveActivityManager.shared.finish(progress: completedInfo)
-        } catch is CancellationError {
-            DownloadLiveActivityManager.shared.cancel()
-            downloadProgress = nil
-        } catch {
-            if activeDownloadCancelled {
-                DownloadLiveActivityManager.shared.cancel()
-                downloadProgress = nil
-                return
+            if let idx = downloadQueue.firstIndex(where: { $0.id == id }) {
+                downloadQueue[idx].status = .completed
+                downloadQueue[idx].phase = L10n.phaseCompleted(archiveResult.copiedFiles)
+                downloadQueue[idx].progress = 1.0
+                downloadQueue[idx].downloadedBytes = max(downloadQueue[idx].totalBytes, expectedTotal)
+                downloadQueue[idx].bytesPerSecond = 0
             }
-            SA1Feedback.error()
-            let errorInfo = DownloadProgressInfo(
-                modId: summary.id,
-                modName: summary.name,
-                filename: file.filename,
-                phase: L10n.errorTitle,
-                progress: 0.0,
-                downloadedBytes: 0,
-                totalBytes: expectedTotal,
-                bytesPerSecond: 0,
-                isFinished: true,
-                errorMessage: error.localizedDescription
-            )
-            downloadProgress = errorInfo
-            DownloadLiveActivityManager.shared.finish(progress: errorInfo)
-            lastErrorAlert = "\(L10n.installFailedPrefix)\n\(error.localizedDescription)"
+        } catch let paused as DownloadPausedError {
+            if let data = paused.resumeData, !data.isEmpty {
+                resumeDataById[id] = data
+            }
+            if let idx = downloadQueue.firstIndex(where: { $0.id == id }) {
+                downloadQueue[idx].status = .paused
+                downloadQueue[idx].phase = L10n.phasePaused
+                downloadQueue[idx].bytesPerSecond = 0
+            }
+        } catch is CancellationError {
+            downloadQueue.removeAll { $0.id == id }
+        } catch {
+            if pausedItemIds.contains(id) {
+                if let idx = downloadQueue.firstIndex(where: { $0.id == id }) {
+                    downloadQueue[idx].status = .paused
+                    downloadQueue[idx].phase = L10n.phasePaused
+                    downloadQueue[idx].bytesPerSecond = 0
+                }
+            } else if cancelledItemIds.contains(id) {
+                downloadQueue.removeAll { $0.id == id }
+            } else {
+                SA1Feedback.error()
+                if let idx = downloadQueue.firstIndex(where: { $0.id == id }) {
+                    downloadQueue[idx].status = .failed
+                    downloadQueue[idx].phase = L10n.errorTitle
+                    downloadQueue[idx].bytesPerSecond = 0
+                    downloadQueue[idx].errorMessage = error.localizedDescription
+                }
+                lastErrorAlert = "\(L10n.installFailedPrefix)\n\(error.localizedDescription)"
+            }
         }
+
+        if activeDownloadItemId == id {
+            activeDownloadItemId = nil
+        }
+        syncLiveActivity(force: true)
+        pumpDownloadQueue()
     }
 
     /// Handles `shthrmm:` 1-Click Install URLs launched from Safari on GameBanana
     /// (e.g. `shthrmm:https://gamebanana.com/mmdl/1900841,gb_itemtype:Mod,gb_itemid:741459`).
+    /// Always enqueues into the multi-download queue even if another download is already running!
     func handleIncomingOneClickURL(_ url: URL) {
         guard url.scheme?.lowercased() == "shthrmm" else { return }
 
@@ -1007,12 +1239,6 @@ final class ModManagerStore: ObservableObject {
         }
         flowStep = .installedMods
 
-        if let active = downloadProgress, !active.isFinished {
-            SA1Feedback.error()
-            lastErrorAlert = L10n.oneClickBusyDownload
-            return
-        }
-
         SA1Feedback.confirm()
         Task {
             await processOneClickInstall(parsed)
@@ -1023,19 +1249,6 @@ final class ModManagerStore: ObservableObject {
         let modId = link.itemId ?? link.fileId ?? 0
         let fallbackName = link.itemId.map { "GameBanana Mod #\($0)" } ?? "GameBanana Mod"
         let fallbackFilename = link.fileId.map { "gb_file_\($0).archive" } ?? "gamebanana_mod.archive"
-
-        downloadProgress = DownloadProgressInfo(
-            modId: modId,
-            modName: fallbackName,
-            filename: fallbackFilename,
-            phase: L10n.phaseResolvingOneClick,
-            progress: 0.0,
-            downloadedBytes: 0,
-            totalBytes: 0,
-            bytesPerSecond: 0,
-            isFinished: false,
-            errorMessage: nil
-        )
 
         var resolvedSummary = GBModSummary(
             id: modId,
@@ -1115,7 +1328,7 @@ final class ModManagerStore: ObservableObject {
             }
         }
 
-        await downloadAndInstallGameBananaMod(summary: resolvedSummary, file: resolvedFile)
+        enqueueGameBananaMod(summary: resolvedSummary, file: resolvedFile)
     }
 
     private func ensureModIniExists(in folder: URL, fallbackName: String, author: String, category: String, gameBananaId: Int?) throws {

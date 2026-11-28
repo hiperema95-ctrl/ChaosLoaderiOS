@@ -67,6 +67,126 @@ struct DownloadProgressInfo: Equatable {
     }
 }
 
+enum DownloadTaskStatus: String, Equatable {
+    case downloading
+    case extracting
+    case queued
+    case paused
+    case completed
+    case failed
+}
+
+struct DownloadQueueItem: Identifiable, Equatable {
+    let id: UUID
+    let summary: GBModSummary
+    let file: GBModFile
+    var status: DownloadTaskStatus
+    var phase: String
+    var progress: Double // 0.0 ... 1.0
+    var downloadedBytes: Int64
+    var totalBytes: Int64
+    var bytesPerSecond: Double
+    var errorMessage: String?
+
+    var percent: Int {
+        max(0, min(100, Int((progress * 100.0).rounded())))
+    }
+
+    var isActiveTransfer: Bool {
+        status == .downloading || status == .extracting
+    }
+
+    var isFinished: Bool {
+        status == .completed || status == .failed
+    }
+}
+
+struct DownloadAggregateSummary: Equatable {
+    let averageProgress: Double
+    let averagePercent: Int
+    let activeCount: Int
+    let totalBatchCount: Int
+    let completedCount: Int
+    let downloadingCount: Int
+    let queuedCount: Int
+    let pausedCount: Int
+    let totalBytesPerSecond: Double
+    let downloadedBytes: Int64
+    let totalBytes: Int64
+    let primaryModName: String
+    let primaryFilename: String
+    let primaryPhase: String
+    let isAllPaused: Bool
+    let isAllFinished: Bool
+    let hasError: Bool
+}
+
+enum DownloadQueueAggregator {
+    /// Computes aggregate progress across all active/queued/paused/completed downloads in the current batch
+    /// so Dynamic Island and the queue header display the true average percentage across multiple downloads.
+    static func summarize(_ queue: [DownloadQueueItem]) -> DownloadAggregateSummary? {
+        guard !queue.isEmpty else { return nil }
+
+        let tracked = queue.filter { $0.status != .failed }
+        let downloadingCount = queue.filter { $0.status == .downloading || $0.status == .extracting }.count
+        let queuedCount = queue.filter { $0.status == .queued }.count
+        let pausedCount = queue.filter { $0.status == .paused }.count
+        let completedCount = queue.filter { $0.status == .completed }.count
+        let activeCount = downloadingCount + queuedCount + pausedCount
+        let totalBatchCount = tracked.isEmpty ? queue.count : tracked.count
+
+        let progressSum = tracked.reduce(0.0) { acc, item in
+            let p: Double = item.status == .completed ? 1.0 : max(0.0, min(1.0, item.progress))
+            return acc + p
+        }
+        let averageProgress = tracked.isEmpty ? 0.0 : max(0.0, min(1.0, progressSum / Double(tracked.count)))
+        let averagePercent = max(0, min(100, Int((averageProgress * 100.0).rounded())))
+
+        let totalBytesPerSecond = queue
+            .filter { $0.status == .downloading }
+            .reduce(0.0) { $0 + max(0.0, $1.bytesPerSecond) }
+
+        let downloadedBytes = tracked.reduce(Int64(0)) { acc, item in
+            if item.status == .completed {
+                return acc + max(item.downloadedBytes, item.totalBytes)
+            }
+            return acc + max(Int64(0), item.downloadedBytes)
+        }
+        let totalBytes = tracked.reduce(Int64(0)) { acc, item in
+            return acc + max(item.totalBytes, item.downloadedBytes)
+        }
+
+        let primary = queue.first(where: { $0.status == .downloading || $0.status == .extracting })
+            ?? queue.first(where: { $0.status == .queued })
+            ?? queue.first(where: { $0.status == .paused })
+            ?? queue.first!
+
+        let isAllPaused = activeCount > 0 && downloadingCount == 0 && queuedCount == 0 && pausedCount > 0
+        let isAllFinished = activeCount == 0
+        let hasError = isAllFinished && queue.allSatisfy { $0.status == .failed }
+
+        return DownloadAggregateSummary(
+            averageProgress: averageProgress,
+            averagePercent: averagePercent,
+            activeCount: activeCount,
+            totalBatchCount: totalBatchCount,
+            completedCount: completedCount,
+            downloadingCount: downloadingCount,
+            queuedCount: queuedCount,
+            pausedCount: pausedCount,
+            totalBytesPerSecond: totalBytesPerSecond,
+            downloadedBytes: downloadedBytes,
+            totalBytes: totalBytes,
+            primaryModName: primary.summary.name,
+            primaryFilename: primary.file.filename,
+            primaryPhase: primary.phase,
+            isAllPaused: isAllPaused,
+            isAllFinished: isAllFinished,
+            hasError: hasError
+        )
+    }
+}
+
 struct GBModSummary: Identifiable, Equatable {
     let id: Int
     let modelName: String

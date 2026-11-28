@@ -375,11 +375,14 @@ struct InstalledModsScreen: View {
                 }
             )
 
-            if let dl = store.downloadProgress {
-                GameBananaDownloadBanner(
-                    progress: dl,
-                    onCancel: { store.cancelActiveDownload() },
-                    onDismiss: { store.downloadProgress = nil }
+            if !store.downloadQueue.isEmpty {
+                GameBananaDownloadQueueBanner(
+                    items: store.downloadQueue,
+                    summary: store.aggregateDownloadSummary,
+                    onPause: { store.pauseDownload(id: $0) },
+                    onResumeOrStart: { store.resumeOrStartDownload(id: $0) },
+                    onRemove: { store.removeDownload(id: $0) },
+                    onClearFinished: { store.clearFinishedDownloads() }
                 )
             }
 
@@ -832,11 +835,14 @@ struct GameBananaScreen: View {
                 }
             )
 
-            if let dl = store.downloadProgress {
-                GameBananaDownloadBanner(
-                    progress: dl,
-                    onCancel: { store.cancelActiveDownload() },
-                    onDismiss: { store.downloadProgress = nil }
+            if !store.downloadQueue.isEmpty {
+                GameBananaDownloadQueueBanner(
+                    items: store.downloadQueue,
+                    summary: store.aggregateDownloadSummary,
+                    onPause: { store.pauseDownload(id: $0) },
+                    onResumeOrStart: { store.resumeOrStartDownload(id: $0) },
+                    onRemove: { store.removeDownload(id: $0) },
+                    onClearFinished: { store.clearFinishedDownloads() }
                 )
             }
 
@@ -863,13 +869,10 @@ struct GameBananaScreen: View {
         // Uses GBModDetail's stable `id` (summary.id) directly — never recreates UUID() on download ticks!
         .sheet(item: $selectedDetail) { detail in
             ModDetailSheet(
-                detail: detail,
-                isDownloadBusy: store.isDownloadingOrExtracting
+                detail: detail
             ) { file in
                 selectedDetail = nil
-                Task {
-                    await store.downloadAndInstallGameBananaMod(summary: detail.summary, file: file)
-                }
+                store.enqueueGameBananaMod(summary: detail.summary, file: file)
             }
         }
     }
@@ -923,8 +926,7 @@ struct GameBananaScreen: View {
             ForEach(store.catalogMods) { mod in
                 GameBananaCatalogRowCard(
                     mod: mod,
-                    activeDownload: store.downloadProgress,
-                    isBusy: store.isDownloadingOrExtracting,
+                    queueItem: store.queueItem(forModId: mod.id),
                     onDownload: { startQuickDownload(for: mod) },
                     onDetails: { loadModDetails(for: mod) }
                 )
@@ -944,10 +946,16 @@ struct GameBananaScreen: View {
     }
 
     private func startQuickDownload(for mod: GBModSummary) {
+        if let existing = store.queueItem(forModId: mod.id), !existing.isFinished {
+            if existing.status == .paused || existing.status == .queued {
+                store.resumeOrStartDownload(id: existing.id)
+            }
+            return
+        }
         Task {
             let detail = await store.fetchGameBananaDetail(for: mod)
             if let first = detail.files.first(where: { $0.isZip || $0.isSevenZip || $0.isRar }) ?? detail.files.first {
-                await store.downloadAndInstallGameBananaMod(summary: mod, file: first)
+                store.enqueueGameBananaMod(summary: mod, file: first)
             } else {
                 selectedDetail = detail
             }
@@ -962,36 +970,111 @@ struct GameBananaScreen: View {
     }
 }
 
-private struct GameBananaDownloadBanner: View {
-    let progress: DownloadProgressInfo
-    let onCancel: () -> Void
-    let onDismiss: () -> Void
+private struct GameBananaDownloadQueueBanner: View {
+    let items: [DownloadQueueItem]
+    let summary: DownloadAggregateSummary?
+    let onPause: (UUID) -> Void
+    let onResumeOrStart: (UUID) -> Void
+    let onRemove: (UUID) -> Void
+    let onClearFinished: () -> Void
 
-    private var accentColor: Color {
-        if progress.errorMessage != nil { return .red }
-        return progress.isFinished ? SA1Palette.emerald : SA1Palette.cyanGlow
+    private var hasFinishedItems: Bool {
+        items.contains { $0.isFinished }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center) {
+            if let summary = summary, items.count > 1 {
+                HStack(spacing: 8) {
+                    Image(systemName: summary.isAllPaused ? "pause.circle.fill" : "arrow.down.circle.fill")
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(summary.isAllPaused ? .yellow : SA1Palette.cyanGlow)
+                    Text(L10n.downloadQueueHeader(items.count))
+                        .font(.system(.caption, design: .rounded).weight(.black))
+                        .foregroundColor(.white)
+                    Spacer()
+                    if summary.totalBytesPerSecond > 0 {
+                        Text(ModIniParser.formatSpeed(summary.totalBytesPerSecond))
+                            .font(.system(.caption2, design: .monospaced).weight(.bold))
+                            .foregroundColor(SA1Palette.cyanGlow)
+                            .monospacedDigit()
+                    }
+                    Text("\(L10n.averageProgressLabel) \(summary.averagePercent)%")
+                        .font(.system(.caption, design: .rounded).weight(.black))
+                        .foregroundColor(summary.isAllFinished ? SA1Palette.emerald : SA1Palette.cyanGlow)
+                        .monospacedDigit()
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Color.white.opacity(0.10))
+                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    if hasFinishedItems {
+                        Button(L10n.clearFinishedBtn, action: onClearFinished)
+                            .font(.caption2.weight(.bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Color.white.opacity(0.14))
+                            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    }
+                }
+
+                ProgressView(value: summary.averageProgress)
+                    .tint(summary.isAllPaused ? .yellow : (summary.isAllFinished ? SA1Palette.emerald : SA1Palette.cyanGlow))
+            }
+
+            if items.count > 2 {
+                ScrollView {
+                    queueRows
+                }
+                .frame(maxHeight: 220)
+            } else {
+                queueRows
+            }
+        }
+        .padding(12)
+        .background(Color.black.opacity(0.88))
+        .overlay(Rectangle().fill(SA1Palette.cyanGlow.opacity(0.5)).frame(height: 1), alignment: .bottom)
+    }
+
+    private var queueRows: some View {
+        VStack(spacing: 8) {
+            ForEach(items) { item in
+                queueRow(item)
+            }
+        }
+    }
+
+    private func accentColor(for item: DownloadQueueItem) -> Color {
+        switch item.status {
+        case .failed: return .red
+        case .completed: return SA1Palette.emerald
+        case .paused: return .yellow
+        case .queued: return SA1Palette.mutedSky
+        case .downloading, .extracting: return SA1Palette.cyanGlow
+        }
+    }
+
+    private func queueRow(_ item: DownloadQueueItem) -> some View {
+        let color = accentColor(for: item)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(progress.phase.uppercased())
+                    Text(item.phase.uppercased())
                         .font(.system(.caption2, design: .rounded).weight(.black))
-                        .foregroundColor(accentColor)
-                    Text(progress.modName)
+                        .foregroundColor(color)
+                    Text(item.summary.name)
                         .font(.subheadline.weight(.bold))
                         .foregroundColor(.white)
                         .lineLimit(1)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 1) {
-                    Text("\(progress.percent)%")
-                        .font(.system(.title2, design: .rounded).weight(.black))
-                        .foregroundColor(SA1Palette.cyanGlow)
+                    Text("\(item.percent)%")
+                        .font(.system(.headline, design: .rounded).weight(.black))
+                        .foregroundColor(color)
                         .monospacedDigit()
-                    if !progress.isFinished && progress.errorMessage == nil && progress.bytesPerSecond > 0 {
-                        Text(ModIniParser.formatSpeed(progress.bytesPerSecond))
+                    if item.status == .downloading && item.bytesPerSecond > 0 {
+                        Text(ModIniParser.formatSpeed(item.bytesPerSecond))
                             .font(.system(.caption2, design: .monospaced).weight(.bold))
                             .foregroundColor(SA1Palette.cyanGlow.opacity(0.95))
                             .monospacedDigit()
@@ -999,81 +1082,197 @@ private struct GameBananaDownloadBanner: View {
                 }
             }
 
-            ProgressView(value: progress.progress)
-                .tint(accentColor)
+            ProgressView(value: item.progress)
+                .tint(color)
 
-            HStack {
-                statusSubtitle
-                Spacer()
-                if progress.isFinished {
-                    Button(L10n.close, action: onDismiss)
-                        .font(.caption2.weight(.bold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 10)
+            HStack(spacing: 6) {
+                rowSubtitle(item)
+                Spacer(minLength: 4)
+
+                switch item.status {
+                case .downloading:
+                    Button {
+                        onPause(item.id)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "pause.fill")
+                                .font(.caption2)
+                            Text(L10n.pauseBtn)
+                                .font(.caption2.weight(.bold))
+                        }
+                        .foregroundColor(.black)
+                        .padding(.horizontal, 9)
                         .padding(.vertical, 5)
-                        .background(Color.white.opacity(0.14))
+                        .background(Color.yellow.opacity(0.92))
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                } else {
-                    Button(action: onCancel) {
-                        HStack(spacing: 4) {
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        onRemove(item.id)
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption2.weight(.black))
+                            .foregroundColor(.white)
+                            .frame(width: 26, height: 24)
+                            .background(SA1Palette.crimsonLight.opacity(0.9))
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+
+                case .extracting:
+                    Button {
+                        onRemove(item.id)
+                    } label: {
+                        HStack(spacing: 3) {
                             Image(systemName: "xmark.circle.fill")
-                                .font(.caption)
+                                .font(.caption2)
                             Text(L10n.cancelDownloadBtn)
                                 .font(.caption2.weight(.bold))
                         }
                         .foregroundColor(.white)
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 9)
                         .padding(.vertical, 5)
                         .background(SA1Palette.crimsonLight.opacity(0.88))
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
                     .buttonStyle(.plain)
+
+                case .queued:
+                    Button {
+                        onResumeOrStart(item.id)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "play.fill")
+                                .font(.caption2)
+                            Text(L10n.startNowBtn)
+                                .font(.caption2.weight(.bold))
+                        }
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(SA1Palette.royalBlue)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        onRemove(item.id)
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption2.weight(.black))
+                            .foregroundColor(.white)
+                            .frame(width: 26, height: 24)
+                            .background(SA1Palette.crimsonLight.opacity(0.85))
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+
+                case .paused:
+                    Button {
+                        onResumeOrStart(item.id)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "play.fill")
+                                .font(.caption2)
+                            Text(L10n.resumeBtn)
+                                .font(.caption2.weight(.bold))
+                        }
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(SA1Palette.emerald.opacity(0.9))
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        onRemove(item.id)
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption2.weight(.black))
+                            .foregroundColor(.white)
+                            .frame(width: 26, height: 24)
+                            .background(SA1Palette.crimsonLight.opacity(0.85))
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+
+                case .completed, .failed:
+                    Button(L10n.close) {
+                        onRemove(item.id)
+                    }
+                    .font(.caption2.weight(.bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(Color.white.opacity(0.14))
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
             }
         }
-        .padding(14)
-        .background(Color.black.opacity(0.85))
-        .overlay(Rectangle().fill(SA1Palette.cyanGlow.opacity(0.5)).frame(height: 1), alignment: .bottom)
+        .padding(10)
+        .background(Color.white.opacity(0.05))
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .stroke(color.opacity(0.32), lineWidth: 1)
+        )
     }
 
     @ViewBuilder
-    private var statusSubtitle: some View {
-        if let err = progress.errorMessage {
+    private func rowSubtitle(_ item: DownloadQueueItem) -> some View {
+        if let err = item.errorMessage {
             Text(err)
                 .font(.caption2)
                 .foregroundColor(.red)
-        } else if progress.isFinished {
+                .lineLimit(1)
+        } else if item.status == .completed {
             Text(L10n.readySaveExportBanner)
                 .font(.caption2.weight(.semibold))
                 .foregroundColor(SA1Palette.emerald)
-        } else if progress.totalBytes > 0 {
-            let downloaded = ModIniParser.formatBytes(progress.downloadedBytes)
-            let total = ModIniParser.formatBytes(progress.totalBytes)
-            let speedSuffix = progress.bytesPerSecond > 0 ? " · \(ModIniParser.formatSpeed(progress.bytesPerSecond))" : ""
-            Text("\(downloaded) / \(total)\(speedSuffix) · \(progress.filename)")
+                .lineLimit(1)
+        } else if item.totalBytes > 0 {
+            let downloaded = ModIniParser.formatBytes(item.downloadedBytes)
+            let total = ModIniParser.formatBytes(item.totalBytes)
+            Text("\(downloaded) / \(total) · \(item.file.filename)")
                 .font(.system(.caption2, design: .monospaced))
                 .foregroundColor(SA1Palette.mutedSky)
                 .lineLimit(1)
         } else {
-            Text(progress.filename)
+            Text(item.file.filename)
                 .font(.system(.caption2, design: .monospaced))
                 .foregroundColor(SA1Palette.mutedSky)
+                .lineLimit(1)
         }
     }
 }
 
 private struct GameBananaCatalogRowCard: View {
     let mod: GBModSummary
-    let activeDownload: DownloadProgressInfo?
-    let isBusy: Bool
+    let queueItem: DownloadQueueItem?
     let onDownload: () -> Void
     let onDetails: () -> Void
 
     private var downloadLabel: String {
-        if let dl = activeDownload, dl.modId == mod.id, !dl.isFinished {
-            return "\(dl.percent)%"
+        guard let item = queueItem, !item.isFinished else {
+            return L10n.downloadBtn
         }
-        return L10n.downloadBtn
+        switch item.status {
+        case .downloading, .extracting:
+            return "\(item.percent)%"
+        case .queued:
+            return L10n.phaseQueued
+        case .paused:
+            return L10n.resumeBtn
+        case .completed, .failed:
+            return L10n.downloadBtn
+        }
+    }
+
+    private var isActivelyRunningForThisMod: Bool {
+        guard let item = queueItem else { return false }
+        return item.isActiveTransfer
     }
 
     var body: some View {
@@ -1122,7 +1321,7 @@ private struct GameBananaCatalogRowCard: View {
                         .transaction { $0.animation = nil }
                 }
                 .buttonStyle(SA1GoldButtonStyle())
-                .disabled(isBusy)
+                .disabled(isActivelyRunningForThisMod)
 
                 Button(action: onDetails) {
                     Text(L10n.detailsBtn)
@@ -1207,7 +1406,6 @@ private struct ModScreenshotsCarousel: View {
 private struct ModDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
     let detail: GBModDetail
-    let isDownloadBusy: Bool
     let onInstallFile: (GBModFile) -> Void
 
     var body: some View {
@@ -1255,7 +1453,6 @@ private struct ModDetailSheet: View {
                                     .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(SA1GoldButtonStyle())
-                            .disabled(isDownloadBusy)
                         }
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)

@@ -31,6 +31,7 @@ struct SonicModManagerApp: App {
         }
         .onChange(of: scenePhase) { _, newPhase in
             SA1BackgroundMusic.shared.handleScenePhase(newPhase)
+            store.handleScenePhase(newPhase)
         }
     }
 }

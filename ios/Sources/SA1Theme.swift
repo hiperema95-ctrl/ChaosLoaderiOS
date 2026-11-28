@@ -265,7 +265,8 @@ final class SA1BackgroundMusic: ObservableObject {
 
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+            let category: AVAudioSession.Category = BackgroundDownloadKeepAlive.shared.isActive ? .playback : .ambient
+            try session.setCategory(category, mode: .default, options: [.mixWithOthers])
             try session.setActive(true)
         } catch {
             // Continue attempting playback even if audio session configuration is restricted

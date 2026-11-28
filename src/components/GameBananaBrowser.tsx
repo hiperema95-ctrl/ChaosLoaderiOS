@@ -8,12 +8,24 @@ import {
   ExternalLink,
   Image as ImageIcon,
   Loader2,
+  Pause,
+  Play,
   RefreshCw,
   Search,
   X,
 } from 'lucide-react';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
+import {
+  clearFinishedDownloadItems,
+  computeAggregateDownloadMetrics,
+  type DownloadQueueEntry,
+  enqueueDownloadItem,
+  markItemPaused,
+  prioritizeAndResumeItem,
+  removeDownloadItem,
+  selectNextQueuedId,
+} from '../core/downloadQueue';
 import {getTranslations} from '../core/i18n';
 import {
   FALLBACK_GAMEBANANA_MODS,
@@ -22,7 +34,7 @@ import {
   sanitizeFolderName,
   serializeModIni,
 } from '../core/modManagerEngine';
-import type {DownloadProgressState, GameBananaMod, GameBananaModDetail, InstalledMod} from '../core/types';
+import type {GameBananaMod, GameBananaModDetail, InstalledMod} from '../core/types';
 
 interface GameBananaBrowserProps {
   installedMods: InstalledMod[];
@@ -60,26 +72,83 @@ export function GameBananaBrowser({
   const [usingFallback, setUsingFallback] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Detail modal & live download progress state
+  // Detail modal & multi-download queue state
   const [selectedMod, setSelectedMod] = useState<GameBananaMod | null>(null);
   const [detail, setDetail] = useState<GameBananaModDetail | null>(null);
   const [activeScreenshotIndex, setActiveScreenshotIndex] = useState(0);
   const [loadingDetail, setLoadingDetail] = useState(false);
-  const [downloadProgress, setDownloadProgress] = useState<DownloadProgressState | null>(null);
+  const [downloadQueue, setDownloadQueue] = useState<DownloadQueueEntry[]>([]);
   const downloadAbortRef = useRef<AbortController | null>(null);
+  const activeQueueIdRef = useRef<string | null>(null);
+  const pausedIdsRef = useRef<Set<string>>(new Set());
+  const cancelledIdsRef = useRef<Set<string>>(new Set());
+  const detailRef = useRef<GameBananaModDetail | null>(null);
+  detailRef.current = detail;
 
-  const handleCancelDownload = () => {
-    downloadAbortRef.current?.abort();
-    downloadAbortRef.current = null;
-    setDownloadProgress(null);
-  };
   const [installNotice, setInstallNotice] = useState<string | null>(null);
   const [brokenImages, setBrokenImages] = useState<Record<number, boolean>>({});
 
-  const installingId =
-    downloadProgress && (downloadProgress.phase === 'fetching' || downloadProgress.phase === 'downloading' || downloadProgress.phase === 'extracting')
-      ? downloadProgress.modId
-      : null;
+  const aggregateMetrics = useMemo(() => computeAggregateDownloadMetrics(downloadQueue), [downloadQueue]);
+
+  const queueItemByModId = useMemo(() => {
+    const map = new Map<number, DownloadQueueEntry>();
+    for (const item of downloadQueue) {
+      const existing = map.get(item.modId);
+      if (!existing || (existing.status === 'completed' || existing.status === 'failed')) {
+        map.set(item.modId, item);
+      }
+    }
+    return map;
+  }, [downloadQueue]);
+
+  const updateQueueEntry = useCallback(
+    (entryId: string, updater: (item: DownloadQueueEntry) => DownloadQueueEntry) => {
+      setDownloadQueue((prev) => prev.map((item) => (item.id === entryId ? updater(item) : item)));
+    },
+    [],
+  );
+
+  const handlePauseDownload = (entryId: string) => {
+    pausedIdsRef.current.add(entryId);
+    setDownloadQueue((prev) => markItemPaused(prev, entryId, t.phasePaused));
+    if (activeQueueIdRef.current === entryId) {
+      downloadAbortRef.current?.abort();
+      downloadAbortRef.current = null;
+      activeQueueIdRef.current = null;
+    }
+  };
+
+  const handleResumeOrStartDownload = (entryId: string) => {
+    pausedIdsRef.current.delete(entryId);
+    cancelledIdsRef.current.delete(entryId);
+    let previousActiveId: string | null = null;
+    setDownloadQueue((prev) => {
+      const res = prioritizeAndResumeItem(prev, entryId, t.phasePaused, t.phaseQueued);
+      previousActiveId = res.pausedPreviousId;
+      return res.queue;
+    });
+    if (previousActiveId && activeQueueIdRef.current === previousActiveId) {
+      pausedIdsRef.current.add(previousActiveId);
+      downloadAbortRef.current?.abort();
+      downloadAbortRef.current = null;
+      activeQueueIdRef.current = null;
+    }
+  };
+
+  const handleRemoveDownload = (entryId: string) => {
+    cancelledIdsRef.current.add(entryId);
+    pausedIdsRef.current.delete(entryId);
+    setDownloadQueue((prev) => removeDownloadItem(prev, entryId));
+    if (activeQueueIdRef.current === entryId) {
+      downloadAbortRef.current?.abort();
+      downloadAbortRef.current = null;
+      activeQueueIdRef.current = null;
+    }
+  };
+
+  const handleClearFinished = () => {
+    setDownloadQueue((prev) => clearFinishedDownloadItems(prev));
+  };
 
   const installedGbIds = useMemo(
     () => new Set(installedMods.map((m) => m.gameBananaId).filter((id): id is number => Boolean(id))),
@@ -195,106 +264,315 @@ export function GameBananaBrowser({
   /**
    * Streams a real GameBanana archive with live byte-by-byte percentage (0% -> 100%)
    */
-  const streamDownloadWithProgress = async (
-    mod: GameBananaMod,
-    downloadUrl: string,
-    filename: string,
-    knownFilesize: number,
-  ): Promise<Blob | null> => {
-    setDownloadProgress({
-      modId: mod.id,
-      modName: mod.name,
-      filename,
-      phase: 'downloading',
-      percent: 0,
-      loadedBytes: 0,
-      totalBytes: knownFilesize,
-      message: 'Avvio scaricamento da GameBanana...',
-    });
-
-    downloadAbortRef.current?.abort();
-    const controller = new AbortController();
-    downloadAbortRef.current = controller;
-
-    const dlRes = await fetch(`/api/gamebanana/download?url=${encodeURIComponent(downloadUrl)}`, {
-      signal: controller.signal,
-    });
-    if (!dlRes.ok) {
-      throw new Error(`Download HTTP ${dlRes.status}`);
-    }
-
-    const headerTotal = Number(dlRes.headers.get('content-length') || dlRes.headers.get('x-archive-size') || 0);
-    const totalBytes = headerTotal > 0 ? headerTotal : knownFilesize;
-
-    if (!dlRes.body) {
-      const blob = await dlRes.blob();
-      setDownloadProgress({
-        modId: mod.id,
-        modName: mod.name,
+  const streamDownloadWithProgress = useCallback(
+    async (
+      entryId: string,
+      downloadUrl: string,
+      filename: string,
+      knownFilesize: number,
+    ): Promise<Blob | null> => {
+      updateQueueEntry(entryId, (item) => ({
+        ...item,
         filename,
-        phase: 'downloading',
-        percent: 100,
-        loadedBytes: blob.size,
-        totalBytes: blob.size,
+        status: 'downloading',
+        phase: 'Scaricamento',
+        totalBytes: Math.max(item.totalBytes, knownFilesize),
+        message: 'Avvio scaricamento da GameBanana...',
+      }));
+
+      downloadAbortRef.current?.abort();
+      const controller = new AbortController();
+      downloadAbortRef.current = controller;
+
+      const dlRes = await fetch(`/api/gamebanana/download?url=${encodeURIComponent(downloadUrl)}`, {
+        signal: controller.signal,
       });
-      return blob;
-    }
+      if (!dlRes.ok) {
+        throw new Error(`Download HTTP ${dlRes.status}`);
+      }
 
-    const reader = dlRes.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let loadedBytes = 0;
-    let lastReport = 0;
-    let lastSpeedTime = performance.now();
-    let lastSpeedBytes = 0;
-    let smoothedSpeed = 0;
+      const headerTotal = Number(dlRes.headers.get('content-length') || dlRes.headers.get('x-archive-size') || 0);
+      const totalBytes = headerTotal > 0 ? headerTotal : knownFilesize;
 
-    while (true) {
-      const {done, value} = await reader.read();
-      if (done) break;
-      if (value) {
-        chunks.push(value);
-        loadedBytes += value.byteLength;
-        const now = performance.now();
-        const dtSec = (now - lastSpeedTime) / 1000;
-        if (dtSec >= 0.25) {
-          const instant = (loadedBytes - lastSpeedBytes) / dtSec;
-          smoothedSpeed = smoothedSpeed <= 0 ? instant : smoothedSpeed * 0.6 + instant * 0.4;
-          lastSpeedTime = now;
-          lastSpeedBytes = loadedBytes;
+      if (!dlRes.body) {
+        const blob = await dlRes.blob();
+        updateQueueEntry(entryId, (item) => ({
+          ...item,
+          status: 'downloading',
+          progress: 0.92,
+          loadedBytes: blob.size,
+          totalBytes: blob.size,
+        }));
+        return blob;
+      }
+
+      const reader = dlRes.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let loadedBytes = 0;
+      let lastReport = 0;
+      let lastSpeedTime = performance.now();
+      let lastSpeedBytes = 0;
+      let smoothedSpeed = 0;
+
+      while (true) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        if (pausedIdsRef.current.has(entryId) || cancelledIdsRef.current.has(entryId)) {
+          throw new DOMException('Aborted', 'AbortError');
         }
-        if (now - lastReport > 100 || (totalBytes > 0 && loadedBytes >= totalBytes)) {
-          lastReport = now;
-          const pct = totalBytes > 0 ? Math.min(99, Math.round((loadedBytes / totalBytes) * 100)) : 50;
-          setDownloadProgress({
-            modId: mod.id,
-            modName: mod.name,
-            filename,
-            phase: 'downloading',
-            percent: pct,
-            loadedBytes,
-            totalBytes: Math.max(totalBytes, loadedBytes),
-            bytesPerSecond: smoothedSpeed,
-          });
+        if (value) {
+          chunks.push(value);
+          loadedBytes += value.byteLength;
+          const now = performance.now();
+          const dtSec = (now - lastSpeedTime) / 1000;
+          if (dtSec >= 0.25) {
+            const instant = (loadedBytes - lastSpeedBytes) / dtSec;
+            smoothedSpeed = smoothedSpeed <= 0 ? instant : smoothedSpeed * 0.6 + instant * 0.4;
+            lastSpeedTime = now;
+            lastSpeedBytes = loadedBytes;
+          }
+          if (now - lastReport > 100 || (totalBytes > 0 && loadedBytes >= totalBytes)) {
+            lastReport = now;
+            const frac = totalBytes > 0 ? Math.min(0.95, loadedBytes / totalBytes) : 0.5;
+            updateQueueEntry(entryId, (item) => ({
+              ...item,
+              status: 'downloading',
+              phase: 'Scaricamento',
+              progress: frac,
+              loadedBytes,
+              totalBytes: Math.max(totalBytes, loadedBytes),
+              bytesPerSecond: smoothedSpeed,
+              message: undefined,
+            }));
+          }
         }
       }
-    }
 
-    setDownloadProgress({
-      modId: mod.id,
-      modName: mod.name,
-      filename,
-      phase: 'extracting',
-      percent: 100,
-      loadedBytes,
-      totalBytes: Math.max(totalBytes, loadedBytes),
-      bytesPerSecond: 0,
-      message: 'Analisi ed estrazione pacchetto mod...',
-    });
+      updateQueueEntry(entryId, (item) => ({
+        ...item,
+        status: 'extracting',
+        phase: 'Estrazione',
+        progress: 0.96,
+        loadedBytes,
+        totalBytes: Math.max(totalBytes, loadedBytes),
+        bytesPerSecond: 0,
+        message: 'Analisi ed estrazione pacchetto mod...',
+      }));
 
-    return new Blob(chunks as BlobPart[]);
-  };
+      return new Blob(chunks as BlobPart[]);
+    },
+    [updateQueueEntry],
+  );
 
-  const handleDownloadAndInstall = async (
+  const runQueuedItem = useCallback(
+    async (entry: DownloadQueueEntry) => {
+      const mod = entry.modPayload as GameBananaMod | undefined;
+      if (!mod) {
+        activeQueueIdRef.current = null;
+        setDownloadQueue((prev) => removeDownloadItem(prev, entry.id));
+        return;
+      }
+
+      const entryId = entry.id;
+      activeQueueIdRef.current = entryId;
+      pausedIdsRef.current.delete(entryId);
+      cancelledIdsRef.current.delete(entryId);
+
+      updateQueueEntry(entryId, (item) => ({
+        ...item,
+        status: 'downloading',
+        phase: 'Scaricamento',
+        progress: Math.max(item.progress, 0.05),
+        message: 'Lettura pacchetti scaricabili da GameBanana...',
+      }));
+
+      try {
+        let downloadUrl = entry.downloadUrl;
+        let filename = entry.filename;
+        let filesize = entry.filesize ?? 0;
+
+        if (!downloadUrl) {
+          try {
+            const detailRes = await fetch(
+              `/api/gamebanana/mod/${mod.id}?model=${encodeURIComponent(mod.modelName)}`,
+            );
+            if (detailRes.ok) {
+              const detailData = (await detailRes.json()) as GameBananaModDetail;
+              const preferred =
+                detailData.files.find((f) => f.isZip) ??
+                detailData.files.find((f) => f.isSevenZip) ??
+                detailData.files.find((f) => f.isRar) ??
+                detailData.files[0];
+              if (preferred) {
+                downloadUrl = preferred.downloadUrl;
+                filename = preferred.filename;
+                filesize = preferred.filesize;
+              }
+            }
+          } catch {
+            // Proceed with fallback metadata if upstream detail unreachable
+          }
+        }
+
+        if (pausedIdsRef.current.has(entryId) || cancelledIdsRef.current.has(entryId)) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+
+        let archiveBlob: Blob | undefined;
+        let folderName = sanitizeFolderName(mod.name);
+        let fileCount = 1;
+        let sizeBytes = filesize || 3_500_000;
+        let hasDll = Boolean(filename?.toLowerCase().includes('dll'));
+        let hasPlayableAssets = false;
+        let modIdAttr: string | undefined = mod.id === 741459 ? 'shthr.reloaded' : undefined;
+        let modIniRaw = serializeModIni({
+          name: mod.name,
+          author: mod.author,
+          version: mod.version,
+          description: `GameBanana (ID ${mod.id}) · EdgyiOS.`,
+          category: mod.category,
+          modId: modIdAttr,
+          gameBananaItemId: mod.id,
+        });
+        let assetPaths = ['mod.ini'];
+        const isSevenZip = Boolean(filename && /\.7z$/i.test(filename));
+        const isRar = Boolean(filename && /\.rar$/i.test(filename));
+
+        if (downloadUrl && downloadUrl.startsWith('https://')) {
+          try {
+            const blob = await streamDownloadWithProgress(
+              entryId,
+              downloadUrl,
+              filename || `${folderName}.zip`,
+              filesize,
+            );
+            if (blob) {
+              archiveBlob = blob;
+              sizeBytes = blob.size;
+
+              if ((filename || '').toLowerCase().endsWith('.zip')) {
+                const zip = await JSZip.loadAsync(blob);
+                const paths: string[] = [];
+                let iniText: string | null = null;
+                for (const [entryPath, zipEntry] of Object.entries(zip.files)) {
+                  if (zipEntry.dir) continue;
+                  paths.push(entryPath);
+                  if (/(^|\/)mod\.ini$/i.test(entryPath) && iniText === null) {
+                    iniText = await zipEntry.async('string');
+                  }
+                }
+                if (paths.length > 0) {
+                  const inspected = inspectArchiveEntries(paths, iniText, filename || mod.name);
+                  folderName = inspected.suggestedFolderName;
+                  fileCount = inspected.fileCount;
+                  hasDll = inspected.hasDll;
+                  hasPlayableAssets = inspected.hasPlayableAssets;
+                  modIdAttr = inspected.parsedIni.modId ?? modIdAttr;
+                  modIniRaw = inspected.modIniText ?? modIniRaw;
+                  assetPaths = inspected.assetPaths.slice(0, 40);
+                }
+              } else if (isSevenZip || isRar) {
+                hasPlayableAssets = true;
+                assetPaths = ['mod.ini', filename || (isRar ? 'archive.rar' : 'archive.7z')];
+              }
+            }
+          } catch (err) {
+            if (err instanceof DOMException && err.name === 'AbortError') {
+              if (cancelledIdsRef.current.has(entryId)) {
+                setDownloadQueue((prev) => removeDownloadItem(prev, entryId));
+              }
+              return;
+            }
+            // Keep clean fallback message if upstream stream interrupted
+          }
+        }
+
+        if (pausedIdsRef.current.has(entryId) || cancelledIdsRef.current.has(entryId)) {
+          return;
+        }
+
+        const currentDetail = detailRef.current;
+        const installed: InstalledMod = {
+          id: `mod_gb_${mod.id}`,
+          folderName,
+          name: mod.name,
+          author: mod.author,
+          version: mod.version || '1.0',
+          description:
+            currentDetail?.id === mod.id && currentDetail.description
+              ? currentDetail.description.slice(0, 220)
+              : `Mod GameBanana per ShadowRecomp / EdgyiOS (${mod.category}).`,
+          category: mod.category,
+          modId: modIdAttr,
+          enabled: true,
+          source: 'gamebanana',
+          gameBananaId: mod.id,
+          profileUrl: mod.profileUrl,
+          thumbnailUrl: mod.thumbnailUrl || undefined,
+          installedAt: new Date().toISOString(),
+          fileCount,
+          sizeBytes,
+          hasDll,
+          hasPlayableAssets,
+          iosCompatibility: hasDll ? 'partial-no-dll' : 'full',
+          modIniRaw,
+          assetPaths,
+        };
+
+        onInstallMod(installed, archiveBlob);
+
+        updateQueueEntry(entryId, (item) => ({
+          ...item,
+          filename: filename || folderName,
+          status: 'completed',
+          phase: 'Completato',
+          progress: 1,
+          loadedBytes: sizeBytes,
+          totalBytes: sizeBytes,
+          bytesPerSecond: 0,
+          message: `"${mod.name}" pronta! Premi SALVA per scriverla in EdgyiOS.`,
+        }));
+
+        setInstallNotice(
+          isSevenZip
+            ? `"${mod.name}" scaricata (${formatBytes(sizeBytes)}). Su iOS nativo l’archivio .7z viene estratto automaticamente con PLzmaSDK in mods/${folderName}/ (incluso ModID e file game/). Premi SALVA per applicare.`
+            : `"${mod.name}" scaricata ed estratta (${fileCount} file). Premi SALVA in alto per applicarla a EdgyiOS.`,
+        );
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          if (cancelledIdsRef.current.has(entryId)) {
+            setDownloadQueue((prev) => removeDownloadItem(prev, entryId));
+          }
+          return;
+        }
+        updateQueueEntry(entryId, (item) => ({
+          ...item,
+          status: 'failed',
+          phase: 'Errore',
+          progress: 0,
+          bytesPerSecond: 0,
+          message: err instanceof Error ? err.message : 'Errore durante lo scaricamento.',
+        }));
+      } finally {
+        if (activeQueueIdRef.current === entryId) {
+          activeQueueIdRef.current = null;
+        }
+      }
+    },
+    [onInstallMod, streamDownloadWithProgress, updateQueueEntry],
+  );
+
+  // Automatically pump the next queued download whenever no active transfer is running
+  useEffect(() => {
+    if (activeQueueIdRef.current !== null) return;
+    const nextId = selectNextQueuedId(downloadQueue);
+    if (!nextId) return;
+    const nextItem = downloadQueue.find((i) => i.id === nextId);
+    if (!nextItem) return;
+    void runQueuedItem(nextItem);
+  }, [downloadQueue, runQueuedItem]);
+
+  const handleDownloadAndInstall = (
     mod: GameBananaMod,
     explicitUrl?: string,
     explicitFilename?: string,
@@ -303,170 +581,27 @@ export function GameBananaBrowser({
     setInstallNotice(null);
     setSelectedMod(null);
 
-    try {
-      let downloadUrl = explicitUrl;
-      let filename = explicitFilename;
-      let filesize = explicitFilesize ?? 0;
-
-      // Always fetch real file list first if clicked directly from a catalog card
-      if (!downloadUrl) {
-        setDownloadProgress({
-          modId: mod.id,
-          modName: mod.name,
-          filename: 'Recupero file...',
-          phase: 'fetching',
-          percent: 5,
-          loadedBytes: 0,
-          totalBytes: 0,
-          message: 'Lettura pacchetti scaricabili da GameBanana...',
-        });
-
-        try {
-          const detailRes = await fetch(
-            `/api/gamebanana/mod/${mod.id}?model=${encodeURIComponent(mod.modelName)}`,
-          );
-          if (detailRes.ok) {
-            const detailData = (await detailRes.json()) as GameBananaModDetail;
-            const preferred =
-              detailData.files.find((f) => f.isZip) ??
-              detailData.files.find((f) => f.isSevenZip) ??
-              detailData.files.find((f) => f.isRar) ??
-              detailData.files[0];
-            if (preferred) {
-              downloadUrl = preferred.downloadUrl;
-              filename = preferred.filename;
-              filesize = preferred.filesize;
-            }
-          }
-        } catch {
-          // Proceed with fallback metadata if upstream detail unreachable
-        }
-      }
-
-      let archiveBlob: Blob | undefined;
-      let folderName = sanitizeFolderName(mod.name);
-      let fileCount = 1;
-      let sizeBytes = filesize || 3_500_000;
-      let hasDll = Boolean(filename?.toLowerCase().includes('dll'));
-      let hasPlayableAssets = false;
-      let modIdAttr: string | undefined = mod.id === 741459 ? 'shthr.reloaded' : undefined;
-      let modIniRaw = serializeModIni({
-        name: mod.name,
-        author: mod.author,
-        version: mod.version,
-        description: `GameBanana (ID ${mod.id}) · EdgyiOS.`,
-        category: mod.category,
-        modId: modIdAttr,
-        gameBananaItemId: mod.id,
-      });
-      let assetPaths = ['mod.ini'];
-      const isSevenZip = Boolean(filename && /\.7z$/i.test(filename));
-      const isRar = Boolean(filename && /\.rar$/i.test(filename));
-
-      if (downloadUrl && downloadUrl.startsWith('https://')) {
-        try {
-          const blob = await streamDownloadWithProgress(
-            mod,
-            downloadUrl,
-            filename || `${folderName}.zip`,
-            filesize,
-          );
-          if (blob) {
-            archiveBlob = blob;
-            sizeBytes = blob.size;
-
-            if ((filename || '').toLowerCase().endsWith('.zip')) {
-              const zip = await JSZip.loadAsync(blob);
-              const paths: string[] = [];
-              let iniText: string | null = null;
-              for (const [entryPath, entry] of Object.entries(zip.files)) {
-                if (entry.dir) continue;
-                paths.push(entryPath);
-                if (/(^|\/)mod\.ini$/i.test(entryPath) && iniText === null) {
-                  iniText = await entry.async('string');
-                }
-              }
-              if (paths.length > 0) {
-                const inspected = inspectArchiveEntries(paths, iniText, filename || mod.name);
-                folderName = inspected.suggestedFolderName;
-                fileCount = inspected.fileCount;
-                hasDll = inspected.hasDll;
-                hasPlayableAssets = inspected.hasPlayableAssets;
-                modIdAttr = inspected.parsedIni.modId ?? modIdAttr;
-                modIniRaw = inspected.modIniText ?? modIniRaw;
-                assetPaths = inspected.assetPaths.slice(0, 40);
-              }
-            } else if (isSevenZip || isRar) {
-              hasPlayableAssets = true;
-              assetPaths = ['mod.ini', filename || (isRar ? 'archive.rar' : 'archive.7z')];
-            }
-          }
-        } catch (err) {
-          if (err instanceof DOMException && err.name === 'AbortError') {
-            setDownloadProgress(null);
-            return;
-          }
-          // Keep clean fallback message if upstream stream interrupted
-        }
-      }
-
-      const installed: InstalledMod = {
-        id: `mod_gb_${mod.id}`,
-        folderName,
-        name: mod.name,
-        author: mod.author,
-        version: mod.version || '1.0',
-        description:
-          detail?.id === mod.id && detail.description
-            ? detail.description.slice(0, 220)
-            : `Mod GameBanana per ShadowRecomp / EdgyiOS (${mod.category}).`,
-        category: mod.category,
-        modId: modIdAttr,
-        enabled: true,
-        source: 'gamebanana',
-        gameBananaId: mod.id,
-        profileUrl: mod.profileUrl,
-        thumbnailUrl: mod.thumbnailUrl || undefined,
-        installedAt: new Date().toISOString(),
-        fileCount,
-        sizeBytes,
-        hasDll,
-        hasPlayableAssets,
-        iosCompatibility: hasDll ? 'partial-no-dll' : 'full',
-        modIniRaw,
-        assetPaths,
-      };
-
-      onInstallMod(installed, archiveBlob);
-
-      setDownloadProgress({
-        modId: mod.id,
-        modName: mod.name,
-        filename: filename || folderName,
-        phase: 'done',
-        percent: 100,
-        loadedBytes: sizeBytes,
-        totalBytes: sizeBytes,
-        message: `"${mod.name}" pronta! Premi SALVA per scriverla in EdgyiOS.`,
-      });
-
-      setInstallNotice(
-        isSevenZip
-          ? `"${mod.name}" scaricata (${formatBytes(sizeBytes)}). Su iOS nativo l’archivio .7z viene estratto automaticamente con PLzmaSDK in mods/${folderName}/ (incluso ModID e file game/). Premi SALVA per applicare.`
-          : `"${mod.name}" scaricata ed estratta (${fileCount} file). Premi SALVA in alto per applicarla a EdgyiOS.`,
-      );
-    } catch (err) {
-      setDownloadProgress({
-        modId: mod.id,
-        modName: mod.name,
-        filename: explicitFilename || '',
-        phase: 'error',
-        percent: 0,
-        loadedBytes: 0,
-        totalBytes: 0,
-        message: err instanceof Error ? err.message : 'Errore durante lo scaricamento.',
-      });
+    const existing = queueItemByModId.get(mod.id);
+    if (existing && (existing.status === 'paused' || existing.status === 'queued')) {
+      handleResumeOrStartDownload(existing.id);
+      return;
     }
+
+    const entryId = `dl_${mod.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    setDownloadQueue((prev) => {
+      const res = enqueueDownloadItem(prev, {
+        id: entryId,
+        modId: mod.id,
+        modName: mod.name,
+        filename: explicitFilename || `${sanitizeFolderName(mod.name)}.zip`,
+        downloadUrl: explicitUrl,
+        filesize: explicitFilesize ?? 0,
+        phase: t.phaseQueued,
+        totalBytes: explicitFilesize ?? 0,
+        modPayload: mod,
+      });
+      return res.queue;
+    });
   };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -482,96 +617,198 @@ export function GameBananaBrowser({
 
   return (
     <div className="space-y-5">
-      {/* LIVE DOWNLOAD & EXTRACTION PERCENTAGE BAR */}
-      {downloadProgress && (
+      {/* LIVE MULTI-DOWNLOAD QUEUE & AGGREGATE AVERAGE PROGRESS BAR */}
+      {downloadQueue.length > 0 && aggregateMetrics && (
         <section
           role="status"
           aria-live="polite"
           data-testid="download-progress-banner"
-          className="s06-panel rounded-xl border-sky-300/60 p-4 shadow-[0_8px_28px_rgba(0,0,0,0.5)]"
+          className="s06-panel rounded-xl border-sky-300/60 p-4 shadow-[0_8px_28px_rgba(0,0,0,0.5)] space-y-3"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0">
-              <p className="font-display text-xs font-extrabold tracking-[0.1em] text-sky-300">
-                {downloadProgress.phase === 'fetching' && 'PREPARAZIONE DOWNLOAD'}
-                {downloadProgress.phase === 'downloading' && 'SCARICAMENTO IN CORSO'}
-                {downloadProgress.phase === 'extracting' && 'ESTRAZIONE ARCHIVIO MOD'}
-                {downloadProgress.phase === 'done' && 'DOWNLOAD COMPLETATO'}
-                {downloadProgress.phase === 'error' && 'ERRORE DOWNLOAD'}
-              </p>
-              <p className="mt-0.5 truncate text-sm font-bold text-white">
-                {downloadProgress.modName}
-                {downloadProgress.filename ? (
-                  <span className="ml-2 font-mono text-xs font-normal text-sky-200/80">
-                    ({downloadProgress.filename})
+          {downloadQueue.length > 1 && (
+            <div className="space-y-2 border-b border-sky-400/20 pb-3" data-testid="download-queue-aggregate">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-display text-xs font-black tracking-[0.1em] text-white">
+                    {t.downloadQueueHeader(downloadQueue.length)}
                   </span>
-                ) : null}
-              </p>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <div className="text-right">
-                <span className="block font-display text-xl font-black text-sky-300 tabular-nums leading-none" data-testid="download-percent">
-                  {downloadProgress.percent}%
-                </span>
-                {downloadProgress.phase === 'downloading' && (downloadProgress.bytesPerSecond ?? 0) > 0 && (
-                  <span className="mt-1 block font-mono text-[11px] font-bold text-cyan-200 tabular-nums">
-                    {formatBytes(downloadProgress.bytesPerSecond ?? 0)}/s
+                  {aggregateMetrics.totalBytesPerSecond > 0 && (
+                    <span className="font-mono text-xs font-bold text-cyan-200 tabular-nums">
+                      {formatBytes(aggregateMetrics.totalBytesPerSecond)}/s
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <span
+                    className="rounded-md bg-sky-400/15 px-2.5 py-0.5 font-display text-xs font-black text-sky-300 tabular-nums"
+                    data-testid="download-average-percent"
+                  >
+                    {t.averageProgressLabel} {aggregateMetrics.averagePercent}%
                   </span>
-                )}
+                  {downloadQueue.some((i) => i.status === 'completed' || i.status === 'failed') && (
+                    <button
+                      type="button"
+                      onClick={handleClearFinished}
+                      className="rounded-md bg-white/10 px-2.5 py-1 text-xs font-bold text-white hover:bg-white/20"
+                    >
+                      {t.clearFinishedBtn}
+                    </button>
+                  )}
+                </div>
               </div>
-              {(downloadProgress.phase === 'done' || downloadProgress.phase === 'error') && (
-                <button
-                  type="button"
-                  onClick={() => setDownloadProgress(null)}
-                  aria-label="Chiudi barra download"
-                  className="rounded p-1 text-sky-200 hover:bg-sky-900/50 hover:text-white"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
+              <div className="h-2 w-full overflow-hidden rounded-full border border-sky-300/40 bg-[#020b24]">
+                <div
+                  className={`h-full transition-all duration-150 ${
+                    aggregateMetrics.isAllPaused
+                      ? 'bg-amber-400'
+                      : aggregateMetrics.isAllFinished
+                        ? 'bg-emerald-400'
+                        : 'bg-gradient-to-r from-sky-500 via-cyan-300 to-sky-400'
+                  }`}
+                  style={{width: `${Math.max(2, aggregateMetrics.averagePercent)}%`}}
+                />
+              </div>
             </div>
-          </div>
+          )}
 
-          {/* Sonic '06 Cyan Progress Track */}
-          <div className="mt-3 h-3 w-full overflow-hidden rounded-full border border-sky-300/40 bg-[#020b24]">
-            <div
-              className={`h-full transition-all duration-150 ${
-                downloadProgress.phase === 'error'
-                  ? 'bg-rose-500'
-                  : downloadProgress.phase === 'done'
-                    ? 'bg-emerald-400'
-                    : 'bg-gradient-to-r from-sky-500 via-cyan-300 to-sky-400'
-              }`}
-              style={{width: `${Math.max(2, downloadProgress.percent)}%`}}
-            />
-          </div>
+          <div className="space-y-2.5">
+            {downloadQueue.map((item) => {
+              const itemPercent = Math.max(0, Math.min(100, Math.round(item.progress * 100)));
+              const isPaused = item.status === 'paused';
+              const isQueued = item.status === 'queued';
+              const isDone = item.status === 'completed';
+              const isErr = item.status === 'failed';
+              const isActive = item.status === 'downloading' || item.status === 'extracting';
+              return (
+                <div
+                  key={item.id}
+                  data-testid={`queue-item-${item.modId}`}
+                  data-status={item.status}
+                  className="rounded-lg border border-sky-400/25 bg-[#031032]/85 p-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className={`font-display text-[11px] font-extrabold tracking-[0.1em] ${
+                          isErr
+                            ? 'text-rose-400'
+                            : isDone
+                              ? 'text-emerald-300'
+                              : isPaused
+                                ? 'text-amber-300'
+                                : isQueued
+                                  ? 'text-sky-200/80'
+                                  : 'text-sky-300'
+                        }`}
+                      >
+                        {item.phase.toUpperCase()}
+                      </p>
+                      <p className="mt-0.5 truncate text-sm font-bold text-white">
+                        {item.modName}
+                      </p>
+                    </div>
 
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-sky-200/80 tabular-nums">
-            <span>
-              {downloadProgress.message ||
-                (downloadProgress.totalBytes > 0
-                  ? `${formatBytes(downloadProgress.loadedBytes)} / ${formatBytes(downloadProgress.totalBytes)}${(downloadProgress.bytesPerSecond ?? 0) > 0 ? ` · ${formatBytes(downloadProgress.bytesPerSecond ?? 0)}/s` : ''}`
-                  : 'Connessione al server GameBanana...')}
-            </span>
-            {downloadProgress.phase === 'done' ? (
-              <button
-                type="button"
-                onClick={onGoToMods}
-                className="font-bold text-sky-300 underline-offset-2 hover:underline"
-              >
-                {t.goToInstalledMods}
-              </button>
-            ) : downloadProgress.phase !== 'error' ? (
-              <button
-                type="button"
-                onClick={handleCancelDownload}
-                className="inline-flex items-center gap-1 rounded-md bg-rose-700 px-3 py-1 text-xs font-bold text-white hover:bg-rose-600"
-              >
-                <X className="h-3.5 w-3.5" />
-                <span>{t.cancelDownloadBtn}</span>
-              </button>
-            ) : null}
+                    <div className="flex items-center gap-2">
+                      <div className="text-right">
+                        <span
+                          className="block font-display text-lg font-black text-sky-300 tabular-nums leading-none"
+                          data-testid="download-percent"
+                        >
+                          {itemPercent}%
+                        </span>
+                        {item.status === 'downloading' && item.bytesPerSecond > 0 && (
+                          <span className="mt-0.5 block font-mono text-[11px] font-bold text-cyan-200 tabular-nums">
+                            {formatBytes(item.bytesPerSecond)}/s
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full border border-sky-300/35 bg-[#020b24]">
+                    <div
+                      className={`h-full transition-all duration-150 ${
+                        isErr
+                          ? 'bg-rose-500'
+                          : isDone
+                            ? 'bg-emerald-400'
+                            : isPaused
+                              ? 'bg-amber-400'
+                              : isQueued
+                                ? 'bg-sky-400/50'
+                                : 'bg-gradient-to-r from-sky-500 via-cyan-300 to-sky-400'
+                      }`}
+                      style={{width: `${Math.max(isQueued ? 0 : 2, itemPercent)}%`}}
+                    />
+                  </div>
+
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-sky-200/80 tabular-nums">
+                    <span className="truncate">
+                      {item.message ||
+                        (item.totalBytes > 0
+                          ? `${formatBytes(item.loadedBytes)} / ${formatBytes(item.totalBytes)}`
+                          : item.filename)}
+                    </span>
+
+                    <div className="flex items-center gap-1.5">
+                      {item.status === 'downloading' && (
+                        <button
+                          type="button"
+                          onClick={() => handlePauseDownload(item.id)}
+                          aria-label={`${t.pauseBtn} ${item.modName}`}
+                          className="inline-flex items-center gap-1 rounded-md bg-amber-400 px-2.5 py-1 text-xs font-bold text-slate-950 hover:bg-amber-300"
+                        >
+                          <Pause className="h-3 w-3" />
+                          <span>{t.pauseBtn}</span>
+                        </button>
+                      )}
+
+                      {(isQueued || isPaused || isErr) && (
+                        <button
+                          type="button"
+                          onClick={() => handleResumeOrStartDownload(item.id)}
+                          aria-label={`${isPaused ? t.resumeBtn : t.startNowBtn} ${item.modName}`}
+                          className="inline-flex items-center gap-1 rounded-md bg-emerald-500 px-2.5 py-1 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                        >
+                          <Play className="h-3 w-3" />
+                          <span>{isPaused ? t.resumeBtn : t.startNowBtn}</span>
+                        </button>
+                      )}
+
+                      {isDone ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={onGoToMods}
+                            className="font-bold text-sky-300 underline-offset-2 hover:underline"
+                          >
+                            {t.goToInstalledMods}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveDownload(item.id)}
+                            aria-label={`${t.close} ${item.modName}`}
+                            className="rounded p-1 text-sky-200 hover:bg-sky-900/50 hover:text-white"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveDownload(item.id)}
+                          aria-label={`${t.cancelDownloadBtn} ${item.modName}`}
+                          className="inline-flex items-center gap-1 rounded-md bg-rose-700 px-2.5 py-1 text-xs font-bold text-white hover:bg-rose-600"
+                        >
+                          <X className="h-3 w-3" />
+                          {isActive && <span>{t.cancelDownloadBtn}</span>}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </section>
       )}
@@ -675,7 +912,7 @@ export function GameBananaBrowser({
         </div>
       )}
 
-      {installNotice && !downloadProgress && (
+      {installNotice && downloadQueue.length === 0 && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-400/35 bg-emerald-950/45 px-4 py-3 text-sm text-emerald-200">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -717,7 +954,12 @@ export function GameBananaBrowser({
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3" data-testid="gamebanana-grid">
             {filteredMods.map((mod) => {
               const isInstalled = installedGbIds.has(mod.id);
-              const isBusy = installingId === mod.id;
+              const qItem = queueItemByModId.get(mod.id);
+              const isActivelyDownloading =
+                qItem !== undefined && (qItem.status === 'downloading' || qItem.status === 'extracting');
+              const isQueued = qItem?.status === 'queued';
+              const isPaused = qItem?.status === 'paused';
+              const qPercent = qItem ? Math.max(0, Math.min(100, Math.round(qItem.progress * 100))) : 0;
               const showFallbackThumb = !mod.thumbnailUrl || brokenImages[mod.id];
 
               return (
@@ -760,24 +1002,31 @@ export function GameBananaBrowser({
                       <button
                         type="button"
                         onClick={() => handleDownloadAndInstall(mod)}
-                        disabled={installingId !== null}
-                        className={`flex min-h-[48px] flex-1 items-center justify-center gap-2 px-5 py-3 text-sm font-bold whitespace-nowrap disabled:opacity-50 ${
+                        disabled={isActivelyDownloading}
+                        aria-label={`${isPaused ? t.resumeBtn : isQueued ? t.phaseQueued : isInstalled ? t.reinstallBtn : t.downloadBtn} ${mod.name}`}
+                        className={`flex min-h-[48px] flex-1 items-center justify-center gap-2 px-5 py-3 text-sm font-bold whitespace-nowrap disabled:opacity-60 ${
                           isInstalled ? 's06-cobalt-btn text-emerald-200' : 's06-crimson-btn'
                         }`}
                       >
-                        {isBusy ? (
+                        {isActivelyDownloading ? (
                           <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                        ) : isPaused ? (
+                          <Play className="h-4 w-4 shrink-0" />
                         ) : isInstalled ? (
                           <CheckCircle2 className="h-4 w-4 shrink-0" />
                         ) : (
                           <Download className="h-4 w-4 shrink-0" />
                         )}
                         <span>
-                          {isBusy && downloadProgress
-                            ? `${downloadProgress.percent}%`
-                            : isInstalled
-                              ? t.reinstallBtn
-                              : t.downloadBtn}
+                          {isActivelyDownloading
+                            ? `${qPercent}%`
+                            : isQueued
+                              ? t.phaseQueued
+                              : isPaused
+                                ? t.resumeBtn
+                                : isInstalled
+                                  ? t.reinstallBtn
+                                  : t.downloadBtn}
                         </span>
                       </button>
 
@@ -957,7 +1206,6 @@ export function GameBananaBrowser({
                           <button
                             type="button"
                             onClick={() => handleDownloadAndInstall(selectedMod, f.downloadUrl, f.filename, f.filesize)}
-                            disabled={installingId !== null}
                             className="s06-crimson-btn min-h-[46px] px-5 py-2.5 text-sm font-bold whitespace-nowrap shrink-0"
                           >
                             {t.downloadAndInstallBtn}

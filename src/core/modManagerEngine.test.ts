@@ -389,3 +389,143 @@ test('parseOneClickModUrl parses GameBanana shthrmm: 1-Click Install links and r
   assert.equal(parseOneClickModUrl('shthrmm:https://evil.example.com/mmdl/123,gb_itemtype:Mod,gb_itemid:1'), null);
   assert.equal(parseOneClickModUrl('https://gamebanana.com/mods/741459'), null);
 });
+
+test('multi-download queue supports queueing multiple mods, aggregate Dynamic Island average, pause, prioritize/switch, and remove', async () => {
+  const {
+    enqueueDownloadItem,
+    selectNextQueuedId,
+    markItemPaused,
+    prioritizeAndResumeItem,
+    removeDownloadItem,
+    clearFinishedDownloadItems,
+    computeAggregateDownloadMetrics,
+  } = await import('./downloadQueue');
+
+  // 1. Enqueue 2 mods simultaneously
+  let q = enqueueDownloadItem([], {
+    id: 'dl-1',
+    modId: 741459,
+    modName: 'Shadow Reloaded',
+    filename: 'reloaded.7z',
+    filesize: 100_000_000,
+    phase: 'In coda',
+    totalBytes: 100_000_000,
+  }).queue;
+
+  // Deduplication prevents queueing the exact same active mod+filename twice
+  const dupAttempt = enqueueDownloadItem(q, {
+    id: 'dl-1-dup',
+    modId: 741459,
+    modName: 'Shadow Reloaded',
+    filename: 'reloaded.7z',
+    filesize: 100_000_000,
+    phase: 'In coda',
+    totalBytes: 100_000_000,
+  });
+  assert.equal(dupAttempt.added, false);
+  assert.equal(dupAttempt.queue.length, 1);
+
+  q = enqueueDownloadItem(q, {
+    id: 'dl-2',
+    modId: 583201,
+    modName: 'HD Textures Pack',
+    filename: 'textures.zip',
+    filesize: 200_000_000,
+    phase: 'In coda',
+    totalBytes: 200_000_000,
+  }).queue;
+  assert.equal(q.length, 2);
+
+  // 2. First queued item starts downloading, second stays queued
+  assert.equal(selectNextQueuedId(q), 'dl-1');
+  q = q.map((item) =>
+    item.id === 'dl-1'
+      ? {...item, status: 'downloading' as const, progress: 0.6, loadedBytes: 60_000_000, bytesPerSecond: 5_000_000}
+      : item,
+  );
+  // While dl-1 is downloading, selectNextQueuedId returns null
+  assert.equal(selectNextQueuedId(q), null);
+
+  // 3. Aggregate average across 2 active/queued downloads (60% and 0% -> 30% average!)
+  const agg1 = computeAggregateDownloadMetrics(q);
+  assert.ok(agg1);
+  assert.equal(agg1.averagePercent, 30);
+  assert.equal(agg1.activeCount, 2);
+  assert.equal(agg1.totalBatchCount, 2);
+  assert.equal(agg1.primaryModName, 'Shadow Reloaded');
+  assert.equal(agg1.isAllPaused, false);
+
+  // 4. Pause active download (dl-1) -> dl-2 becomes the next queued item to start automatically
+  q = markItemPaused(q, 'dl-1', 'In pausa');
+  assert.equal(q.find((i) => i.id === 'dl-1')?.status, 'paused');
+  assert.equal(selectNextQueuedId(q), 'dl-2');
+
+  // Start dl-2 and advance it to 40% (dl-1 still paused at 60% -> average (60 + 40) / 2 = 50%!)
+  q = q.map((item) =>
+    item.id === 'dl-2'
+      ? {...item, status: 'downloading' as const, progress: 0.4, loadedBytes: 80_000_000, bytesPerSecond: 4_000_000}
+      : item,
+  );
+  const agg2 = computeAggregateDownloadMetrics(q);
+  assert.ok(agg2);
+  assert.equal(agg2.averagePercent, 50);
+  assert.equal(agg2.primaryModName, 'HD Textures Pack');
+
+  // 5. Prioritize/resume dl-1 while dl-2 is downloading -> pauses dl-2 and moves dl-1 to front as queued
+  const switched = prioritizeAndResumeItem(q, 'dl-1', 'In pausa', 'In coda');
+  assert.equal(switched.pausedPreviousId, 'dl-2');
+  assert.equal(switched.queue[0].id, 'dl-1');
+  assert.equal(switched.queue[0].status, 'queued');
+  assert.equal(switched.queue.find((i) => i.id === 'dl-2')?.status, 'paused');
+  assert.equal(selectNextQueuedId(switched.queue), 'dl-1');
+
+  // 6. Removing dl-2 leaves only dl-1 at 60% -> aggregate average jumps to 60%
+  const afterRemove = removeDownloadItem(switched.queue, 'dl-2');
+  assert.equal(afterRemove.length, 1);
+  assert.equal(computeAggregateDownloadMetrics(afterRemove)?.averagePercent, 60);
+
+  // 7. Marking dl-1 completed and clearing finished leaves empty queue
+  const doneQueue = afterRemove.map((i) => ({...i, status: 'completed' as const, progress: 1}));
+  assert.equal(computeAggregateDownloadMetrics(doneQueue)?.isAllFinished, true);
+  assert.equal(clearFinishedDownloadItems(doneQueue).length, 0);
+});
+
+test('iOS Dynamic Island background keep-alive and multi-download queue plumbing are configured correctly', async () => {
+  const fs = await import('node:fs');
+
+  const infoPlist = fs.readFileSync('ios/Info.plist', 'utf8');
+  assert.ok(
+    infoPlist.includes('NSSupportsLiveActivitiesFrequentUpdates'),
+    'Info.plist must enable NSSupportsLiveActivitiesFrequentUpdates so Dynamic Island keeps updating frequently',
+  );
+  assert.ok(
+    infoPlist.includes('UIBackgroundModes') && infoPlist.includes('<string>audio</string>'),
+    'Info.plist must include audio background mode for silent mixWithOthers download keep-alive',
+  );
+
+  const liveManager = fs.readFileSync('ios/Sources/DownloadLiveActivityManager.swift', 'utf8');
+  assert.ok(liveManager.includes('BackgroundDownloadKeepAlive'), 'Must include BackgroundDownloadKeepAlive to prevent iOS suspension during background downloads');
+  assert.ok(liveManager.includes('.mixWithOthers'), 'Silent keep-alive audio session must use .mixWithOthers');
+  assert.ok(liveManager.includes('player.volume = 0.0'), 'Silent keep-alive audio must be completely silent (volume 0.0)');
+  assert.ok(liveManager.includes('DownloadQueueAggregator.summarize'), 'Dynamic Island manager must compute aggregate average across queued/active downloads');
+
+  const widgetSwift = fs.readFileSync('ios/WidgetExtension/ChaosLoaderLiveActivity.swift', 'utf8');
+  assert.ok(widgetSwift.includes('return DynamicIsland {'), 'Widget must keep explicit return DynamicIsland for Swift 5.9 / Xcode 16.4');
+  assert.ok(widgetSwift.includes('state.activeCount') && widgetSwift.includes('state.totalCount'), 'Widget must show multi-download counts');
+
+  const storeSwift = fs.readFileSync('ios/Sources/ModManagerStore.swift', 'utf8');
+  assert.ok(storeSwift.includes('pauseActiveDownload'), 'BackgroundModDownloader must support pausing via cancel(byProducingResumeData:)');
+  assert.ok(storeSwift.includes('enqueueGameBananaMod'), 'ModManagerStore must enqueue multiple downloads');
+  assert.ok(storeSwift.includes('pauseDownload'), 'ModManagerStore must support pausing an active download');
+  assert.ok(storeSwift.includes('resumeOrStartDownload'), 'ModManagerStore must support resuming or starting a queued download');
+  assert.ok(storeSwift.includes('removeDownload'), 'ModManagerStore must support removing an individual download');
+  assert.ok(storeSwift.includes('handleScenePhase'), 'ModManagerStore must sync Dynamic Island on scenePhase transitions');
+
+  const appSwift = fs.readFileSync('ios/Sources/SonicModManagerApp.swift', 'utf8');
+  assert.ok(appSwift.includes('store.handleScenePhase(newPhase)'), 'App must forward scenePhase to ModManagerStore');
+
+  const viewsSwift = fs.readFileSync('ios/Sources/SA1Views.swift', 'utf8');
+  assert.ok(viewsSwift.includes('GameBananaDownloadQueueBanner'), 'SA1Views must render GameBananaDownloadQueueBanner');
+  assert.ok(viewsSwift.includes('L10n.pauseBtn') && viewsSwift.includes('L10n.resumeBtn') && viewsSwift.includes('L10n.startNowBtn'), 'Queue banner must expose Pause, Resume, and Start buttons');
+});
+

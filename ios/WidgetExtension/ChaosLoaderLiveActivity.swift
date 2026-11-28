@@ -16,16 +16,18 @@ struct ModDownloadLiveActivityWidget: Widget {
                 .activityBackgroundTint(Color(red: 0.016, green: 0.067, blue: 0.210))
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
-            let pct = clampedPercent(context.state.progress)
-            let accent = accentColor(for: context.state)
+            let state = context.state
+            let pct = clampedPercent(state.progress)
+            let accent = accentColor(for: state)
+            let showQueueBadge = state.totalCount > 1 && !state.isFinished
 
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    HStack(spacing: 6) {
-                        Image(systemName: statusIcon(for: context.state))
+                    HStack(spacing: 5) {
+                        Image(systemName: statusIcon(for: state))
                             .font(.callout.weight(.bold))
                             .foregroundColor(accent)
-                        Text(context.state.phase)
+                        Text(state.phase)
                             .font(.caption2.weight(.heavy))
                             .foregroundColor(accent)
                             .lineLimit(1)
@@ -33,14 +35,25 @@ struct ModDownloadLiveActivityWidget: Widget {
                 }
 
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text("\(pct)%")
-                        .font(.system(.title3, design: .rounded).weight(.black))
-                        .foregroundColor(.white)
-                        .monospacedDigit()
+                    HStack(spacing: 5) {
+                        if showQueueBadge {
+                            Text("\(state.activeCount)/\(state.totalCount)")
+                                .font(.system(.caption2, design: .rounded).weight(.black))
+                                .foregroundColor(Color(red: 0.220, green: 0.741, blue: 0.973))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.white.opacity(0.14))
+                                .clipShape(Capsule())
+                        }
+                        Text("\(pct)%")
+                            .font(.system(.title3, design: .rounded).weight(.black))
+                            .foregroundColor(.white)
+                            .monospacedDigit()
+                    }
                 }
 
                 DynamicIslandExpandedRegion(.center) {
-                    Text(context.attributes.modName)
+                    Text(expandedTitle(for: state))
                         .font(.subheadline.weight(.bold))
                         .foregroundColor(.white)
                         .lineLimit(1)
@@ -49,19 +62,19 @@ struct ModDownloadLiveActivityWidget: Widget {
 
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 6) {
-                        ProgressView(value: min(max(context.state.progress, 0.0), 1.0))
+                        ProgressView(value: min(max(state.progress, 0.0), 1.0))
                             .tint(accent)
 
                         HStack {
-                            Text(bytesSummary(state: context.state, fallbackFilename: context.attributes.filename))
+                            Text(bytesSummary(state: state))
                                 .font(.system(.caption2, design: .monospaced))
-                                .foregroundColor(.white.opacity(0.8))
+                                .foregroundColor(.white.opacity(0.82))
                                 .lineLimit(1)
 
                             Spacer()
 
-                            if !context.state.isFinished && !context.state.hasError && context.state.bytesPerSecond > 0 {
-                                Text(formatSpeed(context.state.bytesPerSecond))
+                            if !state.isFinished && !state.hasError && !state.isPaused && state.bytesPerSecond > 0 {
+                                Text(formatSpeed(state.bytesPerSecond))
                                     .font(.system(.caption2, design: .monospaced).weight(.bold))
                                     .foregroundColor(Color(red: 0.220, green: 0.741, blue: 0.973))
                                     .monospacedDigit()
@@ -70,17 +83,25 @@ struct ModDownloadLiveActivityWidget: Widget {
                     }
                 }
             } compactLeading: {
-                Image(systemName: statusIcon(for: context.state))
-                    .font(.caption.weight(.bold))
-                    .foregroundColor(accent)
+                HStack(spacing: 3) {
+                    Image(systemName: statusIcon(for: state))
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(accent)
+                    if showQueueBadge {
+                        Text("\(state.activeCount)")
+                            .font(.system(.caption2, design: .rounded).weight(.black))
+                            .foregroundColor(.white)
+                            .monospacedDigit()
+                    }
+                }
             } compactTrailing: {
                 Text("\(pct)%")
                     .font(.system(.caption2, design: .rounded).weight(.black))
                     .foregroundColor(accent)
                     .monospacedDigit()
             } minimal: {
-                Gauge(value: min(max(context.state.progress, 0.0), 1.0)) {
-                    Image(systemName: statusIcon(for: context.state))
+                Gauge(value: min(max(state.progress, 0.0), 1.0)) {
+                    Image(systemName: statusIcon(for: state))
                 }
                 .gaugeStyle(.accessoryCircularCapacity)
                 .tint(accent)
@@ -91,21 +112,22 @@ struct ModDownloadLiveActivityWidget: Widget {
 
     @ViewBuilder
     private func lockScreenView(context: ActivityViewContext<ModDownloadActivityAttributes>) -> some View {
-        let pct = clampedPercent(context.state.progress)
-        let accent = accentColor(for: context.state)
+        let state = context.state
+        let pct = clampedPercent(state.progress)
+        let accent = accentColor(for: state)
 
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 8) {
-                Image(systemName: statusIcon(for: context.state))
+                Image(systemName: statusIcon(for: state))
                     .font(.headline.weight(.bold))
                     .foregroundColor(accent)
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(context.attributes.modName)
+                    Text(expandedTitle(for: state))
                         .font(.subheadline.weight(.bold))
                         .foregroundColor(.white)
                         .lineLimit(1)
-                    Text(context.state.phase)
+                    Text(state.phase)
                         .font(.caption2.weight(.semibold))
                         .foregroundColor(accent)
                         .lineLimit(1)
@@ -118,8 +140,8 @@ struct ModDownloadLiveActivityWidget: Widget {
                         .font(.system(.title3, design: .rounded).weight(.black))
                         .foregroundColor(.white)
                         .monospacedDigit()
-                    if !context.state.isFinished && !context.state.hasError && context.state.bytesPerSecond > 0 {
-                        Text(formatSpeed(context.state.bytesPerSecond))
+                    if !state.isFinished && !state.hasError && !state.isPaused && state.bytesPerSecond > 0 {
+                        Text(formatSpeed(state.bytesPerSecond))
                             .font(.system(.caption2, design: .monospaced).weight(.bold))
                             .foregroundColor(Color(red: 0.220, green: 0.741, blue: 0.973))
                             .monospacedDigit()
@@ -127,15 +149,26 @@ struct ModDownloadLiveActivityWidget: Widget {
                 }
             }
 
-            ProgressView(value: min(max(context.state.progress, 0.0), 1.0))
+            ProgressView(value: min(max(state.progress, 0.0), 1.0))
                 .tint(accent)
 
-            Text(bytesSummary(state: context.state, fallbackFilename: context.attributes.filename))
+            Text(bytesSummary(state: state))
                 .font(.system(.caption2, design: .monospaced))
                 .foregroundColor(.white.opacity(0.78))
                 .lineLimit(1)
         }
         .padding(14)
+    }
+
+    private func expandedTitle(for state: ModDownloadActivityAttributes.ContentState) -> String {
+        if state.totalCount > 1 && !state.isFinished {
+            let remainingOthers = max(0, state.activeCount - 1)
+            if remainingOthers > 0 {
+                return "\(state.activeModName) (+\(remainingOthers))"
+            }
+            return "\(state.activeModName) (\(state.totalCount) mod)"
+        }
+        return state.activeModName
     }
 
     private func clampedPercent(_ value: Double) -> Int {
@@ -145,20 +178,22 @@ struct ModDownloadLiveActivityWidget: Widget {
     private func accentColor(for state: ModDownloadActivityAttributes.ContentState) -> Color {
         if state.hasError { return .red }
         if state.isFinished { return Color(red: 0.204, green: 0.827, blue: 0.600) }
+        if state.isPaused { return Color(red: 0.980, green: 0.749, blue: 0.141) }
         return Color(red: 0.220, green: 0.741, blue: 0.973)
     }
 
     private func statusIcon(for state: ModDownloadActivityAttributes.ContentState) -> String {
         if state.hasError { return "exclamationmark.triangle.fill" }
         if state.isFinished { return "checkmark.circle.fill" }
+        if state.isPaused { return "pause.circle.fill" }
         return "arrow.down.circle.fill"
     }
 
-    private func bytesSummary(state: ModDownloadActivityAttributes.ContentState, fallbackFilename: String) -> String {
+    private func bytesSummary(state: ModDownloadActivityAttributes.ContentState) -> String {
         if state.totalBytes > 0 {
-            return "\(formatBytes(state.downloadedBytes)) / \(formatBytes(state.totalBytes)) · \(fallbackFilename)"
+            return "\(formatBytes(state.downloadedBytes)) / \(formatBytes(state.totalBytes)) · \(state.filename)"
         }
-        return fallbackFilename
+        return state.filename
     }
 
     private func formatBytes(_ bytes: Int64) -> String {

@@ -628,6 +628,118 @@ enum L10n {
             ru: "Отмена"
         )
     }
+    static var phaseQueued: String {
+        pick(
+            it: "In coda",
+            en: "Queued",
+            es: "En cola",
+            fr: "En file",
+            de: "Warteschlange",
+            pt: "Na fila",
+            ja: "待機中",
+            zh: "排队中",
+            ko: "대기 중",
+            ru: "В очереди"
+        )
+    }
+    static var phasePaused: String {
+        pick(
+            it: "In pausa",
+            en: "Paused",
+            es: "En pausa",
+            fr: "En pause",
+            de: "Pausiert",
+            pt: "Pausado",
+            ja: "一時停止",
+            zh: "已暂停",
+            ko: "일시정지",
+            ru: "На паузе"
+        )
+    }
+    static var pauseBtn: String {
+        pick(
+            it: "Pausa",
+            en: "Pause",
+            es: "Pausar",
+            fr: "Pause",
+            de: "Pause",
+            pt: "Pausar",
+            ja: "一時停止",
+            zh: "暂停",
+            ko: "일시정지",
+            ru: "Пауза"
+        )
+    }
+    static var resumeBtn: String {
+        pick(
+            it: "Riprendi",
+            en: "Resume",
+            es: "Reanudar",
+            fr: "Reprendre",
+            de: "Fortsetzen",
+            pt: "Retomar",
+            ja: "再開",
+            zh: "继续",
+            ko: "재개",
+            ru: "Продолжить"
+        )
+    }
+    static var startNowBtn: String {
+        pick(
+            it: "Avvia",
+            en: "Start",
+            es: "Iniciar",
+            fr: "Lancer",
+            de: "Starten",
+            pt: "Iniciar",
+            ja: "開始",
+            zh: "立即开始",
+            ko: "시작",
+            ru: "Запустить"
+        )
+    }
+    static func downloadQueueHeader(_ count: Int) -> String {
+        pick(
+            it: "Coda download (\(count))",
+            en: "Download Queue (\(count))",
+            es: "Cola de descargas (\(count))",
+            fr: "File de téléchargement (\(count))",
+            de: "Download-Warteschlange (\(count))",
+            pt: "Fila de downloads (\(count))",
+            ja: "ダウンロードキュー (\(count))",
+            zh: "下载队列 (\(count))",
+            ko: "다운로드 대기열 (\(count))",
+            ru: "Очередь загрузок (\(count))"
+        )
+    }
+    static var clearFinishedBtn: String {
+        pick(
+            it: "Pulisci",
+            en: "Clear",
+            es: "Limpiar",
+            fr: "Effacer",
+            de: "Leeren",
+            pt: "Limpar",
+            ja: "クリア",
+            zh: "清除",
+            ko: "정리",
+            ru: "Очистить"
+        )
+    }
+    static var averageProgressLabel: String {
+        pick(
+            it: "Media",
+            en: "Avg",
+            es: "Media",
+            fr: "Moy.",
+            de: "Ø",
+            pt: "Média",
+            ja: "平均",
+            zh: "平均",
+            ko: "평균",
+            ru: "Средн."
+        )
+    }
     static var languageTitle: String {
         pick(
             it: "Lingua",
