@@ -187,6 +187,22 @@ jobs:
           file "Payload/${APP_NAME}.app/${APP_NAME}"
 
           # Rimuove eventuali firme residue e applica firma ad-hoc compatibile con LiveContainer / Feather
+          WIDGET_EXT="Payload/${APP_NAME}.app/PlugIns/ChaosLoaderiOSWidgets.appex"
+          if [ -d "${WIDGET_EXT}" ]; then
+            echo "==> Configurazione estensione Dynamic Island: ${WIDGET_EXT}"
+            cp ios/WidgetExtension/Info.plist "${WIDGET_EXT}/Info.plist"
+            plutil -replace CFBundleShortVersionString -string "${APP_VERSION}" "${WIDGET_EXT}/Info.plist"
+            plutil -replace CFBundleVersion -string "1" "${WIDGET_EXT}/Info.plist"
+            plutil -replace CFBundleIdentifier -string "${BUNDLE_ID}.widgets" "${WIDGET_EXT}/Info.plist"
+            rm -rf "${WIDGET_EXT}/_CodeSignature"
+            if command -v ldid >/dev/null 2>&1; then
+              ldid -S "${WIDGET_EXT}/ChaosLoaderiOSWidgets"
+            else
+              codesign --force --sign - "${WIDGET_EXT}/ChaosLoaderiOSWidgets"
+            fi
+            chmod +x "${WIDGET_EXT}/ChaosLoaderiOSWidgets"
+          fi
+
           rm -rf "Payload/${APP_NAME}.app/_CodeSignature"
           if command -v ldid >/dev/null 2>&1; then
             ldid -Sios/Entitlements.plist "Payload/${APP_NAME}.app/${APP_NAME}"

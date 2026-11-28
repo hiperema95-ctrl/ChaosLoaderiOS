@@ -12,7 +12,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {getTranslations} from '../core/i18n';
 import {
@@ -66,6 +66,13 @@ export function GameBananaBrowser({
   const [activeScreenshotIndex, setActiveScreenshotIndex] = useState(0);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgressState | null>(null);
+  const downloadAbortRef = useRef<AbortController | null>(null);
+
+  const handleCancelDownload = () => {
+    downloadAbortRef.current?.abort();
+    downloadAbortRef.current = null;
+    setDownloadProgress(null);
+  };
   const [installNotice, setInstallNotice] = useState<string | null>(null);
   const [brokenImages, setBrokenImages] = useState<Record<number, boolean>>({});
 
@@ -205,7 +212,13 @@ export function GameBananaBrowser({
       message: 'Avvio scaricamento da GameBanana...',
     });
 
-    const dlRes = await fetch(`/api/gamebanana/download?url=${encodeURIComponent(downloadUrl)}`);
+    downloadAbortRef.current?.abort();
+    const controller = new AbortController();
+    downloadAbortRef.current = controller;
+
+    const dlRes = await fetch(`/api/gamebanana/download?url=${encodeURIComponent(downloadUrl)}`, {
+      signal: controller.signal,
+    });
     if (!dlRes.ok) {
       throw new Error(`Download HTTP ${dlRes.status}`);
     }
@@ -388,7 +401,11 @@ export function GameBananaBrowser({
               assetPaths = ['mod.ini', filename || (isRar ? 'archive.rar' : 'archive.7z')];
             }
           }
-        } catch {
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') {
+            setDownloadProgress(null);
+            return;
+          }
           // Keep clean fallback message if upstream stream interrupted
         }
       }
@@ -537,15 +554,24 @@ export function GameBananaBrowser({
                   ? `${formatBytes(downloadProgress.loadedBytes)} / ${formatBytes(downloadProgress.totalBytes)}${(downloadProgress.bytesPerSecond ?? 0) > 0 ? ` · ${formatBytes(downloadProgress.bytesPerSecond ?? 0)}/s` : ''}`
                   : 'Connessione al server GameBanana...')}
             </span>
-            {downloadProgress.phase === 'done' && (
+            {downloadProgress.phase === 'done' ? (
               <button
                 type="button"
                 onClick={onGoToMods}
                 className="font-bold text-sky-300 underline-offset-2 hover:underline"
               >
-                Vai a Mod Installate →
+                {t.goToInstalledMods}
               </button>
-            )}
+            ) : downloadProgress.phase !== 'error' ? (
+              <button
+                type="button"
+                onClick={handleCancelDownload}
+                className="inline-flex items-center gap-1 rounded-md bg-rose-700 px-3 py-1 text-xs font-bold text-white hover:bg-rose-600"
+              >
+                <X className="h-3.5 w-3.5" />
+                <span>{t.cancelDownloadBtn}</span>
+              </button>
+            ) : null}
           </div>
         </section>
       )}
@@ -556,7 +582,6 @@ export function GameBananaBrowser({
           <h2 className="font-display text-lg font-extrabold tracking-[0.1em] text-white sm:text-xl">
             {t.catalogTitle}
           </h2>
-          <p className="mt-1 text-sm text-sky-100/80">{t.catalogSubtitle}</p>
         </div>
 
         <form onSubmit={handleSearchSubmit} className="mt-4 flex flex-col gap-3 sm:flex-row">

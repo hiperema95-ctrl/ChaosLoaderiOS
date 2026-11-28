@@ -70,6 +70,7 @@ struct Sonic06ChevronBackground: View {
 
 struct Sonic06HeaderChrome: View {
     let title: String
+    var onOpenLanguage: (() -> Void)? = nil
     @ObservedObject private var bgm = SA1BackgroundMusic.shared
 
     var body: some View {
@@ -81,13 +82,27 @@ struct Sonic06HeaderChrome: View {
             )
             .frame(height: 12)
 
-            HStack {
+            HStack(spacing: 8) {
                 Text(title)
                     .font(.system(.headline, design: .rounded).weight(.black))
                     .tracking(2.2)
                     .foregroundColor(.white)
                     .shadow(color: .black.opacity(0.75), radius: 2, y: 1)
                 Spacer()
+                if let onOpenLanguage = onOpenLanguage {
+                    Button {
+                        SA1Feedback.move()
+                        onOpenLanguage()
+                    } label: {
+                        Image(systemName: "globe")
+                            .font(.callout.weight(.bold))
+                            .foregroundColor(.white)
+                            .frame(width: 34, height: 30)
+                            .background(Color.black.opacity(0.35))
+                            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
                 Button {
                     bgm.toggleMute()
                 } label: {

@@ -13,6 +13,9 @@
         <string>de</string>
         <string>pt</string>
         <string>ja</string>
+        <string>zh-Hans</string>
+        <string>ko</string>
+        <string>ru</string>
     </array>
     <key>CFBundleDisplayName</key>
     <string>ChaosLoaderiOS</string>
@@ -71,6 +74,8 @@
         </dict>
     </dict>
     <key>LSRequiresIPhoneOS</key>
+    <true/>
+    <key>NSSupportsLiveActivities</key>
     <true/>
     <key>MinimumOSVersion</key>
     <string>17.0</string>

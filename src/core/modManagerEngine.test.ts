@@ -182,6 +182,10 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
     'ios/Entitlements.plist',
     'ios/AppIcon.jpg',
     'ios/Resources/bgm_menu.mp3',
+    'ios/Shared/ModDownloadActivityAttributes.swift',
+    'ios/WidgetExtension/ChaosLoaderLiveActivity.swift',
+    'ios/WidgetExtension/Info.plist',
+    'ios/Sources/DownloadLiveActivityManager.swift',
     'ios/Sources/SonicModManagerApp.swift',
     'ios/Sources/Localization.swift',
     'ios/Sources/SA1Theme.swift',
@@ -211,6 +215,7 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   assert.ok(projectYml.includes('PRODUCT_NAME: ChaosLoaderiOS'));
   assert.ok(projectYml.includes('PRODUCT_BUNDLE_IDENTIFIER: com.hiperema.chaosloader.ios'));
   assert.ok(projectYml.includes('MARKETING_VERSION: "1.0.0"'));
+  assert.ok(projectYml.includes('ChaosLoaderiOSWidgets'), 'project.yml must include Dynamic Island widget extension');
   assert.ok(projectYml.includes('PLzmaSDK'));
   assert.ok(projectYml.includes('Unrar'));
   assert.ok(projectYml.includes('Resources'));
@@ -234,6 +239,7 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   assert.ok(modelsSwift.includes('let bytesPerSecond: Double'), 'DownloadProgressInfo must track download speed');
   assert.ok(modelsSwift.includes('static func formatSpeed'), 'ModIniParser must format download speed');
   assert.equal(modelsSwift.includes('case folderSelect'), false, 'Step 2 folderSelect must be eliminated');
+  assert.equal(modelsSwift.includes('case hub'), false, 'Intermediate hub step must be eliminated');
 
   const appSwift = fs.readFileSync('ios/Sources/SonicModManagerApp.swift', 'utf8');
   assert.ok(appSwift.includes('handleEventsForBackgroundURLSession'), 'AppDelegate must handle background URLSession completion events');
@@ -242,6 +248,7 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   const infoPlist = fs.readFileSync('ios/Info.plist', 'utf8');
   assert.ok(infoPlist.includes('CFBundleURLTypes'), 'Info.plist must declare CFBundleURLTypes');
   assert.ok(infoPlist.includes('<string>shthrmm</string>'), 'Info.plist must register shthrmm URL scheme');
+  assert.ok(infoPlist.includes('NSSupportsLiveActivities'), 'Info.plist must enable Dynamic Island Live Activities');
 
   const storeSwift = fs.readFileSync('ios/Sources/ModManagerStore.swift', 'utf8');
   assert.equal(storeSwift.includes('UIApplication.shared.open'), false);
@@ -291,9 +298,13 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
 
   const viewsSwift = fs.readFileSync('ios/Sources/SA1Views.swift', 'utf8');
   assert.ok(viewsSwift.includes('Sonic06GameSelectScreen'));
-  assert.ok(viewsSwift.includes('Sonic06HubScreen'));
+  assert.equal(viewsSwift.includes('Sonic06HubScreen'), false, 'Intermediate Hub menu screen must be removed');
   assert.ok(viewsSwift.includes('Sonic06BottomTabBar'), 'iOS views must navigate via clean bottom tab bar');
   assert.ok(viewsSwift.includes('ModIniParser.formatSpeed'), 'Download banner must display live download speed');
+  assert.ok(viewsSwift.includes('L10n.cancelDownloadBtn'), 'Download banner must offer Cancel download button');
+  assert.ok(viewsSwift.includes('DragGesture'), 'EdgyiOS workspace must support left-to-right swipe back to Game Select');
+  assert.ok(viewsSwift.includes('LanguageAndCreditsSheet'), 'iOS views must include Language & Credits modal');
+  assert.ok(viewsSwift.includes('ProjectCreditsView'), 'iOS views must include Project Credits view');
   assert.equal(viewsSwift.includes('L10n.menuBack'), false, 'Top-bar MENU button must be removed');
   assert.equal(viewsSwift.includes('L10n.catalogShort'), false, 'Top-bar CATALOGO button must be removed');
   assert.equal(viewsSwift.includes('L10n.exportModsFolderBtn'), false, 'Hub Export mods/ button must be removed');
@@ -326,6 +337,9 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   const l10nSwift = fs.readFileSync('ios/Sources/Localization.swift', 'utf8');
   assert.equal(l10nSwift.includes('Cheat & Codici ShadowRecomp'), false, 'Cheat menu title must be shortened to Cheat only');
   assert.ok(l10nSwift.includes('it: "Cheat (\\(activeCount) attivi)"'), 'Cheat menu title must read Cheat');
+  assert.ok(l10nSwift.includes('Creato con ❤️ da hiperema'), 'Credits footer must end with Creato con ❤️ da hiperema');
+  assert.ok(storeSwift.includes('cancelActiveDownload'), 'ModManagerStore must support cancelling active downloads');
+  assert.ok(storeSwift.includes('DownloadLiveActivityManager.shared'), 'ModManagerStore must update Dynamic Island Live Activity');
   const definedL10n = new Set(Array.from(l10nSwift.matchAll(/static (?:var|func) (\w+)/g), (m) => m[1]));
   for (const file of ['ios/Sources/ZipHelper.swift', 'ios/Sources/ModManagerStore.swift', 'ios/Sources/SA1Views.swift', 'ios/Sources/ModConfigSchema.swift']) {
     const content = fs.readFileSync(file, 'utf8');

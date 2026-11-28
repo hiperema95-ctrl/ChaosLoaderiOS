@@ -1,6 +1,7 @@
 import Foundation
+import SwiftUI
 
-enum AppLanguage: String, CaseIterable {
+enum AppLanguage: String, CaseIterable, Identifiable {
     case it
     case en
     case es
@@ -8,10 +9,55 @@ enum AppLanguage: String, CaseIterable {
     case de
     case pt
     case ja
+    case zh
+    case ko
+    case ru
 
-    /// Resolves the app language primarily from the iPhone's selected Region (Settings -> General -> Language & Region -> Region),
-    /// disambiguating multi-lingual regions via the user's preferred language and falling back to preferred language / English.
+    var id: String { rawValue }
+
+    var nativeDisplayName: String {
+        switch self {
+        case .it: return "Italiano"
+        case .en: return "English"
+        case .es: return "Español"
+        case .fr: return "Français"
+        case .de: return "Deutsch"
+        case .pt: return "Português"
+        case .ja: return "日本語"
+        case .zh: return "中文"
+        case .ko: return "한국어"
+        case .ru: return "Русский"
+        }
+    }
+
+    var flagEmoji: String {
+        switch self {
+        case .it: return "🇮🇹"
+        case .en: return "🇬🇧"
+        case .es: return "🇪🇸"
+        case .fr: return "🇫🇷"
+        case .de: return "🇩🇪"
+        case .pt: return "🇧🇷"
+        case .ja: return "🇯🇵"
+        case .zh: return "🇨🇳"
+        case .ko: return "🇰🇷"
+        case .ru: return "🇷🇺"
+        }
+    }
+
+    static let overrideDefaultsKey = "chaosloaderios_language_override"
+
+    /// Resolves the app language using any explicit user override first, otherwise automatically from the iPhone's selected Region & Language.
     static var current: AppLanguage {
+        if let saved = UserDefaults.standard.string(forKey: overrideDefaultsKey),
+           saved != "auto",
+           let explicit = AppLanguage(rawValue: saved) {
+            return explicit
+        }
+        return systemDefault
+    }
+
+    static var systemDefault: AppLanguage {
         let locale = Locale.autoupdatingCurrent
         let preferredLang = (Locale.preferredLanguages.first ?? locale.language.languageCode?.identifier ?? "en")
             .lowercased()
@@ -33,6 +79,12 @@ enum AppLanguage: String, CaseIterable {
                 return .pt
             case "JP":
                 return .ja
+            case "CN", "TW", "HK", "MO":
+                return .zh
+            case "KR":
+                return .ko
+            case "RU", "BY", "KZ":
+                return .ru
             case "CH":
                 if preferredLang == "it" { return .it }
                 if preferredLang == "fr" { return .fr }
@@ -60,8 +112,36 @@ enum AppLanguage: String, CaseIterable {
         case "de": return .de
         case "pt": return .pt
         case "ja": return .ja
+        case "zh": return .zh
+        case "ko": return .ko
+        case "ru": return .ru
         default: return nil
         }
+    }
+}
+
+@MainActor
+final class LanguageSettings: ObservableObject {
+    static let shared = LanguageSettings()
+
+    /// "auto" for automatic iPhone region/language detection, or an `AppLanguage.rawValue`.
+    @Published var selectedCode: String {
+        didSet {
+            UserDefaults.standard.set(selectedCode, forKey: AppLanguage.overrideDefaultsKey)
+            objectWillChange.send()
+        }
+    }
+
+    var effectiveLanguage: AppLanguage {
+        AppLanguage.current
+    }
+
+    private init() {
+        self.selectedCode = UserDefaults.standard.string(forKey: AppLanguage.overrideDefaultsKey) ?? "auto"
+    }
+
+    func select(_ code: String) {
+        selectedCode = code
     }
 }
 
@@ -73,7 +153,10 @@ enum L10n {
         fr: String? = nil,
         de: String? = nil,
         pt: String? = nil,
-        ja: String? = nil
+        ja: String? = nil,
+        zh: String? = nil,
+        ko: String? = nil,
+        ru: String? = nil
     ) -> String {
         switch AppLanguage.current {
         case .it: return it
@@ -83,15 +166,18 @@ enum L10n {
         case .de: return de ?? en
         case .pt: return pt ?? en
         case .ja: return ja ?? en
+        case .zh: return zh ?? en
+        case .ko: return ko ?? en
+        case .ru: return ru ?? en
         }
     }
 
     // MARK: - Navigation & Headers
     static var gameSelectHeader: String {
-        pick(it: "GAME SELECT", en: "GAME SELECT", es: "SELECCIONAR JUEGO", fr: "CHOIX DU JEU", de: "SPIELAUSWAHL", pt: "SELECIONAR JOGO", ja: "ゲーム選択")
+        pick(it: "GAME SELECT", en: "GAME SELECT", es: "SELECCIONAR JUEGO", fr: "CHOIX DU JEU", de: "SPIELAUSWAHL", pt: "SELECIONAR JOGO", ja: "ゲーム選択", zh: "选择游戏", ko: "게임 선택", ru: "ВЫБОР ИГРЫ")
     }
     static var chooseGame: String {
-        pick(it: "SCEGLI GIOCO", en: "CHOOSE GAME", es: "ELIGE UN JUEGO", fr: "CHOISIR UN JEU", de: "SPIEL WÄHLEN", pt: "ESCOLHER JOGO", ja: "ゲームを選択")
+        pick(it: "SCEGLI GIOCO", en: "CHOOSE GAME", es: "ELIGE UN JUEGO", fr: "CHOISIR UN JEU", de: "SPIEL WÄHLEN", pt: "ESCOLHER JOGO", ja: "ゲームを選択", zh: "选择游戏", ko: "게임 선택", ru: "ВЫБЕРИТЕ ИГРУ")
     }
     static var edgyMenuHeader: String {
         pick(it: "EDGYIOS MENU", en: "EDGYIOS MENU", es: "MENÚ EDGYIOS", fr: "MENU EDGYIOS", de: "EDGYIOS-MENÜ", pt: "MENU EDGYIOS", ja: "EDGYIOS メニュー")
@@ -199,7 +285,10 @@ enum L10n {
             fr: "Cheat (\(activeCount) actifs)",
             de: "Cheat (\(activeCount) aktiv)",
             pt: "Cheat (\(activeCount) ativos)",
-            ja: "チート (\(activeCount) 有効)"
+            ja: "チート (\(activeCount) 有効)",
+            zh: "作弊码 (\(activeCount) 已启用)",
+            ko: "치트 (\(activeCount) 활성)",
+            ru: "Читы (\(activeCount) актив.)"
         )
     }
     static var modIniOk: String { "mod.ini ✓" }
@@ -519,7 +608,248 @@ enum L10n {
             fr: "Un téléchargement est déjà en cours. Patientez jusqu'à la fin.",
             de: "Ein Download läuft bereits. Bitte warte bis zum Abschluss.",
             pt: "Já existe um download em andamento. Aguarde a conclusão.",
-            ja: "すでにダウンロードが進行中です。完了までお待ちください。"
+            ja: "すでにダウンロードが進行中です。完了までお待ちください。",
+            zh: "已有下载正在进行，请等待完成。",
+            ko: "이미 다운로드가 진행 중입니다. 완료될 때까지 기다려 주세요.",
+            ru: "Загрузка уже выполняется. Дождитесь её завершения."
+        )
+    }
+    static var cancelDownloadBtn: String {
+        pick(
+            it: "Annulla",
+            en: "Cancel",
+            es: "Cancelar",
+            fr: "Annuler",
+            de: "Abbrechen",
+            pt: "Cancelar",
+            ja: "キャンセル",
+            zh: "取消",
+            ko: "취소",
+            ru: "Отмена"
+        )
+    }
+    static var languageTitle: String {
+        pick(
+            it: "Lingua",
+            en: "Language",
+            es: "Idioma",
+            fr: "Langue",
+            de: "Sprache",
+            pt: "Idioma",
+            ja: "言語",
+            zh: "语言",
+            ko: "언어",
+            ru: "Язык"
+        )
+    }
+    static var languageAuto: String {
+        pick(
+            it: "Automatica (Dispositivo)",
+            en: "Automatic (Device)",
+            es: "Automático (Dispositivo)",
+            fr: "Automatique (Appareil)",
+            de: "Automatisch (Gerät)",
+            pt: "Automático (Dispositivo)",
+            ja: "自動（デバイス設定）",
+            zh: "自动（跟随系统）",
+            ko: "자동 (기기 설정)",
+            ru: "Авто (Устройство)"
+        )
+    }
+    static var creditsBtn: String {
+        pick(
+            it: "Crediti del Progetto",
+            en: "Project Credits",
+            es: "Créditos del Proyecto",
+            fr: "Crédits du Projet",
+            de: "Projekt-Credits",
+            pt: "Créditos do Projeto",
+            ja: "プロジェクトクレジット",
+            zh: "项目致谢",
+            ko: "프로젝트 크레딧",
+            ru: "О проекте и авторах"
+        )
+    }
+    static var creditsTitle: String {
+        pick(
+            it: "Crediti",
+            en: "Credits",
+            es: "Créditos",
+            fr: "Crédits",
+            de: "Credits",
+            pt: "Créditos",
+            ja: "クレジット",
+            zh: "致谢",
+            ko: "크레딧",
+            ru: "Авторы"
+        )
+    }
+    static var creditsHowBuiltTitle: String {
+        pick(
+            it: "Come è stato sviluppato",
+            en: "How It Was Built",
+            es: "Cómo se desarrolló",
+            fr: "Développement",
+            de: "Entwicklung",
+            pt: "Como foi desenvolvido",
+            ja: "開発構成",
+            zh: "开发方式",
+            ko: "개발 방식",
+            ru: "Как создавалось"
+        )
+    }
+    static var creditsHowBuiltBody: String {
+        pick(
+            it: "ChaosLoaderiOS è un'app iOS nativa scritta in SwiftUI e Swift 5.9, generata con XcodeGen e compilata tramite GitHub Actions per l'installazione con Feather e LiveContainer. Integra download in background (URLSession), Dynamic Island tramite ActivityKit/WidgetKit, supporto 1-Click GameBanana (shthrmm:) e configurazione nativa configschema.xml.",
+            en: "ChaosLoaderiOS is a native iOS app written in SwiftUI & Swift 5.9, generated with XcodeGen and built via GitHub Actions for Feather and LiveContainer. It integrates background URLSession downloads, Dynamic Island Live Activities via ActivityKit/WidgetKit, GameBanana 1-Click (shthrmm:) links, and native configschema.xml editing.",
+            es: "ChaosLoaderiOS es una app nativa de iOS escrita en SwiftUI y Swift 5.9, compilada mediante XcodeGen y GitHub Actions para Feather y LiveContainer. Incluye descargas en segundo plano, Dynamic Island con ActivityKit/WidgetKit, soporte 1-Click de GameBanana (shthrmm:) y editor nativo configschema.xml.",
+            fr: "ChaosLoaderiOS est une application iOS native en SwiftUI et Swift 5.9, générée avec XcodeGen et compilée via GitHub Actions pour Feather et LiveContainer. Elle intègre les téléchargements en arrière-plan, Dynamic Island via ActivityKit/WidgetKit, le protocole 1-Click GameBanana (shthrmm:) et l'éditeur configschema.xml.",
+            de: "ChaosLoaderiOS ist eine native iOS-App in SwiftUI & Swift 5.9, erstellt mit XcodeGen und GitHub Actions für Feather und LiveContainer. Sie unterstützt Hintergrund-Downloads, Dynamic Island über ActivityKit/WidgetKit, GameBanana 1-Click (shthrmm:) und configschema.xml.",
+            pt: "ChaosLoaderiOS é um app iOS nativo em SwiftUI e Swift 5.9, compilado com XcodeGen e GitHub Actions para Feather e LiveContainer. Inclui downloads em segundo plano, Dynamic Island via ActivityKit/WidgetKit, 1-Click do GameBanana (shthrmm:) e editor configschema.xml.",
+            ja: "ChaosLoaderiOS は SwiftUI と Swift 5.9 で開発され、XcodeGen と GitHub Actions でビルドされたネイティブ iOS アプリです。バックグラウンドダウンロード、Dynamic Island、GameBanana 1-Click (shthrmm:)、configschema.xml 設定に対応しています。",
+            zh: "ChaosLoaderiOS 是使用 SwiftUI 和 Swift 5.9 开发的原生 iOS 应用，通过 XcodeGen 与 GitHub Actions 构建，支持后台下载、灵动岛实时活动、GameBanana 一键安装 (shthrmm:) 以及原生 configschema.xml 配置。",
+            ko: "ChaosLoaderiOS는 SwiftUI와 Swift 5.9로 제작된 네이티브 iOS 앱으로, XcodeGen과 GitHub Actions로 빌드됩니다. 백그라운드 다운로드, Dynamic Island, GameBanana 1-Click(shthrmm:), configschema.xml 설정을 지원합니다.",
+            ru: "ChaosLoaderiOS — нативное iOS-приложение на SwiftUI и Swift 5.9, собранное через XcodeGen и GitHub Actions для Feather и LiveContainer. Поддерживает фоновую загрузку, Dynamic Island, ссылки 1-Click GameBanana (shthrmm:) и редактор configschema.xml."
+        )
+    }
+    static var creditsReposTitle: String {
+        pick(
+            it: "Repository e Progetti di Riferimento",
+            en: "Repositories & Reference Projects",
+            es: "Repositorios y Proyectos de Referencia",
+            fr: "Dépôts et Projets de Référence",
+            de: "Repositories & Referenzprojekte",
+            pt: "Repositórios e Projetos de Referência",
+            ja: "リポジトリ・参照プロジェクト",
+            zh: "参考仓库与项目",
+            ko: "저장소 및 참조 프로젝트",
+            ru: "Репозитории и базовые проекты"
+        )
+    }
+    static var creditsRepoShadowRecomp: String {
+        pick(
+            it: "Motore EdgyiOS e formato profili ShadowRecomp (profiles.json, Default.json, ModsConfig.toml)",
+            en: "EdgyiOS engine & ShadowRecomp profile format (profiles.json, Default.json, ModsConfig.toml)",
+            es: "Motor EdgyiOS y formato de perfiles ShadowRecomp (profiles.json, Default.json, ModsConfig.toml)",
+            fr: "Moteur EdgyiOS et format de profils ShadowRecomp (profiles.json, Default.json, ModsConfig.toml)",
+            de: "EdgyiOS-Engine & ShadowRecomp-Profilformat (profiles.json, Default.json, ModsConfig.toml)",
+            pt: "Motor EdgyiOS e formato de perfis ShadowRecomp (profiles.json, Default.json, ModsConfig.toml)",
+            ja: "EdgyiOS エンジンおよび ShadowRecomp プロファイル形式 (profiles.json / Default.json / ModsConfig.toml)",
+            zh: "EdgyiOS 引擎与 ShadowRecomp 配置文件格式 (profiles.json、Default.json、ModsConfig.toml)",
+            ko: "EdgyiOS 엔진 및 ShadowRecomp 프로필 형식 (profiles.json, Default.json, ModsConfig.toml)",
+            ru: "Движок EdgyiOS и формат профилей ShadowRecomp (profiles.json, Default.json, ModsConfig.toml)"
+        )
+    }
+    static var creditsRepoSAModManager: String {
+        pick(
+            it: "Standard mod.ini, configschema.xml, config.ini e protocollo 1-Click shthrmm:",
+            en: "mod.ini, configschema.xml, config.ini standard & shthrmm: 1-Click protocol",
+            es: "Estándar mod.ini, configschema.xml, config.ini y protocolo 1-Click shthrmm:",
+            fr: "Standard mod.ini, configschema.xml, config.ini et protocole 1-Click shthrmm:",
+            de: "mod.ini-, configschema.xml-, config.ini-Standard & shthrmm: 1-Click-Protokoll",
+            pt: "Padrão mod.ini, configschema.xml, config.ini e protocolo 1-Click shthrmm:",
+            ja: "mod.ini・configschema.xml・config.ini 規格および shthrmm: 1-Click プロトコル",
+            zh: "mod.ini、configschema.xml、config.ini 标准与 shthrmm: 一键协议",
+            ko: "mod.ini, configschema.xml, config.ini 표준 및 shthrmm: 1-Click 프로토콜",
+            ru: "Стандарты mod.ini, configschema.xml, config.ini и протокол 1-Click shthrmm:"
+        )
+    }
+    static var creditsRepoGameBanana: String {
+        pick(
+            it: "Catalogo live ShadowRecomp (26416), anteprime screenshot e download diretti",
+            en: "Live ShadowRecomp (26416) catalog, screenshot previews & direct downloads",
+            es: "Catálogo en vivo de ShadowRecomp (26416), capturas y descargas directas",
+            fr: "Catalogue en direct ShadowRecomp (26416), aperçus et téléchargements directs",
+            de: "Live-Katalog für ShadowRecomp (26416), Vorschau-Screenshots & Direkt-Downloads",
+            pt: "Catálogo ao vivo ShadowRecomp (26416), capturas de tela e downloads diretos",
+            ja: "ShadowRecomp (26416) ライブカタログ、スクリーンショットプレビュー、直接ダウンロード",
+            zh: "ShadowRecomp (26416) 实时目录、截图预览与直链下载",
+            ko: "ShadowRecomp (26416) 실시간 카탈로그, 스크린샷 미리보기 및 직접 다운로드",
+            ru: "Онлайн-каталог ShadowRecomp (26416), скриншоты и прямые загрузки"
+        )
+    }
+    static var creditsLibrariesTitle: String {
+        pick(
+            it: "Librerie e Tecnologie Utilizzate",
+            en: "Libraries & Technologies Used",
+            es: "Librerías y Tecnologías Utilizadas",
+            fr: "Bibliothèques et Technologies Utilisées",
+            de: "Verwendete Bibliotheken & Technologien",
+            pt: "Bibliotecas e Tecnologias Utilizadas",
+            ja: "使用ライブラリ・技術",
+            zh: "使用的开源库与技术",
+            ko: "사용된 라이브러리 및 기술",
+            ru: "Использованные библиотеки и технологии"
+        )
+    }
+    static var creditsLibPlzma: String {
+        pick(
+            it: "Decompressione nativa archivi .7z (LZMA / LZMA2) su iOS",
+            en: "Native .7z (LZMA / LZMA2) archive decompression on iOS",
+            es: "Descompresión nativa de archivos .7z (LZMA / LZMA2) en iOS",
+            fr: "Décompression native des archives .7z (LZMA / LZMA2) sur iOS",
+            de: "Native .7z-Archiv-Entpackung (LZMA / LZMA2) auf iOS",
+            pt: "Descompressão nativa de arquivos .7z (LZMA / LZMA2) no iOS",
+            ja: "iOS 向けネイティブ .7z (LZMA / LZMA2) 解凍ライブラリ",
+            zh: "iOS 原生 .7z (LZMA / LZMA2) 压缩包解压",
+            ko: "iOS 네이티브 .7z (LZMA / LZMA2) 압축 해제",
+            ru: "Нативная распаковка архивов .7z (LZMA / LZMA2) на iOS"
+        )
+    }
+    static var creditsLibUnrar: String {
+        pick(
+            it: "Decompressione nativa archivi .rar (RAR4 / RAR5) su iOS",
+            en: "Native .rar (RAR4 / RAR5) archive decompression on iOS",
+            es: "Descompresión nativa de archivos .rar (RAR4 / RAR5) en iOS",
+            fr: "Décompression native des archives .rar (RAR4 / RAR5) sur iOS",
+            de: "Native .rar-Archiv-Entpackung (RAR4 / RAR5) auf iOS",
+            pt: "Descompressão nativa de arquivos .rar (RAR4 / RAR5) no iOS",
+            ja: "iOS 向けネイティブ .rar (RAR4 / RAR5) 解凍ライブラリ",
+            zh: "iOS 原生 .rar (RAR4 / RAR5) 压缩包解压",
+            ko: "iOS 네이티브 .rar (RAR4 / RAR5) 압축 해제",
+            ru: "Нативная распаковка архивов .rar (RAR4 / RAR5) на iOS"
+        )
+    }
+    static var creditsLibAppleFrameworks: String {
+        pick(
+            it: "Interfaccia nativa iOS, URLSession in background e Dynamic Island",
+            en: "Native iOS interface, background URLSession & Dynamic Island",
+            es: "Interfaz nativa de iOS, URLSession en segundo plano y Dynamic Island",
+            fr: "Interface iOS native, URLSession en arrière-plan et Dynamic Island",
+            de: "Native iOS-Oberfläche, Hintergrund-URLSession & Dynamic Island",
+            pt: "Interface nativa iOS, URLSession em segundo plano e Dynamic Island",
+            ja: "ネイティブ iOS UI、バックグラウンド URLSession、Dynamic Island",
+            zh: "原生 iOS 界面、后台 URLSession 与灵动岛实时活动",
+            ko: "네이티브 iOS UI, 백그라운드 URLSession 및 Dynamic Island",
+            ru: "Нативный интерфейс iOS, фоновый URLSession и Dynamic Island"
+        )
+    }
+    static var creditsLibBuildTools: String {
+        pick(
+            it: "Audio di sottofondo integrato e compilazione automatizzata IPA",
+            en: "Built-in background audio & automated IPA builds",
+            es: "Audio de fondo integrado y compilación automatizada de IPA",
+            fr: "Musique de fond intégrée et compilation automatisée IPA",
+            de: "Integrierte Hintergrundmusik & automatisierte IPA-Builds",
+            pt: "Áudio de fundo integrado e compilação automatizada de IPA",
+            ja: "内蔵バックグラウンド音楽および自動 IPA ビルド",
+            zh: "内置背景音乐与自动化 IPA 构建流程",
+            ko: "내장 배경 음악 및 자동화된 IPA 빌드",
+            ru: "Встроенная фоновая музыка и автоматическая сборка IPA"
+        )
+    }
+    static var creditsFooter: String {
+        pick(
+            it: "Creato con ❤️ da hiperema",
+            en: "Made with ❤️ by hiperema",
+            es: "Creado con ❤️ por hiperema",
+            fr: "Créé avec ❤️ par hiperema",
+            de: "Mit ❤️ erstellt von hiperema",
+            pt: "Criado com ❤️ por hiperema",
+            ja: "hiperema が ❤️ を込めて制作",
+            zh: "由 hiperema 用 ❤️ 打造",
+            ko: "hiperema가 ❤️를 담아 제작",
+            ru: "Создано с ❤️ от hiperema"
         )
     }
 

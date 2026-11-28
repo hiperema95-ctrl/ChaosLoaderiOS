@@ -3,21 +3,72 @@ import UniformTypeIdentifiers
 
 struct SA1RootContainerView: View {
     @EnvironmentObject var store: ModManagerStore
+    @ObservedObject private var languageSettings = LanguageSettings.shared
+    @State private var showLanguageSheet = false
+    @State private var edgeSwipeProgress: CGFloat = 0
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .leading) {
             Sonic06ChevronBackground()
 
-            switch store.flowStep {
-            case .gameSelect:
-                Sonic06GameSelectScreen()
-            case .hub:
-                Sonic06HubScreen()
-            case .installedMods:
-                InstalledModsScreen()
-            case .catalog:
-                GameBananaScreen()
+            Group {
+                switch store.flowStep {
+                case .gameSelect:
+                    Sonic06GameSelectScreen(onOpenLanguage: { showLanguageSheet = true })
+                case .installedMods:
+                    InstalledModsScreen(onOpenLanguage: { showLanguageSheet = true })
+                case .catalog:
+                    GameBananaScreen(onOpenLanguage: { showLanguageSheet = true })
+                }
             }
+            .id(languageSettings.selectedCode)
+
+            if store.flowStep != .gameSelect && edgeSwipeProgress > 0.08 {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.left")
+                        .font(.headline.weight(.black))
+                        .foregroundColor(SA1Palette.cyanGlow)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 16)
+                .background(SA1Palette.abyss.opacity(0.92))
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(SA1Palette.cyanGlow.opacity(0.75), lineWidth: 1.5))
+                .shadow(color: .black.opacity(0.6), radius: 8, x: 2)
+                .padding(.leading, 8 + edgeSwipeProgress * 18)
+                .opacity(Double(min(1.0, edgeSwipeProgress * 1.4)))
+                .allowsHitTesting(false)
+            }
+        }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24, coordinateSpace: .local)
+                .onChanged { value in
+                    guard store.flowStep != .gameSelect else { return }
+                    if value.startLocation.x < 85
+                        && value.translation.width > 12
+                        && abs(value.translation.width) > abs(value.translation.height) * 1.4 {
+                        edgeSwipeProgress = min(1.0, value.translation.width / 90.0)
+                    }
+                }
+                .onEnded { value in
+                    guard store.flowStep != .gameSelect else { return }
+                    let shouldGoBack = value.startLocation.x < 85
+                        && value.translation.width > 75
+                        && abs(value.translation.width) > abs(value.translation.height) * 1.4
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        edgeSwipeProgress = 0
+                        if shouldGoBack {
+                            SA1Feedback.move()
+                            store.flowStep = .gameSelect
+                        }
+                    }
+                }
+        )
+        .onChange(of: languageSettings.selectedCode) { _, _ in
+            store.refreshLocalizedCodes()
+        }
+        .sheet(isPresented: $showLanguageSheet) {
+            LanguageAndCreditsSheet()
         }
         .alert(L10n.savedAlertTitle, isPresented: $store.showSaveConfirmation) {
             Button(L10n.exportToEdgyiOS) {
@@ -53,54 +104,7 @@ private struct Sonic06ChromeFooter: View {
     }
 }
 
-private struct Sonic06MenuRowButton: View {
-    let title: String
-    let isHighlighted: Bool
-    let action: () -> Void
 
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                if isHighlighted {
-                    Text(">>>")
-                        .font(.system(.callout, design: .monospaced).weight(.black))
-                        .foregroundColor(SA1Palette.cyanGlow)
-                } else {
-                    Color.clear.frame(width: 30, height: 1)
-                }
-
-                Text(title)
-                    .font(.system(.subheadline, design: .rounded).weight(.heavy))
-                    .tracking(1.1)
-                    .foregroundColor(.white)
-                    .shadow(color: .black.opacity(0.75), radius: 2, y: 1)
-
-                Spacer()
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 15)
-            .background(
-                Group {
-                    if isHighlighted {
-                        LinearGradient(
-                            colors: [Color.black.opacity(0.92), SA1Palette.abyss.opacity(0.85), Color.clear],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    } else {
-                        Color.black.opacity(0.32)
-                    }
-                }
-            )
-            .clipShape(SA1BevelShape(slant: 10))
-            .overlay(
-                SA1BevelShape(slant: 10)
-                    .stroke(isHighlighted ? SA1Palette.cyanGlow.opacity(0.55) : Color.white.opacity(0.12), lineWidth: 1)
-            )
-        }
-        .buttonStyle(.plain)
-    }
-}
 
 private struct EdgyLogoImage: View {
     let size: CGFloat
@@ -132,36 +136,15 @@ private struct EdgyLogoImage: View {
     }
 }
 
-private struct EdgyLogoHeaderCard: View {
-    let subtitle: String
-
-    var body: some View {
-        HStack(spacing: 14) {
-            EdgyLogoImage(size: 64, cornerRadius: 14)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text("EDGYIOS")
-                    .font(.system(size: 26, weight: .black, design: .rounded))
-                    .tracking(2)
-                    .foregroundColor(.white)
-                    .shadow(color: .black.opacity(0.7), radius: 3, y: 1)
-                Text(subtitle)
-                    .font(.caption.weight(.semibold))
-                    .foregroundColor(SA1Palette.mutedSky)
-                    .lineLimit(2)
-            }
-        }
-    }
-}
-
-// MARK: - STEP 1: GAME SELECT (Clean, no pre-selected EdgyiOS top header, no bottom description bar)
+// MARK: - STEP 1: GAME SELECT (Jumps directly into EdgyiOS Mod Manager)
 
 struct Sonic06GameSelectScreen: View {
     @EnvironmentObject var store: ModManagerStore
+    let onOpenLanguage: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            Sonic06HeaderChrome(title: L10n.gameSelectHeader)
+            Sonic06HeaderChrome(title: L10n.gameSelectHeader, onOpenLanguage: onOpenLanguage)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
@@ -222,62 +205,12 @@ struct Sonic06GameSelectScreen: View {
     }
 }
 
-// MARK: - STEP 2: EDGYIOS MENU (Direct Persistent Area, 2 Clean Options, No Disk Banner / No Backup Card)
-
-struct Sonic06HubScreen: View {
-    @EnvironmentObject var store: ModManagerStore
-    @State private var selectedIndex: Int = 0
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Sonic06HeaderChrome(title: L10n.edgyMenuHeader)
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    HStack {
-                        Button {
-                            SA1Feedback.move()
-                            store.flowStep = .gameSelect
-                        } label: {
-                            Label(L10n.gamesBack, systemImage: "chevron.left")
-                                .font(.caption.weight(.bold))
-                                .foregroundColor(SA1Palette.cyanGlow)
-                        }
-                        Spacer()
-                        Text(L10n.activeModsCounter(enabled: store.mods.filter(\.enabled).count, total: store.mods.count))
-                            .font(.system(.caption, design: .monospaced).weight(.semibold))
-                            .foregroundColor(SA1Palette.mutedSky)
-                    }
-
-                    EdgyLogoHeaderCard(subtitle: "Shadow The Hedgehog Recompiled · iOS")
-
-                    VStack(spacing: 10) {
-                        Sonic06MenuRowButton(title: L10n.installedModsMenu, isHighlighted: selectedIndex == 0) {
-                            selectedIndex = 0
-                            SA1Feedback.confirm()
-                            store.flowStep = .installedMods
-                        }
-
-                        Sonic06MenuRowButton(title: L10n.modCatalogMenu, isHighlighted: selectedIndex == 1) {
-                            selectedIndex = 1
-                            SA1Feedback.confirm()
-                            store.flowStep = .catalog
-                        }
-                    }
-                }
-                .padding(20)
-            }
-
-            Sonic06ChromeFooter()
-        }
-    }
-}
-
-// MARK: - Shared Crimson Navigation Strip (Clean: Brand + Audio + Save only — NO MENU / CATALOGO clutter)
+// MARK: - Shared Crimson Navigation Strip (Brand + Language + Audio + Save)
 
 private struct Sonic06SubNavBar: View {
     let hasUnsavedChanges: Bool
     let onBrandTap: () -> Void
+    let onOpenLanguage: () -> Void
     let onSave: () -> Void
     @ObservedObject private var bgm = SA1BackgroundMusic.shared
 
@@ -290,7 +223,7 @@ private struct Sonic06SubNavBar: View {
             )
             .frame(height: 8)
 
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Button(action: onBrandTap) {
                     HStack(spacing: 8) {
                         EdgyLogoImage(size: 28, cornerRadius: 7)
@@ -304,6 +237,19 @@ private struct Sonic06SubNavBar: View {
                 .buttonStyle(.plain)
 
                 Spacer()
+
+                Button {
+                    SA1Feedback.move()
+                    onOpenLanguage()
+                } label: {
+                    Image(systemName: "globe")
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(.white)
+                        .frame(width: 34, height: 32)
+                        .background(Color.black.opacity(0.32))
+                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                }
+                .buttonStyle(.plain)
 
                 Button {
                     bgm.toggleMute()
@@ -402,6 +348,7 @@ private struct Sonic06BottomTabBar: View {
 
 struct InstalledModsScreen: View {
     @EnvironmentObject var store: ModManagerStore
+    let onOpenLanguage: () -> Void
     @State private var showModImporter = false
     @State private var showCodes = false
     @State private var configuringMod: InstalledModRecord?
@@ -420,17 +367,20 @@ struct InstalledModsScreen: View {
                 hasUnsavedChanges: store.hasUnsavedChanges,
                 onBrandTap: {
                     SA1Feedback.move()
-                    store.flowStep = .hub
+                    store.flowStep = .gameSelect
                 },
+                onOpenLanguage: onOpenLanguage,
                 onSave: {
                     store.saveChanges()
                 }
             )
 
             if let dl = store.downloadProgress {
-                GameBananaDownloadBanner(progress: dl) {
-                    store.downloadProgress = nil
-                }
+                GameBananaDownloadBanner(
+                    progress: dl,
+                    onCancel: { store.cancelActiveDownload() },
+                    onDismiss: { store.downloadProgress = nil }
+                )
             }
 
             if store.hasUnsavedChanges {
@@ -864,6 +814,7 @@ private struct ShadowCodeRow: View {
 
 struct GameBananaScreen: View {
     @EnvironmentObject var store: ModManagerStore
+    let onOpenLanguage: () -> Void
     @State private var searchText = ""
     @State private var selectedDetail: GBModDetail?
 
@@ -873,17 +824,20 @@ struct GameBananaScreen: View {
                 hasUnsavedChanges: store.hasUnsavedChanges,
                 onBrandTap: {
                     SA1Feedback.move()
-                    store.flowStep = .hub
+                    store.flowStep = .gameSelect
                 },
+                onOpenLanguage: onOpenLanguage,
                 onSave: {
                     store.saveChanges()
                 }
             )
 
             if let dl = store.downloadProgress {
-                GameBananaDownloadBanner(progress: dl) {
-                    store.downloadProgress = nil
-                }
+                GameBananaDownloadBanner(
+                    progress: dl,
+                    onCancel: { store.cancelActiveDownload() },
+                    onDismiss: { store.downloadProgress = nil }
+                )
             }
 
             ScrollView {
@@ -1010,6 +964,7 @@ struct GameBananaScreen: View {
 
 private struct GameBananaDownloadBanner: View {
     let progress: DownloadProgressInfo
+    let onCancel: () -> Void
     let onDismiss: () -> Void
 
     private var accentColor: Color {
@@ -1054,6 +1009,25 @@ private struct GameBananaDownloadBanner: View {
                     Button(L10n.close, action: onDismiss)
                         .font(.caption2.weight(.bold))
                         .foregroundColor(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color.white.opacity(0.14))
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                } else {
+                    Button(action: onCancel) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.caption)
+                            Text(L10n.cancelDownloadBtn)
+                                .font(.caption2.weight(.bold))
+                        }
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(SA1Palette.crimsonLight.opacity(0.88))
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -1304,3 +1278,206 @@ private struct ModDetailSheet: View {
         }
     }
 }
+
+// MARK: - Language Selector & Project Credits Sheet
+
+private struct LanguageAndCreditsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var languageSettings = LanguageSettings.shared
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(spacing: 8) {
+                        languageOptionRow(
+                            code: "auto",
+                            flag: "🌐",
+                            label: L10n.languageAuto,
+                            subtitle: AppLanguage.systemDefault.nativeDisplayName
+                        )
+
+                        ForEach(AppLanguage.allCases) { lang in
+                            languageOptionRow(
+                                code: lang.rawValue,
+                                flag: lang.flagEmoji,
+                                label: lang.nativeDisplayName,
+                                subtitle: nil
+                            )
+                        }
+                    }
+                    .padding(14)
+                    .sa1Panel()
+                }
+                .padding(16)
+            }
+            .background(SA1Palette.abyss.ignoresSafeArea())
+            .safeAreaInset(edge: .bottom) {
+                NavigationLink {
+                    ProjectCreditsView()
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "info.circle.fill")
+                            .font(.title3.weight(.bold))
+                            .foregroundColor(SA1Palette.cyanGlow)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L10n.creditsBtn)
+                                .font(.headline.weight(.bold))
+                                .foregroundColor(.white)
+                            Text("ChaosLoaderiOS v1.0.0 · hiperema")
+                                .font(.caption)
+                                .foregroundColor(SA1Palette.mutedSky)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.bold))
+                            .foregroundColor(SA1Palette.cyanGlow)
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .sa1Panel()
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 12)
+                .background(SA1Palette.abyss.opacity(0.96))
+            }
+            .navigationTitle(L10n.languageTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(L10n.close) {
+                        dismiss()
+                    }
+                    .foregroundColor(SA1Palette.cyanGlow)
+                }
+            }
+        }
+    }
+
+    private func languageOptionRow(code: String, flag: String, label: String, subtitle: String?) -> some View {
+        let isSelected = languageSettings.selectedCode == code
+        return Button {
+            SA1Feedback.move()
+            languageSettings.select(code)
+        } label: {
+            HStack(spacing: 12) {
+                Text(flag)
+                    .font(.title3)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(label)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundColor(.white)
+                    if let subtitle = subtitle {
+                        Text(subtitle)
+                            .font(.caption2)
+                            .foregroundColor(SA1Palette.mutedSky)
+                    }
+                }
+                Spacer()
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.body.weight(.bold))
+                        .foregroundColor(SA1Palette.emerald)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(isSelected ? SA1Palette.deepCobalt.opacity(0.65) : Color.black.opacity(0.24))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(isSelected ? SA1Palette.cyanGlow.opacity(0.65) : Color.white.opacity(0.08), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct ProjectCreditsView: View {
+    @ObservedObject private var languageSettings = LanguageSettings.shared
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(spacing: 8) {
+                    Image(systemName: "diamond.fill")
+                        .font(.system(size: 38))
+                        .foregroundColor(SA1Palette.emerald)
+                    Text("ChaosLoaderiOS")
+                        .font(.system(.title2, design: .rounded).weight(.black))
+                        .foregroundColor(.white)
+                    Text("v1.0.0 · com.hiperema.chaosloader.ios")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundColor(SA1Palette.cyanGlow)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(18)
+                .sa1Panel()
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L10n.creditsHowBuiltTitle)
+                        .font(.headline.weight(.bold))
+                        .foregroundColor(.white)
+                    Text(L10n.creditsHowBuiltBody)
+                        .font(.subheadline)
+                        .foregroundColor(SA1Palette.mutedSky)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .sa1Panel()
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(L10n.creditsReposTitle)
+                        .font(.headline.weight(.bold))
+                        .foregroundColor(.white)
+                    creditItem(title: "FoxWorkshop / ShadowRecomp", detail: L10n.creditsRepoShadowRecomp)
+                    creditItem(title: "X-Hax / SA-Mod-Manager", detail: L10n.creditsRepoSAModManager)
+                    creditItem(title: "GameBanana API v11", detail: L10n.creditsRepoGameBanana)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .sa1Panel()
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(L10n.creditsLibrariesTitle)
+                        .font(.headline.weight(.bold))
+                        .foregroundColor(.white)
+                    creditItem(title: "OlehKulykov / PLzmaSDK", detail: L10n.creditsLibPlzma)
+                    creditItem(title: "mtgto / Unrar.swift", detail: L10n.creditsLibUnrar)
+                    creditItem(title: "SwiftUI · ActivityKit · WidgetKit", detail: L10n.creditsLibAppleFrameworks)
+                    creditItem(title: "AVFoundation · XcodeGen · GitHub Actions", detail: L10n.creditsLibBuildTools)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .sa1Panel()
+
+                Text(L10n.creditsFooter)
+                    .font(.system(.headline, design: .rounded).weight(.black))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+                    .sa1Panel()
+            }
+            .padding(16)
+            .id(languageSettings.selectedCode)
+        }
+        .background(SA1Palette.abyss.ignoresSafeArea())
+        .navigationTitle(L10n.creditsTitle)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func creditItem(title: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(.subheadline, design: .monospaced).weight(.bold))
+                .foregroundColor(SA1Palette.cyanGlow)
+            Text(detail)
+                .font(.caption)
+                .foregroundColor(SA1Palette.mutedSky)
+        }
+        .padding(.vertical, 2)
+    }
+}
+

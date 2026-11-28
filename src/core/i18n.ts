@@ -1,4 +1,20 @@
-export type SupportedLang = 'it' | 'en' | 'es' | 'fr' | 'de' | 'pt' | 'ja';
+export type SupportedLang = 'it' | 'en' | 'es' | 'fr' | 'de' | 'pt' | 'ja' | 'zh' | 'ko' | 'ru';
+export type LanguagePreference = 'auto' | SupportedLang;
+
+export const LANGUAGE_STORAGE_KEY = 'chaosloaderios_language_override';
+
+export const LANGUAGE_OPTIONS: ReadonlyArray<{code: SupportedLang; flag: string; label: string}> = [
+  {code: 'it', flag: '🇮🇹', label: 'Italiano'},
+  {code: 'en', flag: '🇬🇧', label: 'English'},
+  {code: 'es', flag: '🇪🇸', label: 'Español'},
+  {code: 'fr', flag: '🇫🇷', label: 'Français'},
+  {code: 'de', flag: '🇩🇪', label: 'Deutsch'},
+  {code: 'pt', flag: '🇧🇷', label: 'Português'},
+  {code: 'ja', flag: '🇯🇵', label: '日本語'},
+  {code: 'zh', flag: '🇨🇳', label: '中文'},
+  {code: 'ko', flag: '🇰🇷', label: '한국어'},
+  {code: 'ru', flag: '🇷🇺', label: 'Русский'},
+];
 
 const REGION_TO_LANG: Record<string, SupportedLang> = {
   IT: 'it',
@@ -20,6 +36,14 @@ const REGION_TO_LANG: Record<string, SupportedLang> = {
   BR: 'pt',
   PT: 'pt',
   JP: 'ja',
+  CN: 'zh',
+  TW: 'zh',
+  HK: 'zh',
+  MO: 'zh',
+  KR: 'ko',
+  RU: 'ru',
+  BY: 'ru',
+  KZ: 'ru',
   US: 'en',
   GB: 'en',
   AU: 'en',
@@ -27,7 +51,7 @@ const REGION_TO_LANG: Record<string, SupportedLang> = {
   IE: 'en',
 };
 
-const LANG_CODES: ReadonlySet<string> = new Set(['it', 'en', 'es', 'fr', 'de', 'pt', 'ja']);
+const LANG_CODES: ReadonlySet<string> = new Set(['it', 'en', 'es', 'fr', 'de', 'pt', 'ja', 'zh', 'ko', 'ru']);
 
 export function resolveLanguageFromLocale(localeTag: string): SupportedLang {
   const cleaned = localeTag.trim();
@@ -54,8 +78,36 @@ export function resolveLanguageFromLocale(localeTag: string): SupportedLang {
   return 'en';
 }
 
+export function getLanguagePreference(): LanguagePreference {
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = window.localStorage.getItem(LANGUAGE_STORAGE_KEY)?.toLowerCase();
+      if (saved && saved !== 'auto' && LANG_CODES.has(saved)) {
+        return saved as SupportedLang;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return 'auto';
+}
+
+export function setLanguagePreference(pref: LanguagePreference): void {
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(LANGUAGE_STORAGE_KEY, pref);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+}
+
 export function getAppLanguage(): SupportedLang {
   if (typeof window !== 'undefined') {
+    const pref = getLanguagePreference();
+    if (pref !== 'auto') {
+      return pref;
+    }
     const queryLang = new URLSearchParams(window.location.search).get('lang')?.toLowerCase();
     if (queryLang && LANG_CODES.has(queryLang)) {
       return queryLang as SupportedLang;
@@ -138,6 +190,23 @@ export interface WebTranslations {
   exportZipBtn: string;
   preparingZipBtn: string;
   offlineBanner: string;
+  cancelDownloadBtn: string;
+  languageTitle: string;
+  languageAuto: string;
+  creditsBtn: string;
+  creditsTitle: string;
+  creditsHowBuiltTitle: string;
+  creditsHowBuiltBody: string;
+  creditsReposTitle: string;
+  creditsRepoShadowRecomp: string;
+  creditsRepoSAModManager: string;
+  creditsRepoGameBanana: string;
+  creditsLibrariesTitle: string;
+  creditsLibPlzma: string;
+  creditsLibUnrar: string;
+  creditsLibAppleFrameworks: string;
+  creditsLibBuildTools: string;
+  creditsFooter: string;
 }
 
 const IT: WebTranslations = {
@@ -207,6 +276,24 @@ const IT: WebTranslations = {
   exportZipBtn: 'Esporta ZIP per File iOS',
   preparingZipBtn: 'Preparazione ZIP...',
   offlineBanner: 'Modalità offline — Dati locali e catalogo in cache attivi.',
+  cancelDownloadBtn: 'Annulla',
+  languageTitle: 'Lingua',
+  languageAuto: 'Automatica (Dispositivo)',
+  creditsBtn: 'Crediti del Progetto',
+  creditsTitle: 'Crediti',
+  creditsHowBuiltTitle: 'Come è stato sviluppato',
+  creditsHowBuiltBody:
+    "ChaosLoaderiOS è un'app iOS nativa scritta in SwiftUI e Swift 5.9, generata con XcodeGen e compilata tramite GitHub Actions per Feather e LiveContainer. Integra download in background (URLSession), Dynamic Island (ActivityKit/WidgetKit), 1-Click GameBanana (shthrmm:) ed editor nativo configschema.xml.",
+  creditsReposTitle: 'Repository e Progetti di Riferimento',
+  creditsRepoShadowRecomp: 'Motore EdgyiOS e formato profili ShadowRecomp (profiles.json, Default.json, ModsConfig.toml)',
+  creditsRepoSAModManager: 'Standard mod.ini, configschema.xml, config.ini e protocollo 1-Click shthrmm:',
+  creditsRepoGameBanana: 'Catalogo live ShadowRecomp (26416), anteprime screenshot e download diretti',
+  creditsLibrariesTitle: 'Librerie e Tecnologie Utilizzate',
+  creditsLibPlzma: 'Decompressione nativa archivi .7z (LZMA / LZMA2) su iOS',
+  creditsLibUnrar: 'Decompressione nativa archivi .rar (RAR4 / RAR5) su iOS',
+  creditsLibAppleFrameworks: 'Interfaccia nativa iOS, URLSession in background e Dynamic Island',
+  creditsLibBuildTools: 'Audio di sottofondo integrato e compilazione automatizzata IPA',
+  creditsFooter: 'Creato con ❤️ da hiperema',
 };
 
 const EN: WebTranslations = {
@@ -276,6 +363,24 @@ const EN: WebTranslations = {
   exportZipBtn: 'Export ZIP for iOS Files',
   preparingZipBtn: 'Preparing ZIP...',
   offlineBanner: 'Offline mode — Local data and cached catalog active.',
+  cancelDownloadBtn: 'Cancel',
+  languageTitle: 'Language',
+  languageAuto: 'Automatic (Device)',
+  creditsBtn: 'Project Credits',
+  creditsTitle: 'Credits',
+  creditsHowBuiltTitle: 'How It Was Built',
+  creditsHowBuiltBody:
+    'ChaosLoaderiOS is a native iOS app written in SwiftUI & Swift 5.9, generated with XcodeGen and built via GitHub Actions for Feather and LiveContainer. It integrates background URLSession downloads, Dynamic Island Live Activities via ActivityKit/WidgetKit, GameBanana 1-Click (shthrmm:) links, and native configschema.xml editing.',
+  creditsReposTitle: 'Repositories & Reference Projects',
+  creditsRepoShadowRecomp: 'EdgyiOS engine & ShadowRecomp profile format (profiles.json, Default.json, ModsConfig.toml)',
+  creditsRepoSAModManager: 'mod.ini, configschema.xml, config.ini standard & shthrmm: 1-Click protocol',
+  creditsRepoGameBanana: 'Live ShadowRecomp (26416) catalog, screenshot previews & direct downloads',
+  creditsLibrariesTitle: 'Libraries & Technologies Used',
+  creditsLibPlzma: 'Native .7z (LZMA / LZMA2) archive decompression on iOS',
+  creditsLibUnrar: 'Native .rar (RAR4 / RAR5) archive decompression on iOS',
+  creditsLibAppleFrameworks: 'Native iOS interface, background URLSession & Dynamic Island',
+  creditsLibBuildTools: 'Built-in background audio & automated IPA builds',
+  creditsFooter: 'Made with ❤️ by hiperema',
 };
 
 const ES: WebTranslations = {
@@ -301,6 +406,24 @@ const ES: WebTranslations = {
   reinstallBtn: 'Reinstalar',
   detailsBtn: 'Detalles',
   downloadAndInstallBtn: 'Descargar e Instalar',
+  cancelDownloadBtn: 'Cancelar',
+  languageTitle: 'Idioma',
+  languageAuto: 'Automático (Dispositivo)',
+  creditsBtn: 'Créditos del Proyecto',
+  creditsTitle: 'Créditos',
+  creditsHowBuiltTitle: 'Cómo se desarrolló',
+  creditsHowBuiltBody:
+    'ChaosLoaderiOS es una app nativa de iOS escrita en SwiftUI y Swift 5.9, generada con XcodeGen y compilada mediante GitHub Actions para Feather y LiveContainer. Integra descargas en segundo plano (URLSession), Dynamic Island con ActivityKit/WidgetKit, 1-Click de GameBanana (shthrmm:) y editor nativo configschema.xml.',
+  creditsReposTitle: 'Repositorios y Proyectos de Referencia',
+  creditsRepoShadowRecomp: 'Motor EdgyiOS y formato de perfiles ShadowRecomp (profiles.json, Default.json, ModsConfig.toml)',
+  creditsRepoSAModManager: 'Estándar mod.ini, configschema.xml, config.ini y protocolo 1-Click shthrmm:',
+  creditsRepoGameBanana: 'Catálogo en vivo de ShadowRecomp (26416), capturas y descargas directas',
+  creditsLibrariesTitle: 'Librerías y Tecnologías Utilizadas',
+  creditsLibPlzma: 'Descompresión nativa de archivos .7z (LZMA / LZMA2) en iOS',
+  creditsLibUnrar: 'Descompresión nativa de archivos .rar (RAR4 / RAR5) en iOS',
+  creditsLibAppleFrameworks: 'Interfaz nativa de iOS, URLSession en segundo plano y Dynamic Island',
+  creditsLibBuildTools: 'Audio de fondo integrado y compilación automatizada de IPA',
+  creditsFooter: 'Creado con ❤️ por hiperema',
 };
 
 const FR: WebTranslations = {
@@ -326,6 +449,24 @@ const FR: WebTranslations = {
   reinstallBtn: 'Réinstaller',
   detailsBtn: 'Détails',
   downloadAndInstallBtn: 'Télécharger & Installer',
+  cancelDownloadBtn: 'Annuler',
+  languageTitle: 'Langue',
+  languageAuto: 'Automatique (Appareil)',
+  creditsBtn: 'Crédits du Projet',
+  creditsTitle: 'Crédits',
+  creditsHowBuiltTitle: 'Développement',
+  creditsHowBuiltBody:
+    "ChaosLoaderiOS est une application iOS native écrite en SwiftUI et Swift 5.9, générée avec XcodeGen et compilée via GitHub Actions pour Feather et LiveContainer. Elle intègre les téléchargements en arrière-plan (URLSession), Dynamic Island via ActivityKit/WidgetKit, le protocole 1-Click GameBanana (shthrmm:) et l'éditeur natif configschema.xml.",
+  creditsReposTitle: 'Dépôts et Projets de Référence',
+  creditsRepoShadowRecomp: 'Moteur EdgyiOS et format de profils ShadowRecomp (profiles.json, Default.json, ModsConfig.toml)',
+  creditsRepoSAModManager: 'Standard mod.ini, configschema.xml, config.ini et protocole 1-Click shthrmm:',
+  creditsRepoGameBanana: 'Catalogue en direct ShadowRecomp (26416), aperçus et téléchargements directs',
+  creditsLibrariesTitle: 'Bibliothèques et Technologies Utilisées',
+  creditsLibPlzma: 'Décompression native des archives .7z (LZMA / LZMA2) sur iOS',
+  creditsLibUnrar: 'Décompression native des archives .rar (RAR4 / RAR5) sur iOS',
+  creditsLibAppleFrameworks: 'Interface iOS native, URLSession en arrière-plan et Dynamic Island',
+  creditsLibBuildTools: 'Musique de fond intégrée et compilation automatisée IPA',
+  creditsFooter: 'Créé avec ❤️ par hiperema',
 };
 
 const DE: WebTranslations = {
@@ -351,6 +492,24 @@ const DE: WebTranslations = {
   reinstallBtn: 'Neu laden',
   detailsBtn: 'Details',
   downloadAndInstallBtn: 'Laden & Installieren',
+  cancelDownloadBtn: 'Abbrechen',
+  languageTitle: 'Sprache',
+  languageAuto: 'Automatisch (Gerät)',
+  creditsBtn: 'Projekt-Credits',
+  creditsTitle: 'Credits',
+  creditsHowBuiltTitle: 'Entwicklung',
+  creditsHowBuiltBody:
+    'ChaosLoaderiOS ist eine native iOS-App in SwiftUI & Swift 5.9, erstellt mit XcodeGen und gebaut über GitHub Actions für Feather und LiveContainer. Sie integriert Hintergrund-Downloads (URLSession), Dynamic Island über ActivityKit/WidgetKit, GameBanana 1-Click (shthrmm:) und nativen configschema.xml-Support.',
+  creditsReposTitle: 'Repositories & Referenzprojekte',
+  creditsRepoShadowRecomp: 'EdgyiOS-Engine & ShadowRecomp-Profilformat (profiles.json, Default.json, ModsConfig.toml)',
+  creditsRepoSAModManager: 'mod.ini-, configschema.xml-, config.ini-Standard & shthrmm: 1-Click-Protokoll',
+  creditsRepoGameBanana: 'Live-Katalog für ShadowRecomp (26416), Vorschau-Screenshots & Direkt-Downloads',
+  creditsLibrariesTitle: 'Verwendete Bibliotheken & Technologien',
+  creditsLibPlzma: 'Native .7z-Archiv-Entpackung (LZMA / LZMA2) auf iOS',
+  creditsLibUnrar: 'Native .rar-Archiv-Entpackung (RAR4 / RAR5) auf iOS',
+  creditsLibAppleFrameworks: 'Native iOS-Oberfläche, Hintergrund-URLSession & Dynamic Island',
+  creditsLibBuildTools: 'Integrierte Hintergrundmusik & automatisierte IPA-Builds',
+  creditsFooter: 'Mit ❤️ erstellt von hiperema',
 };
 
 const PT: WebTranslations = {
@@ -376,6 +535,24 @@ const PT: WebTranslations = {
   reinstallBtn: 'Reinstalar',
   detailsBtn: 'Detalhes',
   downloadAndInstallBtn: 'Baixar e Instalar',
+  cancelDownloadBtn: 'Cancelar',
+  languageTitle: 'Idioma',
+  languageAuto: 'Automático (Dispositivo)',
+  creditsBtn: 'Créditos do Projeto',
+  creditsTitle: 'Créditos',
+  creditsHowBuiltTitle: 'Como foi desenvolvido',
+  creditsHowBuiltBody:
+    'ChaosLoaderiOS é um app iOS nativo escrito em SwiftUI e Swift 5.9, gerado com XcodeGen e compilado via GitHub Actions para Feather e LiveContainer. Integra downloads em segundo plano (URLSession), Dynamic Island com ActivityKit/WidgetKit, 1-Click do GameBanana (shthrmm:) e editor nativo configschema.xml.',
+  creditsReposTitle: 'Repositórios e Projetos de Referência',
+  creditsRepoShadowRecomp: 'Motor EdgyiOS e formato de perfis ShadowRecomp (profiles.json, Default.json, ModsConfig.toml)',
+  creditsRepoSAModManager: 'Padrão mod.ini, configschema.xml, config.ini e protocolo 1-Click shthrmm:',
+  creditsRepoGameBanana: 'Catálogo ao vivo ShadowRecomp (26416), capturas de tela e downloads diretos',
+  creditsLibrariesTitle: 'Bibliotecas e Tecnologias Utilizadas',
+  creditsLibPlzma: 'Descompressão nativa de arquivos .7z (LZMA / LZMA2) no iOS',
+  creditsLibUnrar: 'Descompressão nativa de arquivos .rar (RAR4 / RAR5) no iOS',
+  creditsLibAppleFrameworks: 'Interface nativa iOS, URLSession em segundo plano e Dynamic Island',
+  creditsLibBuildTools: 'Áudio de fundo integrado e compilação automatizada de IPA',
+  creditsFooter: 'Criado com ❤️ por hiperema',
 };
 
 const JA: WebTranslations = {
@@ -401,6 +578,156 @@ const JA: WebTranslations = {
   reinstallBtn: '再導入',
   detailsBtn: '詳細',
   downloadAndInstallBtn: 'ダウンロード＆導入',
+  cancelDownloadBtn: 'キャンセル',
+  languageTitle: '言語',
+  languageAuto: '自動（デバイス設定）',
+  creditsBtn: 'プロジェクトクレジット',
+  creditsTitle: 'クレジット',
+  creditsHowBuiltTitle: '開発構成',
+  creditsHowBuiltBody:
+    'ChaosLoaderiOS は SwiftUI と Swift 5.9 で開発され、XcodeGen と GitHub Actions でビルドされたネイティブ iOS アプリです。バックグラウンドダウンロード (URLSession)、Dynamic Island (ActivityKit/WidgetKit)、GameBanana 1-Click (shthrmm:)、ネイティブ configschema.xml 設定に対応しています。',
+  creditsReposTitle: 'リポジトリ・参照プロジェクト',
+  creditsRepoShadowRecomp: 'EdgyiOS エンジンおよび ShadowRecomp プロファイル形式 (profiles.json / Default.json / ModsConfig.toml)',
+  creditsRepoSAModManager: 'mod.ini・configschema.xml・config.ini 規格および shthrmm: 1-Click プロトコル',
+  creditsRepoGameBanana: 'ShadowRecomp (26416) ライブカタログ、スクリーンショットプレビュー、直接ダウンロード',
+  creditsLibrariesTitle: '使用ライブラリ・技術',
+  creditsLibPlzma: 'iOS 向けネイティブ .7z (LZMA / LZMA2) 解凍ライブラリ',
+  creditsLibUnrar: 'iOS 向けネイティブ .rar (RAR4 / RAR5) 解凍ライブラリ',
+  creditsLibAppleFrameworks: 'ネイティブ iOS UI、バックグラウンド URLSession、Dynamic Island',
+  creditsLibBuildTools: '内蔵バックグラウンド音楽および自動 IPA ビルド',
+  creditsFooter: 'hiperema が ❤️ を込めて制作',
+};
+
+const ZH: WebTranslations = {
+  ...EN,
+  gameSelectHeader: '选择游戏',
+  edgyMenuHeader: 'EDGYIOS 菜单',
+  chooseGame: '选择游戏',
+  gamesBack: '游戏',
+  installedModsMenu: '已安装 MOD',
+  modCatalogMenu: 'MOD 目录',
+  installedModsLabel: '已安装 MOD',
+  modCatalogLabel: 'MOD 目录',
+  activeModsOf: (e, t) => `已启用 ${e} / ${t} 个 MOD`,
+  selectHint: '选择',
+  backHint: '返回',
+  save: '保存',
+  saveDirty: '保存*',
+  close: '关闭',
+  done: '完成',
+  searchBtn: '搜索',
+  refreshBtn: '刷新',
+  downloadBtn: '下载',
+  reinstallBtn: '重新安装',
+  detailsBtn: '详情',
+  downloadAndInstallBtn: '下载并安装',
+  codesHeader: (n) => `作弊码 (${n} 已启用)`,
+  cancelDownloadBtn: '取消',
+  languageTitle: '语言',
+  languageAuto: '自动（跟随系统）',
+  creditsBtn: '项目致谢',
+  creditsTitle: '致谢',
+  creditsHowBuiltTitle: '开发方式',
+  creditsHowBuiltBody:
+    'ChaosLoaderiOS 是使用 SwiftUI 和 Swift 5.9 开发的原生 iOS 应用，通过 XcodeGen 与 GitHub Actions 为 Feather 和 LiveContainer 构建。支持后台下载 (URLSession)、灵动岛实时活动 (ActivityKit/WidgetKit)、GameBanana 一键安装 (shthrmm:) 及原生 configschema.xml 配置。',
+  creditsReposTitle: '参考仓库与项目',
+  creditsRepoShadowRecomp: 'EdgyiOS 引擎与 ShadowRecomp 配置文件格式 (profiles.json、Default.json、ModsConfig.toml)',
+  creditsRepoSAModManager: 'mod.ini、configschema.xml、config.ini 标准与 shthrmm: 一键协议',
+  creditsRepoGameBanana: 'ShadowRecomp (26416) 实时目录、截图预览与直链下载',
+  creditsLibrariesTitle: '使用的开源库与技术',
+  creditsLibPlzma: 'iOS 原生 .7z (LZMA / LZMA2) 压缩包解压',
+  creditsLibUnrar: 'iOS 原生 .rar (RAR4 / RAR5) 压缩包解压',
+  creditsLibAppleFrameworks: '原生 iOS 界面、后台 URLSession 与灵动岛实时活动',
+  creditsLibBuildTools: '内置背景音乐与自动化 IPA 构建流程',
+  creditsFooter: '由 hiperema 用 ❤️ 打造',
+};
+
+const KO: WebTranslations = {
+  ...EN,
+  gameSelectHeader: '게임 선택',
+  edgyMenuHeader: 'EDGYIOS 메뉴',
+  chooseGame: '게임 선택',
+  gamesBack: '게임',
+  installedModsMenu: '설치된 모드',
+  modCatalogMenu: '모드 카탈로그',
+  installedModsLabel: '설치된 모드',
+  modCatalogLabel: '모드 카탈로그',
+  activeModsOf: (e, t) => `${t}개 중 ${e}개 활성`,
+  selectHint: '선택',
+  backHint: '뒤로',
+  save: '저장',
+  saveDirty: '저장*',
+  close: '닫기',
+  done: '완료',
+  searchBtn: '검색',
+  refreshBtn: '새로고침',
+  downloadBtn: '다운로드',
+  reinstallBtn: '재설치',
+  detailsBtn: '상세',
+  downloadAndInstallBtn: '다운로드 및 설치',
+  codesHeader: (n) => `치트 (${n} 활성)`,
+  cancelDownloadBtn: '취소',
+  languageTitle: '언어',
+  languageAuto: '자동 (기기 설정)',
+  creditsBtn: '프로젝트 크레딧',
+  creditsTitle: '크레딧',
+  creditsHowBuiltTitle: '개발 방식',
+  creditsHowBuiltBody:
+    'ChaosLoaderiOS는 SwiftUI와 Swift 5.9로 제작된 네이티브 iOS 앱으로, XcodeGen과 GitHub Actions를 통해 Feather 및 LiveContainer용으로 빌드됩니다. 백그라운드 다운로드(URLSession), Dynamic Island(ActivityKit/WidgetKit), GameBanana 1-Click(shthrmm:), 네이티브 configschema.xml 설정을 지원합니다.',
+  creditsReposTitle: '저장소 및 참조 프로젝트',
+  creditsRepoShadowRecomp: 'EdgyiOS 엔진 및 ShadowRecomp 프로필 형식 (profiles.json, Default.json, ModsConfig.toml)',
+  creditsRepoSAModManager: 'mod.ini, configschema.xml, config.ini 표준 및 shthrmm: 1-Click 프로토콜',
+  creditsRepoGameBanana: 'ShadowRecomp (26416) 실시간 카탈로그, 스크린샷 미리보기 및 직접 다운로드',
+  creditsLibrariesTitle: '사용된 라이브러리 및 기술',
+  creditsLibPlzma: 'iOS 네이티브 .7z (LZMA / LZMA2) 압축 해제',
+  creditsLibUnrar: 'iOS 네이티브 .rar (RAR4 / RAR5) 압축 해제',
+  creditsLibAppleFrameworks: '네이티브 iOS UI, 백그라운드 URLSession 및 Dynamic Island',
+  creditsLibBuildTools: '내장 배경 음악 및 자동화된 IPA 빌드',
+  creditsFooter: 'hiperema가 ❤️를 담아 제작',
+};
+
+const RU: WebTranslations = {
+  ...EN,
+  gameSelectHeader: 'ВЫБОР ИГРЫ',
+  edgyMenuHeader: 'МЕНЮ EDGYIOS',
+  chooseGame: 'ВЫБЕРИТЕ ИГРУ',
+  gamesBack: 'ИГРЫ',
+  installedModsMenu: 'УСТАНОВЛЕННЫЕ МОДЫ',
+  modCatalogMenu: 'КАТАЛОГ МОДОВ',
+  installedModsLabel: 'Установленные моды',
+  modCatalogLabel: 'Каталог модов',
+  activeModsOf: (e, t) => `Активно ${e} из ${t} модов`,
+  selectHint: 'Выбрать',
+  backHint: 'Назад',
+  save: 'СОХРАНИТЬ',
+  saveDirty: 'СОХРАНИТЬ*',
+  close: 'Закрыть',
+  done: 'ГОТОВО',
+  searchBtn: 'ПОИСК',
+  refreshBtn: 'Обновить',
+  downloadBtn: 'Скачать',
+  reinstallBtn: 'Переустановить',
+  detailsBtn: 'Детали',
+  downloadAndInstallBtn: 'Скачать и установить',
+  codesHeader: (n) => `ЧИТЫ (${n} АКТИВ.)`,
+  cancelDownloadBtn: 'Отмена',
+  languageTitle: 'Язык',
+  languageAuto: 'Авто (Устройство)',
+  creditsBtn: 'О проекте и авторах',
+  creditsTitle: 'Авторы',
+  creditsHowBuiltTitle: 'Как создавалось',
+  creditsHowBuiltBody:
+    'ChaosLoaderiOS — нативное iOS-приложение на SwiftUI и Swift 5.9, сгенерированное с помощью XcodeGen и собранное через GitHub Actions для Feather и LiveContainer. Поддерживает фоновую загрузку (URLSession), Dynamic Island (ActivityKit/WidgetKit), 1-Click GameBanana (shthrmm:) и редактор configschema.xml.',
+  creditsReposTitle: 'Репозитории и базовые проекты',
+  creditsRepoShadowRecomp: 'Движок EdgyiOS и формат профилей ShadowRecomp (profiles.json, Default.json, ModsConfig.toml)',
+  creditsRepoSAModManager: 'Стандарты mod.ini, configschema.xml, config.ini и протокол 1-Click shthrmm:',
+  creditsRepoGameBanana: 'Онлайн-каталог ShadowRecomp (26416), скриншоты и прямые загрузки',
+  creditsLibrariesTitle: 'Использованные библиотеки и технологии',
+  creditsLibPlzma: 'Нативная распаковка архивов .7z (LZMA / LZMA2) на iOS',
+  creditsLibUnrar: 'Нативная распаковка архивов .rar (RAR4 / RAR5) на iOS',
+  creditsLibAppleFrameworks: 'Нативный интерфейс iOS, фоновый URLSession и Dynamic Island',
+  creditsLibBuildTools: 'Встроенная фоновая музыка и автоматическая сборка IPA',
+  creditsFooter: 'Создано с ❤️ от hiperema',
 };
 
 const DICTIONARIES: Record<SupportedLang, WebTranslations> = {
@@ -411,6 +738,9 @@ const DICTIONARIES: Record<SupportedLang, WebTranslations> = {
   de: DE,
   pt: PT,
   ja: JA,
+  zh: ZH,
+  ko: KO,
+  ru: RU,
 };
 
 export function getTranslations(lang: SupportedLang = getAppLanguage()): WebTranslations {

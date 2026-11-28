@@ -1,6 +1,6 @@
 export type GameId = 'edgyios';
 
-export type AppFlowStep = 'game-select' | 'hub' | 'mods' | 'catalog';
+export type AppFlowStep = 'game-select' | 'mods' | 'catalog';
 
 export type ActiveTab = 'mods' | 'catalog';
 

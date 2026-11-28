@@ -1,13 +1,21 @@
 import JSZip from 'jszip';
-import {Volume2, VolumeX, WifiOff} from 'lucide-react';
+import {Globe, Volume2, VolumeX, WifiOff} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
 import {GameBananaBrowser} from './components/GameBananaBrowser';
 import {InstalledModsView} from './components/InstalledModsView';
+import {LanguageCreditsModal} from './components/LanguageCreditsModal';
 import {MobileBottomNav} from './components/MobileBottomNav';
 import {SA1GameSelect} from './components/SA1GameSelect';
 import {SA1TopBar} from './components/SA1TopBar';
 import {SaveConfirmModal} from './components/SaveConfirmModal';
 import {COVER_IMAGES, getGameProfile} from './core/games';
+import {
+  getAppLanguage,
+  getLanguagePreference,
+  getTranslations,
+  setLanguagePreference,
+  type LanguagePreference,
+} from './core/i18n';
 import {
   buildShadowRecompFiles,
   createDemoEdgyWorkspace,
@@ -18,7 +26,6 @@ import {
   toggleCode,
   toggleMod,
 } from './core/modManagerEngine';
-import {getTranslations} from './core/i18n';
 import {sa1Audio} from './core/sa1Audio';
 import type {ActiveTab, AppFlowStep, GameProfile, InstalledMod, WorkspaceState} from './core/types';
 import {useOnlineStatus} from './hooks/usePWAInstall';
@@ -65,6 +72,7 @@ function loadPersistedState(): WorkspaceState | null {
 export default function App() {
   const isOnline = useOnlineStatus();
   const stagedBlobsRef = useRef<Map<string, Blob>>(new Map());
+  const touchStartRef = useRef<{x: number; y: number} | null>(null);
 
   const [workspace, setWorkspace] = useState<WorkspaceState>(() => {
     const saved = loadPersistedState();
@@ -81,7 +89,7 @@ export default function App() {
   const [flowStep, setFlowStep] = useState<AppFlowStep>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
-      if (params.get('autostart') === '1') return 'hub';
+      if (params.get('autostart') === '1') return 'mods';
     }
     return 'game-select';
   });
@@ -89,14 +97,22 @@ export default function App() {
   const [soundMuted, setSoundMuted] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [downloadingZip, setDownloadingZip] = useState(false);
+  const [languageModalOpen, setLanguageModalOpen] = useState(false);
+  const [langPref, setLangPref] = useState<LanguagePreference>(() => getLanguagePreference());
 
   const activeGame = getGameProfile(workspace.activeGameId);
   const activeTab: ActiveTab = flowStep === 'catalog' ? 'catalog' : 'mods';
-  const t = getTranslations();
+  const activeLang = langPref === 'auto' ? getAppLanguage() : langPref;
+  const t = getTranslations(activeLang);
 
   useEffect(() => {
     sa1Audio.initBackgroundMusic();
   }, []);
+
+  const handleSelectLanguage = (pref: LanguagePreference) => {
+    setLanguagePreference(pref);
+    setLangPref(pref);
+  };
 
   const handleToggleSound = () => {
     const next = !soundMuted;
@@ -105,7 +121,7 @@ export default function App() {
     if (!next) sa1Audio.play('move');
   };
 
-  // Step 1 -> EdgyiOS Hub directly (auto persistent workspace, no Step 2 folder picker)
+  // Game Select -> Directly into EdgyiOS Mod Manager (no intermediate Hub menu)
   const handleSelectGame = (_game: GameProfile) => {
     setWorkspace((prev) =>
       prev.directory.connected
@@ -122,7 +138,7 @@ export default function App() {
             },
           },
     );
-    setFlowStep('hub');
+    setFlowStep('mods');
   };
 
   const handleToggleMod = (id: string) => {
@@ -235,26 +251,51 @@ export default function App() {
     }
   };
 
-  // Sequential Sonic '06 Screens: Game Select -> EdgyiOS Hub (auto persistent area)
-  if (flowStep === 'game-select' || flowStep === 'hub') {
+  // Screen 1: Game Select
+  if (flowStep === 'game-select') {
     return (
-      <SA1GameSelect
-        step={flowStep}
-        installedModsCount={workspace.mods.length}
-        enabledModsCount={workspace.mods.filter((m) => m.enabled).length}
-        soundMuted={soundMuted}
-        onToggleSound={handleToggleSound}
-        onSelectGame={handleSelectGame}
-        onBackToGameSelect={() => setFlowStep('game-select')}
-        onOpenInstalledMods={() => setFlowStep('mods')}
-        onOpenCatalog={() => setFlowStep('catalog')}
-      />
+      <>
+        <SA1GameSelect
+          soundMuted={soundMuted}
+          onToggleSound={handleToggleSound}
+          onOpenLanguage={() => setLanguageModalOpen(true)}
+          onSelectGame={handleSelectGame}
+        />
+        <LanguageCreditsModal
+          open={languageModalOpen}
+          preference={langPref}
+          onSelectPreference={handleSelectLanguage}
+          onClose={() => setLanguageModalOpen(false)}
+        />
+      </>
     );
   }
 
-  // Sub-views: Mod Installate | Catalogo Mod
+  // Direct EdgyiOS Mod Manager (Mod Installate | Catalogo Mod) — Swipe Left-to-Right returns to Game Select
   return (
-    <div className="s06-workspace-bg relative min-h-screen w-full overflow-x-hidden pb-20 text-slate-100 md:pb-12">
+    <div
+      className="s06-workspace-bg relative min-h-screen w-full overflow-x-hidden pb-20 text-slate-100 md:pb-12"
+      onTouchStart={(e) => {
+        const touch = e.touches[0];
+        if (touch && touch.clientX < 85) {
+          touchStartRef.current = {x: touch.clientX, y: touch.clientY};
+        } else {
+          touchStartRef.current = null;
+        }
+      }}
+      onTouchEnd={(e) => {
+        const start = touchStartRef.current;
+        touchStartRef.current = null;
+        const touch = e.changedTouches[0];
+        if (!start || !touch) return;
+        const dx = touch.clientX - start.x;
+        const dy = Math.abs(touch.clientY - start.y);
+        if (dx > 75 && dx > dy * 1.4) {
+          sa1Audio.play('back');
+          setFlowStep('game-select');
+        }
+      }}
+    >
       <SA1TopBar
         activeTab={activeTab}
         onSelectTab={(tab) => {
@@ -263,7 +304,7 @@ export default function App() {
         }}
         onReturnToHub={() => {
           sa1Audio.play('back');
-          setFlowStep('hub');
+          setFlowStep('game-select');
         }}
         onSave={handleSaveChanges}
         hasUnsavedChanges={workspace.hasUnsavedChanges}
@@ -290,7 +331,20 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                sa1Audio.play('move');
+                setLanguageModalOpen(true);
+              }}
+              aria-label={t.languageTitle}
+              className="flex min-h-[40px] items-center gap-1.5 rounded-lg border border-sky-300/30 bg-[#04143a]/85 px-3 py-1.5 text-xs font-medium text-sky-100 hover:border-sky-300/70 hover:text-white whitespace-nowrap"
+            >
+              <Globe className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{t.languageTitle}</span>
+            </button>
+
             <button
               type="button"
               onClick={handleToggleSound}
@@ -361,6 +415,13 @@ export default function App() {
         enabledCodesCount={workspace.codes.filter((c) => c.enabled).length}
         wroteDirectlyToDisk={false}
         downloadingZip={downloadingZip}
+      />
+
+      <LanguageCreditsModal
+        open={languageModalOpen}
+        preference={langPref}
+        onSelectPreference={handleSelectLanguage}
+        onClose={() => setLanguageModalOpen(false)}
       />
     </div>
   );

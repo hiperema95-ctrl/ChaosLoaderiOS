@@ -10,6 +10,8 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
 
     private let lock = NSLock()
     private var activeTaskId: Int?
+    private var activeTask: URLSessionDownloadTask?
+    private var wasCancelledByUser: Bool = false
     private var continuation: CheckedContinuation<URL, Error>?
     private var onProgress: ((Int64, Int64, Double) -> Void)?
     private var backgroundCompletionHandler: (() -> Void)?
@@ -68,6 +70,8 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
             self.onProgress = onProgress
             self.currentSourceURL = url
             self.retryCount = 0
+            self.wasCancelledByUser = false
+            self.activeTask = task
             self.activeTaskId = task.taskIdentifier
             self.lastReportedTime = 0
             self.lastReportedPercent = -1
@@ -80,6 +84,23 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
         }
     }
 
+    func cancelActiveDownload() {
+        lock.lock()
+        wasCancelledByUser = true
+        let taskToCancel = activeTask
+        let cont = continuation
+        activeTask = nil
+        activeTaskId = nil
+        continuation = nil
+        onProgress = nil
+        currentSourceURL = nil
+        retryCount = 0
+        lock.unlock()
+
+        taskToCancel?.cancel()
+        cont?.resume(throwing: CancellationError())
+    }
+
     private func finish(taskId: Int, with result: Result<URL, Error>) {
         lock.lock()
         guard activeTaskId == taskId || activeTaskId == nil else {
@@ -89,6 +110,7 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
         let cont = continuation
         continuation = nil
         onProgress = nil
+        activeTask = nil
         activeTaskId = nil
         currentSourceURL = nil
         retryCount = 0
@@ -182,8 +204,13 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
         guard let error = error else { return }
         let nsErr = error as NSError
 
-        // Attempt seamless resume from partial data if the connection dropped or app transitioned to background
         lock.lock()
+        if wasCancelledByUser || nsErr.code == NSURLErrorCancelled {
+            lock.unlock()
+            finish(taskId: task.taskIdentifier, with: .failure(CancellationError()))
+            return
+        }
+        // Attempt seamless resume from partial data if the connection dropped or app transitioned to background
         let isCurrent = (activeTaskId == task.taskIdentifier)
         let canRetry = isCurrent && retryCount < 3
         let srcURL = currentSourceURL
@@ -192,6 +219,7 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
                 retryCount += 1
                 let resumed = session.downloadTask(withResumeData: resumeData)
                 resumed.priority = URLSessionTask.highPriority
+                activeTask = resumed
                 activeTaskId = resumed.taskIdentifier
                 lastSpeedSampleBytes = -1
                 lastSpeedSampleTime = CFAbsoluteTimeGetCurrent()
@@ -206,6 +234,7 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
                 req.setValue("ChaosLoaderiOS/1.0 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
                 let restarted = session.downloadTask(with: req)
                 restarted.priority = URLSessionTask.highPriority
+                activeTask = restarted
                 activeTaskId = restarted.taskIdentifier
                 lastSpeedSampleBytes = 0
                 lastSpeedSampleTime = CFAbsoluteTimeGetCurrent()
@@ -287,9 +316,29 @@ final class ModManagerStore: ObservableObject {
     @Published var lastErrorAlert: String?
 
     private var activeBackgroundTaskId: UIBackgroundTaskIdentifier = .invalid
+    private var activeDownloadCancelled: Bool = false
 
     init() {
         connectLocalExportWorkspace(navigateToHub: false)
+    }
+
+    func refreshLocalizedCodes() {
+        let enabledMap = Dictionary(uniqueKeysWithValues: codes.map { ($0.id, $0.enabled) })
+        codes = L10n.defaultShadowCodes().map { item in
+            var copy = item
+            copy.enabled = enabledMap[item.id] ?? false
+            return copy
+        }
+    }
+
+    func cancelActiveDownload() {
+        activeDownloadCancelled = true
+        BackgroundModDownloader.shared.cancelActiveDownload()
+        DownloadLiveActivityManager.shared.cancel()
+        downloadProgress = nil
+        UIApplication.shared.isIdleTimerDisabled = false
+        endInstallBackgroundTask()
+        SA1Feedback.move()
     }
 
     private func beginInstallBackgroundTask() {
@@ -325,7 +374,7 @@ final class ModManagerStore: ObservableObject {
             scanGameFolder()
             if navigateToHub {
                 SA1Feedback.confirm()
-                flowStep = .hub
+                flowStep = .installedMods
             }
         } catch {
             if navigateToHub {
@@ -340,7 +389,7 @@ final class ModManagerStore: ObservableObject {
             connectLocalExportWorkspace(navigateToHub: true)
         } else {
             SA1Feedback.confirm()
-            flowStep = .hub
+            flowStep = .installedMods
         }
     }
 
@@ -777,6 +826,7 @@ final class ModManagerStore: ObservableObject {
             : (file.isSevenZip ? L10n.phaseExtracting7z : L10n.phaseExtractingZip)
 
         // Keep screen awake during active download/extraction and ask iOS for extra background execution time
+        activeDownloadCancelled = false
         UIApplication.shared.isIdleTimerDisabled = true
         beginInstallBackgroundTask()
         defer {
@@ -784,7 +834,7 @@ final class ModManagerStore: ObservableObject {
             endInstallBackgroundTask()
         }
 
-        downloadProgress = DownloadProgressInfo(
+        let initialInfo = DownloadProgressInfo(
             modId: summary.id,
             modName: summary.name,
             filename: file.filename,
@@ -796,13 +846,21 @@ final class ModManagerStore: ObservableObject {
             isFinished: false,
             errorMessage: nil
         )
+        downloadProgress = initialInfo
+        DownloadLiveActivityManager.shared.start(
+            modName: summary.name,
+            filename: file.filename,
+            phase: L10n.phaseDownloading,
+            totalBytes: expectedTotal
+        )
 
         do {
             let downloadedFileURL = try await BackgroundModDownloader.shared.download(from: dlURL) { [weak self] written, expected, speed in
                 let total = expected > 0 ? expected : expectedTotal
                 let frac = total > 0 ? min(0.99, Double(written) / Double(total)) : 0.25
                 Task { @MainActor [weak self] in
-                    self?.downloadProgress = DownloadProgressInfo(
+                    guard let self = self, !self.activeDownloadCancelled else { return }
+                    let info = DownloadProgressInfo(
                         modId: summary.id,
                         modName: summary.name,
                         filename: file.filename,
@@ -814,11 +872,17 @@ final class ModManagerStore: ObservableObject {
                         isFinished: false,
                         errorMessage: nil
                     )
+                    self.downloadProgress = info
+                    DownloadLiveActivityManager.shared.update(progress: info)
                 }
             }
             defer { try? FileManager.default.removeItem(at: downloadedFileURL) }
 
-            downloadProgress = DownloadProgressInfo(
+            if activeDownloadCancelled || Task.isCancelled {
+                throw CancellationError()
+            }
+
+            let extractStartInfo = DownloadProgressInfo(
                 modId: summary.id,
                 modName: summary.name,
                 filename: file.filename,
@@ -830,6 +894,8 @@ final class ModManagerStore: ObservableObject {
                 isFinished: false,
                 errorMessage: nil
             )
+            downloadProgress = extractStartInfo
+            DownloadLiveActivityManager.shared.update(progress: extractStartInfo)
 
             let modsRoot = root.appendingPathComponent("mods", isDirectory: true)
             let preferredFolder = ModIniParser.sanitizeFolderName(summary.name)
@@ -841,7 +907,8 @@ final class ModManagerStore: ObservableObject {
                     preferredFolderName: preferredFolder
                 ) { extractFrac in
                     Task { @MainActor [weak self] in
-                        self?.downloadProgress = DownloadProgressInfo(
+                        guard let self = self, !self.activeDownloadCancelled else { return }
+                        let info = DownloadProgressInfo(
                             modId: summary.id,
                             modName: summary.name,
                             filename: file.filename,
@@ -853,9 +920,17 @@ final class ModManagerStore: ObservableObject {
                             isFinished: false,
                             errorMessage: nil
                         )
+                        self.downloadProgress = info
+                        DownloadLiveActivityManager.shared.update(progress: info)
                     }
                 }
             }.value
+
+            if activeDownloadCancelled || Task.isCancelled {
+                let dst = modsRoot.appendingPathComponent(archiveResult.folderName, isDirectory: true)
+                try? FileManager.default.removeItem(at: dst)
+                throw CancellationError()
+            }
 
             let dst = modsRoot.appendingPathComponent(archiveResult.folderName, isDirectory: true)
             try ensureModIniExists(
@@ -874,7 +949,7 @@ final class ModManagerStore: ObservableObject {
             hasUnsavedChanges = true
             SA1Feedback.confirm()
 
-            downloadProgress = DownloadProgressInfo(
+            let completedInfo = DownloadProgressInfo(
                 modId: summary.id,
                 modName: summary.name,
                 filename: file.filename,
@@ -886,9 +961,19 @@ final class ModManagerStore: ObservableObject {
                 isFinished: true,
                 errorMessage: nil
             )
+            downloadProgress = completedInfo
+            DownloadLiveActivityManager.shared.finish(progress: completedInfo)
+        } catch is CancellationError {
+            DownloadLiveActivityManager.shared.cancel()
+            downloadProgress = nil
         } catch {
+            if activeDownloadCancelled {
+                DownloadLiveActivityManager.shared.cancel()
+                downloadProgress = nil
+                return
+            }
             SA1Feedback.error()
-            downloadProgress = DownloadProgressInfo(
+            let errorInfo = DownloadProgressInfo(
                 modId: summary.id,
                 modName: summary.name,
                 filename: file.filename,
@@ -900,6 +985,8 @@ final class ModManagerStore: ObservableObject {
                 isFinished: true,
                 errorMessage: error.localizedDescription
             )
+            downloadProgress = errorInfo
+            DownloadLiveActivityManager.shared.finish(progress: errorInfo)
             lastErrorAlert = "\(L10n.installFailedPrefix)\n\(error.localizedDescription)"
         }
     }

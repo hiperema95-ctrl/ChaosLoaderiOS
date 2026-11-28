@@ -18,6 +18,7 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: Sources
+      - path: Shared
       - path: Resources
         buildPhase: resources
     dependencies:
@@ -25,6 +26,8 @@ targets:
         product: PLzmaSDK
       - package: Unrar
         product: Unrar
+      - target: ChaosLoaderiOSWidgets
+        embed: true
     settings:
       base:
         PRODUCT_NAME: ChaosLoaderiOS
@@ -42,3 +45,28 @@ targets:
         CODE_SIGN_ENTITLEMENTS: Entitlements.plist
         MARKETING_VERSION: "1.0.0"
         CURRENT_PROJECT_VERSION: "1"
+
+  ChaosLoaderiOSWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: WidgetExtension
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_NAME: ChaosLoaderiOSWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: com.hiperema.chaosloader.ios.widgets
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+        AD_HOC_CODE_SIGNING_ALLOWED: NO
+        ENABLE_BITCODE: NO
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: WidgetExtension/Info.plist
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SKIP_INSTALL: YES

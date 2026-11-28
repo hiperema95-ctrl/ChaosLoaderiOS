@@ -2,7 +2,6 @@ import Foundation
 
 enum AppFlowStep: Equatable {
     case gameSelect
-    case hub
     case installedMods
     case catalog
 }
