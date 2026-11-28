@@ -217,6 +217,9 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   assert.ok(zipHelperSwift.includes('PLzmaSDK.Decoder'), 'ZipHelper must decode .7z archives via PLzmaSDK');
   assert.ok(zipHelperSwift.includes('Unrar.Archive'), 'ZipHelper must decode .rar archives via Unrar.swift');
   assert.ok(zipHelperSwift.includes('0x52, bytes[1] == 0x61, bytes[2] == 0x72'), 'ZipHelper must detect RAR4/RAR5 magic bytes');
+  assert.ok(zipHelperSwift.includes('sanitizedPathComponents'), 'ZipHelper must validate archive paths component-by-component without symlink mismatch');
+  assert.equal(zipHelperSwift.includes('outURL.path.hasPrefix(canonicalDest)'), false, 'Must not use fragile canonicalDest prefix check that fails on iOS/LiveContainer');
+  assert.equal(zipHelperSwift.includes('outURL.path.hasPrefix(canonicalStaging)'), false, 'Must not use fragile canonicalStaging prefix check that fails on iOS/LiveContainer');
   assert.ok(zipHelperSwift.includes('breadthFirstFindModIni'), 'ZipHelper must normalize nested mod.ini root');
   assert.ok(zipHelperSwift.includes('NSFileCoordinator'), 'ZipHelper must use NSFileCoordinator for safe writes');
 
@@ -265,6 +268,8 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   assert.ok(viewsSwift.includes('ModIniParser.formatSpeed'), 'Download banner must display live download speed');
   assert.equal(viewsSwift.includes('L10n.menuBack'), false, 'Top-bar MENU button must be removed');
   assert.equal(viewsSwift.includes('L10n.catalogShort'), false, 'Top-bar CATALOGO button must be removed');
+  assert.equal(viewsSwift.includes('L10n.exportModsFolderBtn'), false, 'Hub Export mods/ button must be removed');
+  assert.equal(viewsSwift.includes('L10n.exportModsFolderFullBtn'), false, 'InstalledMods Export mods/ button must be removed');
   assert.ok(viewsSwift.includes('ModScreenshotsCarousel'), 'ModDetailSheet must display preview screenshots');
   assert.ok(viewsSwift.includes('.sheet(item: $selectedDetail)'), 'Must bind sheet directly to stable GBModDetail');
   assert.equal(viewsSwift.includes('DetailWrapper'), false, 'DetailWrapper with random UUID() must not exist');

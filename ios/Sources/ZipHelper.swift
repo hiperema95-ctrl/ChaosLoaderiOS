@@ -55,28 +55,27 @@ enum PureSwiftZipExtractor {
         try fm.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
 
         var writtenFiles: [String] = []
-        let canonicalDest = destinationDirectory.standardizedFileURL.path
         let total = max(1, entries.count)
 
         for (index, entry) in entries.enumerated() {
-            if entry.relativePath.hasPrefix("__MACOSX/") || entry.relativePath.hasSuffix("/") {
+            let norm = entry.relativePath.replacingOccurrences(of: "\\", with: "/")
+            if norm.isEmpty || norm.hasPrefix("__MACOSX/") || norm.hasSuffix("/") || norm.hasSuffix("/.DS_Store") || norm == ".DS_Store" {
                 continue
             }
 
-            let rel = entry.relativePath
-            if rel.isEmpty || rel.contains("..") {
+            guard let comps = ModArchiveInstaller.sanitizedPathComponents(from: norm) else {
                 throw ZipExtractionError.unsafePath
+            }
+            if comps.first == "__MACOSX" {
+                continue
             }
 
             let fileData = try extractEntryData(data: data, entry: entry)
-            let outURL = destinationDirectory.appendingPathComponent(rel).standardizedFileURL
-            guard outURL.path.hasPrefix(canonicalDest) else {
-                throw ZipExtractionError.unsafePath
-            }
+            let outURL = ModArchiveInstaller.buildSafeURL(base: destinationDirectory, components: comps)
 
             try fm.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             try fileData.write(to: outURL, options: .atomic)
-            writtenFiles.append(rel)
+            writtenFiles.append(comps.joined(separator: "/"))
 
             if let onProgress = onProgress {
                 onProgress(Double(index + 1) / Double(total))
@@ -134,7 +133,10 @@ enum PureSwiftZipExtractor {
             let nameEnd = nameStart + nameLen
             guard nameEnd <= data.count else { throw ZipExtractionError.invalidArchive }
 
-            let rawPath = String(data: data.subdata(in: nameStart..<nameEnd), encoding: .utf8) ?? ""
+            let nameBytes = data.subdata(in: nameStart..<nameEnd)
+            let rawPath = String(data: nameBytes, encoding: .utf8)
+                ?? String(data: nameBytes, encoding: .isoLatin1)
+                ?? ""
             let cleanPath = rawPath.replacingOccurrences(of: "\\", with: "/")
 
             entries.append(
@@ -230,6 +232,34 @@ enum ModArchiveInstaller {
         return url.pathExtension.lowercased()
     }
 
+    /// Splits an archive entry path into validated relative path components.
+    /// Rejects ONLY true path-traversal segments (`..`) or null bytes, and is 100% immune to
+    /// iOS/LiveContainer `/var` vs `/private/var` symlink differences and filenames containing `..`.
+    static func sanitizedPathComponents(from rawPath: String) -> [String]? {
+        let normalized = rawPath.replacingOccurrences(of: "\\", with: "/")
+        let rawParts = normalized.split(separator: "/").map(String.init)
+        var safe: [String] = []
+        for (index, part) in rawParts.enumerated() {
+            if part.isEmpty || part == "." { continue }
+            if part == ".." || part.contains("\0") { return nil }
+            // Strip Windows drive letter prefix like "C:" if an archive included one
+            if index == 0, part.count == 2, part.last == ":", part.first?.isLetter == true {
+                continue
+            }
+            safe.append(part)
+        }
+        return safe.isEmpty ? nil : safe
+    }
+
+    static func buildSafeURL(base: URL, components: [String]) -> URL {
+        var url = base
+        for (i, comp) in components.enumerated() {
+            let isDir = i < components.count - 1
+            url.appendPathComponent(comp, isDirectory: isDir)
+        }
+        return url
+    }
+
     /// Extracts `.7z`, `.rar`, or `.zip` into a temporary directory, locates the true `mod.ini` folder,
     /// copies every file using NSFileCoordinator into `modsRoot/<folderName>`, and verifies on disk.
     static func extractAndInstall(
@@ -283,20 +313,18 @@ enum ModArchiveInstaller {
                     return !norm.isEmpty && !norm.hasPrefix("__MACOSX/") && !norm.hasSuffix("/.DS_Store") && norm != ".DS_Store"
                 }
 
-                let canonicalStaging = stagingDir.standardizedFileURL.path
                 let total = max(1, fileEntries.count)
 
                 for (idx, entry) in fileEntries.enumerated() {
-                    var rel = entry.fileName.replacingOccurrences(of: "\\", with: "/")
-                    while rel.hasPrefix("/") { rel.removeFirst() }
-                    if rel.isEmpty || rel.contains("..") {
+                    let norm = entry.fileName.replacingOccurrences(of: "\\", with: "/")
+                    guard let comps = sanitizedPathComponents(from: norm) else {
                         throw ZipExtractionError.unsafePath
+                    }
+                    if comps.first == "__MACOSX" {
+                        continue
                     }
 
-                    let outURL = stagingDir.appendingPathComponent(rel).standardizedFileURL
-                    guard outURL.path.hasPrefix(canonicalStaging) else {
-                        throw ZipExtractionError.unsafePath
-                    }
+                    let outURL = buildSafeURL(base: stagingDir, components: comps)
 
                     try fm.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
                     fm.createFile(atPath: outURL.path, contents: nil)
@@ -428,12 +456,13 @@ enum ModArchiveInstaller {
 
     static func collectRelativeFiles(in root: URL) -> [(relativePath: String, sourceURL: URL)] {
         let fm = FileManager.default
-        let standardizedRoot = root.standardizedFileURL.path
+        let resolvedRoot = root.resolvingSymlinksInPath().standardizedFileURL
+        let standardizedRoot = resolvedRoot.path
         let prefix = standardizedRoot.hasSuffix("/") ? standardizedRoot : standardizedRoot + "/"
         var items: [(String, URL)] = []
 
         guard let enumerator = fm.enumerator(
-            at: root,
+            at: resolvedRoot,
             includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey],
             options: [.skipsPackageDescendants]
         ) else {
@@ -446,7 +475,7 @@ enum ModArchiveInstaller {
             guard let vals = try? fileURL.resourceValues(forKeys: [.isRegularFileKey]),
                   vals.isRegularFile == true else { continue }
 
-            let fullPath = fileURL.standardizedFileURL.path
+            let fullPath = fileURL.resolvingSymlinksInPath().standardizedFileURL.path
             guard fullPath.hasPrefix(prefix) else { continue }
             let rel = String(fullPath.dropFirst(prefix.count))
             if rel.isEmpty || rel.contains("__MACOSX/") { continue }

@@ -264,21 +264,6 @@ struct Sonic06HubScreen: View {
                             store.flowStep = .catalog
                         }
                     }
-
-                    if !store.mods.isEmpty {
-                        Button {
-                            SA1Feedback.move()
-                            store.exportModsFolderNow()
-                        } label: {
-                            Label(L10n.exportModsFolderBtn, systemImage: "square.and.arrow.up")
-                                .font(.subheadline.weight(.bold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(SA1Palette.royalBlue)
-                        .padding(.top, 6)
-                    }
                 }
                 .padding(20)
             }
@@ -452,7 +437,6 @@ struct InstalledModsScreen: View {
                     headerSection
                     modsListSection
                     codesSection
-                    footerActionsSection
                 }
                 .padding(16)
             }
@@ -548,23 +532,6 @@ struct InstalledModsScreen: View {
         .tint(SA1Palette.cyanGlow)
         .padding(14)
         .sa1Panel()
-    }
-
-    @ViewBuilder
-    private var footerActionsSection: some View {
-        if !store.mods.isEmpty {
-            Button {
-                SA1Feedback.move()
-                store.exportModsFolderNow()
-            } label: {
-                Label(L10n.exportModsFolderFullBtn, systemImage: "square.and.arrow.up")
-                    .font(.caption.weight(.bold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(SA1Palette.royalBlue)
-        }
     }
 }
 
@@ -962,7 +929,9 @@ private struct GameBananaCatalogRowCard: View {
             HStack(spacing: 12) {
                 Button(action: onDownload) {
                     Text(downloadLabel)
+                        .id(downloadLabel)
                         .frame(maxWidth: .infinity)
+                        .transaction { $0.animation = nil }
                 }
                 .buttonStyle(SA1GoldButtonStyle())
                 .disabled(isBusy)
