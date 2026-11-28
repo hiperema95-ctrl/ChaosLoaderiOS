@@ -255,6 +255,15 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   assert.ok(storeSwift.includes('pendingDeletedFolders'), 'iOS store must defer folder deletion until SALVA');
   assert.ok(storeSwift.includes('discardUnsavedChanges'), 'iOS store must allow undoing unsaved deletions/edits');
   assert.ok(storeSwift.includes('ModConfigSchemaIO.saveConfigValues'), 'iOS store must commit mod configschema values on SALVA');
+  const installedInitMatch = storeSwift.match(/InstalledModRecord\(([\s\S]*?)\)/);
+  assert.ok(installedInitMatch, 'ModManagerStore must construct InstalledModRecord');
+  const initArgs = installedInitMatch[1];
+  assert.ok(
+    initArgs.indexOf('hasConfigSchema:') !== -1 &&
+      initArgs.indexOf('gameBananaId:') !== -1 &&
+      initArgs.indexOf('hasConfigSchema:') < initArgs.indexOf('gameBananaId:'),
+    'InstalledModRecord initializer must pass hasConfigSchema before gameBananaId to match Models.swift property order',
+  );
 
   const configSchemaSwift = fs.readFileSync('ios/Sources/ModConfigSchema.swift', 'utf8');
   assert.ok(configSchemaSwift.includes('configschema.xml'), 'ModConfigSchema must locate configschema.xml');

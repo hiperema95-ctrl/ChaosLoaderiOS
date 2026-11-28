@@ -428,8 +428,8 @@ final class ModManagerStore: ObservableObject {
                         hasPlayableAssets: hasAssets,
                         fileCount: allFiles.count,
                         hasModIni: hasModIni,
-                        gameBananaId: parsed.gameBananaId,
-                        hasConfigSchema: hasSchema
+                        hasConfigSchema: hasSchema,
+                        gameBananaId: parsed.gameBananaId
                     )
                 )
             }
