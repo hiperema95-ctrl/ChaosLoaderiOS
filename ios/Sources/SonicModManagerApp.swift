@@ -25,6 +25,9 @@ struct SonicModManagerApp: App {
                 .onAppear {
                     SA1BackgroundMusic.shared.start()
                 }
+                .onOpenURL { url in
+                    store.handleIncomingOneClickURL(url)
+                }
         }
         .onChange(of: scenePhase) { _, newPhase in
             SA1BackgroundMusic.shared.handleScenePhase(newPhase)

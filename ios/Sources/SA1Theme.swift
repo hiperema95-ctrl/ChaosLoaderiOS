@@ -256,7 +256,7 @@ final class SA1BackgroundMusic: ObservableObject {
             // Continue attempting playback even if audio session configuration is restricted
         }
 
-        guard let url = Bundle.main.url(forResource: "bgm_lofi", withExtension: "mp3") else {
+        guard let url = Bundle.main.url(forResource: "bgm_menu", withExtension: "mp3") else {
             return
         }
 

@@ -745,3 +745,95 @@ export function createDemoEdgyWorkspace(): WorkspaceState {
     lastSavedAt: null,
   };
 }
+
+export interface OneClickModLink {
+  downloadUrl: string;
+  fileId: number | null;
+  itemType: string;
+  itemId: number | null;
+}
+
+/**
+ * Parses GameBanana SA Mod Manager 1-Click URLs such as:
+ * `shthrmm:https://gamebanana.com/mmdl/1900841,gb_itemtype:Mod,gb_itemid:741459`
+ */
+export function parseOneClickModUrl(rawInput: string): OneClickModLink | null {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return null;
+
+  let decoded = trimmed;
+  try {
+    decoded = decodeURIComponent(trimmed);
+  } catch {
+    decoded = trimmed;
+  }
+
+  if (!decoded.toLowerCase().startsWith('shthrmm:')) return null;
+
+  let payload = decoded.slice('shthrmm:'.length);
+  if (payload.toLowerCase().startsWith('//http://') || payload.toLowerCase().startsWith('//https://')) {
+    payload = payload.slice(2);
+  }
+
+  const segments = payload
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (segments.length === 0) return null;
+
+  let rawUrl = segments[0];
+  if (rawUrl.toLowerCase().startsWith('http://')) {
+    rawUrl = 'https://' + rawUrl.slice('http://'.length);
+  }
+
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+
+  const host = parsedUrl.hostname.toLowerCase();
+  if (parsedUrl.protocol !== 'https:' || (host !== 'gamebanana.com' && !host.endsWith('.gamebanana.com'))) {
+    return null;
+  }
+
+  let itemType = 'Mod';
+  let itemId: number | null = null;
+
+  segments.slice(1).forEach((token, idx) => {
+    const low = token.toLowerCase();
+    if (low.startsWith('gb_itemtype:')) {
+      const candidate = token.slice('gb_itemtype:'.length).trim();
+      if (/^[a-zA-Z]+$/.test(candidate)) itemType = candidate;
+    } else if (low.startsWith('gb_itemid:')) {
+      const num = Number.parseInt(token.slice('gb_itemid:'.length).trim(), 10);
+      if (Number.isFinite(num) && num > 0) itemId = num;
+    } else if (idx === 0 && /^[a-zA-Z]+$/.test(token)) {
+      itemType = token;
+    } else if (/^\d+$/.test(token) && itemId === null) {
+      const num = Number.parseInt(token, 10);
+      if (Number.isFinite(num) && num > 0) itemId = num;
+    }
+  });
+
+  let fileId: number | null = null;
+  const pathParts = parsedUrl.pathname.split('/').filter(Boolean);
+  if (pathParts.length >= 2) {
+    const marker = pathParts[pathParts.length - 2].toLowerCase();
+    const last = pathParts[pathParts.length - 1];
+    if ((marker === 'mmdl' || marker === 'dl') && /^\d+$/.test(last)) {
+      const num = Number.parseInt(last, 10);
+      if (Number.isFinite(num) && num > 0) fileId = num;
+    }
+  }
+
+  return {
+    downloadUrl: parsedUrl.toString(),
+    fileId,
+    itemType,
+    itemId,
+  };
+}
+

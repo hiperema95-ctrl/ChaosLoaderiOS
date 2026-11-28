@@ -193,13 +193,13 @@ enum L10n {
     }
     static func codesSectionTitle(_ activeCount: Int) -> String {
         pick(
-            it: "Cheat & Codici ShadowRecomp (\(activeCount) attivi)",
-            en: "ShadowRecomp Cheats & Codes (\(activeCount) active)",
-            es: "Trucos y Códigos ShadowRecomp (\(activeCount) activos)",
-            fr: "Codes & Astuces ShadowRecomp (\(activeCount) actifs)",
-            de: "ShadowRecomp Cheats & Codes (\(activeCount) aktiv)",
-            pt: "Cheats e Códigos ShadowRecomp (\(activeCount) ativos)",
-            ja: "ShadowRecomp チート・コード (\(activeCount) 有効)"
+            it: "Cheat (\(activeCount) attivi)",
+            en: "Cheat (\(activeCount) active)",
+            es: "Cheat (\(activeCount) activos)",
+            fr: "Cheat (\(activeCount) actifs)",
+            de: "Cheat (\(activeCount) aktiv)",
+            pt: "Cheat (\(activeCount) ativos)",
+            ja: "チート (\(activeCount) 有効)"
         )
     }
     static var modIniOk: String { "mod.ini ✓" }
@@ -488,6 +488,39 @@ enum L10n {
     }
     static func errWriteVerificationFailed(_ path: String) -> String {
         pick(it: "Verifica scrittura fallita: i file non risultano presenti in \(path).", en: "Write verification failed: files were not found in \(path).")
+    }
+    static var phaseResolvingOneClick: String {
+        pick(
+            it: "Connessione a GameBanana 1-Click...",
+            en: "Connecting to GameBanana 1-Click...",
+            es: "Conectando con GameBanana 1-Click...",
+            fr: "Connexion à GameBanana 1-Click...",
+            de: "Verbindung zu GameBanana 1-Click...",
+            pt: "Conectando ao GameBanana 1-Click...",
+            ja: "GameBanana 1-Click に接続中..."
+        )
+    }
+    static var oneClickInvalidLink: String {
+        pick(
+            it: "Link 1-Click GameBanana non valido o non supportato.",
+            en: "Invalid or unsupported GameBanana 1-Click link.",
+            es: "Enlace 1-Click de GameBanana no válido.",
+            fr: "Lien 1-Click GameBanana invalide.",
+            de: "Ungültiger GameBanana 1-Click-Link.",
+            pt: "Link 1-Click do GameBanana inválido.",
+            ja: "無効な GameBanana 1-Click リンクです。"
+        )
+    }
+    static var oneClickBusyDownload: String {
+        pick(
+            it: "Un download è già in corso. Attendi il completamento prima di avviarne un altro.",
+            en: "A download is already in progress. Wait for it to finish before starting another.",
+            es: "Ya hay una descarga en curso. Espera a que termine.",
+            fr: "Un téléchargement est déjà en cours. Patientez jusqu'à la fin.",
+            de: "Ein Download läuft bereits. Bitte warte bis zum Abschluss.",
+            pt: "Já existe um download em andamento. Aguarde a conclusão.",
+            ja: "すでにダウンロードが進行中です。完了までお待ちください。"
+        )
     }
 
     // MARK: - ShadowRecomp Built-in Codes

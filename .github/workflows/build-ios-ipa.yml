@@ -107,10 +107,10 @@ jobs:
           cp -R "${APP_BUNDLE}/." "Payload/${APP_NAME}.app/"
 
           # Assicura che la musica di sottofondo MP3 sia sempre nel bundle finale
-          if [ -f "ios/Resources/bgm_lofi.mp3" ] && [ ! -f "Payload/${APP_NAME}.app/bgm_lofi.mp3" ]; then
-            cp "ios/Resources/bgm_lofi.mp3" "Payload/${APP_NAME}.app/bgm_lofi.mp3"
+          if [ -f "ios/Resources/bgm_menu.mp3" ] && [ ! -f "Payload/${APP_NAME}.app/bgm_menu.mp3" ]; then
+            cp "ios/Resources/bgm_menu.mp3" "Payload/${APP_NAME}.app/bgm_menu.mp3"
           fi
-          ls -lh "Payload/${APP_NAME}.app/bgm_lofi.mp3" || true
+          ls -lh "Payload/${APP_NAME}.app/bgm_menu.mp3" || true
 
           cp ios/Info.plist "Payload/${APP_NAME}.app/Info.plist"
           plutil -replace CFBundleExecutable -string "${APP_NAME}" "Payload/${APP_NAME}.app/Info.plist"

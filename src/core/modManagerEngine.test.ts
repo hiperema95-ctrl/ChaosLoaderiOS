@@ -8,6 +8,7 @@ import {
   detectSentinelFile,
   inspectArchiveEntries,
   parseModIni,
+  parseOneClickModUrl,
   reorderMod,
   resolveEdgyRootSubpath,
   restoreToBaseVersion,
@@ -180,7 +181,7 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
     'ios/Info.plist',
     'ios/Entitlements.plist',
     'ios/AppIcon.jpg',
-    'ios/Resources/bgm_lofi.mp3',
+    'ios/Resources/bgm_menu.mp3',
     'ios/Sources/SonicModManagerApp.swift',
     'ios/Sources/Localization.swift',
     'ios/Sources/SA1Theme.swift',
@@ -201,7 +202,8 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   assert.ok(yml.includes('APP_VERSION: "1.0.0"'), 'Workflow must be reset to version 1.0.0');
   assert.ok(yml.includes('PLzmaSDK'), 'Workflow must fetch PLzmaSDK for native .7z extraction');
   assert.ok(yml.includes('Unrar.swift'), 'Workflow must fetch Unrar.swift for native .rar extraction');
-  assert.ok(yml.includes('bgm_lofi.mp3'), 'Workflow must ensure bgm_lofi.mp3 is bundled');
+  assert.ok(yml.includes('bgm_menu.mp3'), 'Workflow must ensure bgm_menu.mp3 is bundled');
+  assert.equal(fs.existsSync('ios/Resources/bgm_lofi.mp3'), false, 'Old bgm_lofi.mp3 must be removed');
   assert.ok(yml.includes('xcodegen generate'));
   assert.ok(yml.includes('plutil -replace CFBundleExecutable'));
 
@@ -235,6 +237,11 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
 
   const appSwift = fs.readFileSync('ios/Sources/SonicModManagerApp.swift', 'utf8');
   assert.ok(appSwift.includes('handleEventsForBackgroundURLSession'), 'AppDelegate must handle background URLSession completion events');
+  assert.ok(appSwift.includes('.onOpenURL'), 'SonicModManagerApp must handle incoming shthrmm: URLs via .onOpenURL');
+
+  const infoPlist = fs.readFileSync('ios/Info.plist', 'utf8');
+  assert.ok(infoPlist.includes('CFBundleURLTypes'), 'Info.plist must declare CFBundleURLTypes');
+  assert.ok(infoPlist.includes('<string>shthrmm</string>'), 'Info.plist must register shthrmm URL scheme');
 
   const storeSwift = fs.readFileSync('ios/Sources/ModManagerStore.swift', 'utf8');
   assert.equal(storeSwift.includes('UIApplication.shared.open'), false);
@@ -254,6 +261,7 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   assert.ok(storeSwift.includes('let catalogGameId: Int = 26416'), 'iOS catalog must be locked to ShadowRecomp (26416)');
   assert.ok(storeSwift.includes('pendingDeletedFolders'), 'iOS store must defer folder deletion until SALVA');
   assert.ok(storeSwift.includes('discardUnsavedChanges'), 'iOS store must allow undoing unsaved deletions/edits');
+  assert.ok(storeSwift.includes('handleIncomingOneClickURL'), 'iOS store must handle incoming shthrmm: 1-Click links');
   assert.ok(storeSwift.includes('ModConfigSchemaIO.saveConfigValues'), 'iOS store must commit mod configschema values on SALVA');
   const installedInitMatch = storeSwift.match(/InstalledModRecord\(([\s\S]*?)\)/);
   assert.ok(installedInitMatch, 'ModManagerStore must construct InstalledModRecord');
@@ -275,8 +283,9 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   assert.ok(docPickerSwift.includes('forExporting:'), 'DocumentPicker must provide native forExporting support');
 
   const themeSwift = fs.readFileSync('ios/Sources/SA1Theme.swift', 'utf8');
-  assert.ok(themeSwift.includes('AVAudioPlayer'), 'SA1Theme must play bundled Lo-fi BGM via AVAudioPlayer');
-  assert.ok(themeSwift.includes('bgm_lofi'), 'SA1Theme must load bgm_lofi.mp3');
+  assert.ok(themeSwift.includes('AVAudioPlayer'), 'SA1Theme must play bundled BGM via AVAudioPlayer');
+  assert.ok(themeSwift.includes('bgm_menu'), 'SA1Theme must load bgm_menu.mp3');
+  assert.equal(themeSwift.includes('bgm_lofi'), false, 'Old bgm_lofi reference must be removed');
   assert.equal(themeSwift.includes('AudioServicesPlaySystemSound(1025)'), false, 'Save system chime (1025) must be removed');
   assert.equal(themeSwift.includes('.tracking(0.6)'), false, 'SA1GoldButtonStyle must not apply .tracking() which clips button text on iOS');
 
@@ -315,6 +324,8 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
 
   // Verify every L10n.<member> used across ios/Sources exists in Localization.swift
   const l10nSwift = fs.readFileSync('ios/Sources/Localization.swift', 'utf8');
+  assert.equal(l10nSwift.includes('Cheat & Codici ShadowRecomp'), false, 'Cheat menu title must be shortened to Cheat only');
+  assert.ok(l10nSwift.includes('it: "Cheat (\\(activeCount) attivi)"'), 'Cheat menu title must read Cheat');
   const definedL10n = new Set(Array.from(l10nSwift.matchAll(/static (?:var|func) (\w+)/g), (m) => m[1]));
   for (const file of ['ios/Sources/ZipHelper.swift', 'ios/Sources/ModManagerStore.swift', 'ios/Sources/SA1Views.swift', 'ios/Sources/ModConfigSchema.swift']) {
     const content = fs.readFileSync(file, 'utf8');
@@ -323,10 +334,44 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
     }
   }
 
+  const sa1AudioTs = fs.readFileSync('src/core/sa1Audio.ts', 'utf8');
+  assert.ok(sa1AudioTs.includes('Cyber_Menu_Ambient_Beat_91bb735b.mp3'), 'Web BGM must use the new Cyber Menu Ambient Beat track');
+
   const {SUPPORTED_GAMES} = await import('./games');
   assert.equal(SUPPORTED_GAMES.length, 1);
   assert.equal(SUPPORTED_GAMES[0].id, 'edgyios');
 
   const {FALLBACK_GAMEBANANA_MODS} = await import('./modManagerEngine');
   assert.ok(FALLBACK_GAMEBANANA_MODS.some((m) => m.id === 741459));
+});
+
+test('parseOneClickModUrl parses GameBanana shthrmm: 1-Click Install links and rejects non-GameBanana hosts', () => {
+  const exact = parseOneClickModUrl('shthrmm:https://gamebanana.com/mmdl/1900841,gb_itemtype:Mod,gb_itemid:741459');
+  assert.deepEqual(exact, {
+    downloadUrl: 'https://gamebanana.com/mmdl/1900841',
+    fileId: 1900841,
+    itemType: 'Mod',
+    itemId: 741459,
+  });
+
+  const doubleSlash = parseOneClickModUrl('shthrmm://https://gamebanana.com/mmdl/1900841,Mod,741459');
+  assert.deepEqual(doubleSlash, {
+    downloadUrl: 'https://gamebanana.com/mmdl/1900841',
+    fileId: 1900841,
+    itemType: 'Mod',
+    itemId: 741459,
+  });
+
+  const encoded = parseOneClickModUrl(
+    'shthrmm:https%3A%2F%2Fgamebanana.com%2Fmmdl%2F1900841%2Cgb_itemtype%3AMod%2Cgb_itemid%3A741459',
+  );
+  assert.deepEqual(encoded, {
+    downloadUrl: 'https://gamebanana.com/mmdl/1900841',
+    fileId: 1900841,
+    itemType: 'Mod',
+    itemId: 741459,
+  });
+
+  assert.equal(parseOneClickModUrl('shthrmm:https://evil.example.com/mmdl/123,gb_itemtype:Mod,gb_itemid:1'), null);
+  assert.equal(parseOneClickModUrl('https://gamebanana.com/mods/741459'), null);
 });

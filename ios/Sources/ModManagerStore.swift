@@ -904,6 +904,133 @@ final class ModManagerStore: ObservableObject {
         }
     }
 
+    /// Handles `shthrmm:` 1-Click Install URLs launched from Safari on GameBanana
+    /// (e.g. `shthrmm:https://gamebanana.com/mmdl/1900841,gb_itemtype:Mod,gb_itemid:741459`).
+    func handleIncomingOneClickURL(_ url: URL) {
+        guard url.scheme?.lowercased() == "shthrmm" else { return }
+
+        guard let parsed = OneClickInstallParser.parse(url.absoluteString) else {
+            SA1Feedback.error()
+            lastErrorAlert = L10n.oneClickInvalidLink
+            return
+        }
+
+        if gameFolderURL == nil {
+            connectLocalExportWorkspace(navigateToHub: false)
+        }
+        flowStep = .installedMods
+
+        if let active = downloadProgress, !active.isFinished {
+            SA1Feedback.error()
+            lastErrorAlert = L10n.oneClickBusyDownload
+            return
+        }
+
+        SA1Feedback.confirm()
+        Task {
+            await processOneClickInstall(parsed)
+        }
+    }
+
+    private func processOneClickInstall(_ link: OneClickModLink) async {
+        let modId = link.itemId ?? link.fileId ?? 0
+        let fallbackName = link.itemId.map { "GameBanana Mod #\($0)" } ?? "GameBanana Mod"
+        let fallbackFilename = link.fileId.map { "gb_file_\($0).archive" } ?? "gamebanana_mod.archive"
+
+        downloadProgress = DownloadProgressInfo(
+            modId: modId,
+            modName: fallbackName,
+            filename: fallbackFilename,
+            phase: L10n.phaseResolvingOneClick,
+            progress: 0.0,
+            downloadedBytes: 0,
+            totalBytes: 0,
+            bytesPerSecond: 0,
+            isFinished: false,
+            errorMessage: nil
+        )
+
+        var resolvedSummary = GBModSummary(
+            id: modId,
+            modelName: link.itemType,
+            name: fallbackName,
+            author: "GameBanana",
+            category: link.itemType,
+            likes: 0,
+            thumbnailUrl: nil,
+            profileUrl: link.itemId.map { "https://gamebanana.com/mods/\($0)" } ?? "https://gamebanana.com"
+        )
+
+        var resolvedFile = GBModFile(
+            id: link.fileId ?? modId,
+            filename: fallbackFilename,
+            filesize: 0,
+            descriptionText: "",
+            downloadUrl: link.downloadUrl,
+            isZip: false,
+            isSevenZip: false,
+            isRar: false,
+            mayContainDll: false
+        )
+
+        if let itemId = link.itemId,
+           let profileURL = URL(string: "https://gamebanana.com/apiv11/\(link.itemType)/\(itemId)/ProfilePage") {
+            do {
+                var req = URLRequest(url: profileURL)
+                req.setValue("ChaosLoaderiOS/1.0 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
+                let (data, _) = try await URLSession.shared.data(for: req)
+                if let raw = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    let modName = (raw["_sName"] as? String) ?? fallbackName
+                    let author = (raw["_aSubmitter"] as? [String: Any])?["_sName"] as? String ?? "GameBanana"
+                    let category = (raw["_aRootCategory"] as? [String: Any])?["_sName"] as? String ?? link.itemType
+                    let likes = (raw["_nLikeCount"] as? Int) ?? 0
+                    let profileStr = (raw["_sProfileUrl"] as? String) ?? "https://gamebanana.com/mods/\(itemId)"
+                    let thumb = Self.extractPreviewImages(from: raw).first
+
+                    resolvedSummary = GBModSummary(
+                        id: itemId,
+                        modelName: link.itemType,
+                        name: modName,
+                        author: author,
+                        category: category,
+                        likes: likes,
+                        thumbnailUrl: thumb,
+                        profileUrl: profileStr
+                    )
+
+                    let rawFiles = (raw["_aFiles"] as? [[String: Any]]) ?? []
+                    let parsedFiles: [GBModFile] = rawFiles.compactMap { f in
+                        guard let fid = f["_idRow"] as? Int,
+                              let fname = f["_sFile"] as? String,
+                              let dl = f["_sDownloadUrl"] as? String else { return nil }
+                        let low = fname.lowercased()
+                        return GBModFile(
+                            id: fid,
+                            filename: fname,
+                            filesize: (f["_nFilesize"] as? Int) ?? 0,
+                            descriptionText: (f["_sDescription"] as? String) ?? "",
+                            downloadUrl: dl,
+                            isZip: low.hasSuffix(".zip"),
+                            isSevenZip: low.hasSuffix(".7z"),
+                            isRar: low.hasSuffix(".rar"),
+                            mayContainDll: low.contains("dll")
+                        )
+                    }
+
+                    if let targetId = link.fileId, let exact = parsedFiles.first(where: { $0.id == targetId }) {
+                        resolvedFile = exact
+                    } else if let firstFile = parsedFiles.first, link.fileId == nil {
+                        resolvedFile = firstFile
+                    }
+                }
+            } catch {
+                // Proceed with direct mmdl download URL fallback even if ProfilePage metadata lookup fails
+            }
+        }
+
+        await downloadAndInstallGameBananaMod(summary: resolvedSummary, file: resolvedFile)
+    }
+
     private func ensureModIniExists(in folder: URL, fallbackName: String, author: String, category: String, gameBananaId: Int?) throws {
         let fm = FileManager.default
         let items = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []

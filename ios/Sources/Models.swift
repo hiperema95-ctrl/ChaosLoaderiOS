@@ -203,3 +203,89 @@ enum ModIniParser {
         return String(format: "%.2f MB/s", kb / 1024.0)
     }
 }
+
+struct OneClickModLink: Equatable {
+    let downloadUrl: String
+    let fileId: Int?
+    let itemType: String
+    let itemId: Int?
+}
+
+enum OneClickInstallParser {
+    /// Parses GameBanana SA Mod Manager 1-Click URLs such as:
+    /// `shthrmm:https://gamebanana.com/mmdl/1900841,gb_itemtype:Mod,gb_itemid:741459`
+    static func parse(_ rawInput: String) -> OneClickModLink? {
+        let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        let decoded = trimmed.removingPercentEncoding ?? trimmed
+        let lower = decoded.lowercased()
+        guard lower.hasPrefix("shthrmm:") else { return nil }
+
+        var payload = String(decoded.dropFirst("shthrmm:".count))
+        if payload.lowercased().hasPrefix("//http://") || payload.lowercased().hasPrefix("//https://") {
+            payload = String(payload.dropFirst(2))
+        }
+
+        let segments = payload
+            .split(separator: ",", omittingEmptySubsequences: true)
+            .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+
+        guard let rawDownload = segments.first, !rawDownload.isEmpty else { return nil }
+        let normalizedUrlString: String
+        if rawDownload.lowercased().hasPrefix("http://") {
+            normalizedUrlString = "https://" + rawDownload.dropFirst("http://".count)
+        } else {
+            normalizedUrlString = rawDownload
+        }
+
+        guard let parsedUrl = URL(string: normalizedUrlString),
+              let scheme = parsedUrl.scheme?.lowercased(),
+              scheme == "https",
+              let host = parsedUrl.host?.lowercased(),
+              host == "gamebanana.com" || host.hasSuffix(".gamebanana.com") else {
+            return nil
+        }
+
+        var itemType = "Mod"
+        var itemId: Int? = nil
+
+        for (index, token) in segments.dropFirst().enumerated() {
+            let lowerToken = token.lowercased()
+            if lowerToken.hasPrefix("gb_itemtype:") {
+                let candidate = String(token.dropFirst("gb_itemtype:".count))
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !candidate.isEmpty, candidate.allSatisfy({ $0.isLetter }) {
+                    itemType = candidate
+                }
+            } else if lowerToken.hasPrefix("gb_itemid:") {
+                let candidate = String(token.dropFirst("gb_itemid:".count))
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if let num = Int(candidate), num > 0 {
+                    itemId = num
+                }
+            } else if index == 0, token.allSatisfy({ $0.isLetter }), !token.isEmpty {
+                itemType = token
+            } else if let num = Int(token), num > 0, itemId == nil {
+                itemId = num
+            }
+        }
+
+        var fileId: Int? = nil
+        let pathParts = parsedUrl.pathComponents.filter { $0 != "/" }
+        if pathParts.count >= 2 {
+            let marker = pathParts[pathParts.count - 2].lowercased()
+            if marker == "mmdl" || marker == "dl", let num = Int(pathParts[pathParts.count - 1]), num > 0 {
+                fileId = num
+            }
+        }
+
+        return OneClickModLink(
+            downloadUrl: parsedUrl.absoluteString,
+            fileId: fileId,
+            itemType: itemType,
+            itemId: itemId
+        )
+    }
+}
+
