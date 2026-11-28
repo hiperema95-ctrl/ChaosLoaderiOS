@@ -19,7 +19,7 @@ struct ModDownloadLiveActivityWidget: Widget {
             let pct = clampedPercent(context.state.progress)
             let accent = accentColor(for: context.state)
 
-            DynamicIsland {
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 6) {
                         Image(systemName: statusIcon(for: context.state))
