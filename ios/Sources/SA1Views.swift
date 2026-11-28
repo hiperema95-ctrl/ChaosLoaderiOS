@@ -404,6 +404,7 @@ struct InstalledModsScreen: View {
     @EnvironmentObject var store: ModManagerStore
     @State private var showModImporter = false
     @State private var showCodes = false
+    @State private var configuringMod: InstalledModRecord?
 
     private var enabledModCount: Int {
         store.mods.filter(\.enabled).count
@@ -432,6 +433,36 @@ struct InstalledModsScreen: View {
                 }
             }
 
+            if store.hasUnsavedChanges {
+                HStack(spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(.yellow)
+                    Text(L10n.unsavedChangesPending)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundColor(.white)
+                        .lineLimit(2)
+                    Spacer(minLength: 6)
+                    Button(L10n.undoChangesBtn) {
+                        store.discardUnsavedChanges()
+                    }
+                    .font(.caption2.weight(.bold))
+                    .foregroundColor(SA1Palette.cyanGlow)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.black.opacity(0.45))
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .stroke(SA1Palette.cyanGlow.opacity(0.5), lineWidth: 1)
+                    )
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(SA1Palette.deepCobalt.opacity(0.95))
+                .overlay(Rectangle().fill(SA1Palette.cyanGlow.opacity(0.35)).frame(height: 1), alignment: .bottom)
+            }
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     headerSection
@@ -447,6 +478,10 @@ struct InstalledModsScreen: View {
             ) { next in
                 store.flowStep = next
             }
+        }
+        .sheet(item: $configuringMod) { mod in
+            ModConfigSheet(mod: mod)
+                .environmentObject(store)
         }
         .fileImporter(
             isPresented: $showModImporter,
@@ -503,6 +538,7 @@ struct InstalledModsScreen: View {
                         onToggle: { store.toggleMod(mod.folderName) },
                         onMoveUp: { store.moveMod(mod.folderName, up: true) },
                         onMoveDown: { store.moveMod(mod.folderName, up: false) },
+                        onConfigure: mod.hasConfigSchema ? { configuringMod = mod } : nil,
                         onRemove: { store.removeMod(mod.folderName) }
                     )
                 }
@@ -542,6 +578,7 @@ private struct InstalledModRowCard: View {
     let onToggle: () -> Void
     let onMoveUp: () -> Void
     let onMoveDown: () -> Void
+    let onConfigure: (() -> Void)?
     let onRemove: () -> Void
 
     private var folderSummary: String {
@@ -595,6 +632,14 @@ private struct InstalledModRowCard: View {
                 }
                 .disabled(!canMoveDown)
 
+                if let onConfigure = onConfigure {
+                    Button(action: onConfigure) {
+                        Label(L10n.configureBtn, systemImage: "slider.horizontal.3")
+                            .font(.caption.weight(.bold))
+                            .foregroundColor(SA1Palette.cyanGlow)
+                    }
+                }
+
                 Spacer()
 
                 Button(role: .destructive, action: onRemove) {
@@ -606,6 +651,184 @@ private struct InstalledModRowCard: View {
         }
         .padding(14)
         .sa1Panel()
+    }
+}
+
+private struct ModConfigSheet: View {
+    @EnvironmentObject var store: ModManagerStore
+    @Environment(\.dismiss) private var dismiss
+    let mod: InstalledModRecord
+
+    @State private var schema: ModConfigSchema?
+    @State private var draftValues: [String: [String: String]] = [:]
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(mod.name)
+                            .font(.system(.title3, design: .rounded).weight(.black))
+                            .foregroundColor(.white)
+                        Text("mods/\(mod.folderName)/configschema.xml")
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundColor(SA1Palette.cyanGlow)
+                    }
+
+                    if let schema = schema {
+                        ForEach(schema.groups) { group in
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text(group.display)
+                                    .font(.headline.weight(.bold))
+                                    .foregroundColor(SA1Palette.cyanGlow)
+
+                                ForEach(group.properties) { prop in
+                                    propertyControl(schema: schema, group: group, prop: prop)
+                                }
+                            }
+                            .padding(14)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .sa1Panel()
+                        }
+
+                        HStack(spacing: 12) {
+                            Button {
+                                SA1Feedback.move()
+                                draftValues = schema.defaultValuesMap()
+                            } label: {
+                                Text(L10n.resetDefaultsBtn)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(SA1CobaltButtonStyle())
+
+                            Button {
+                                store.stageModConfig(folderName: mod.folderName, values: draftValues)
+                                dismiss()
+                            } label: {
+                                Text(L10n.applyConfigBtn)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(SA1GoldButtonStyle())
+                        }
+                        .padding(.top, 4)
+                    } else {
+                        Text(L10n.detailsUnavailable)
+                            .font(.subheadline)
+                            .foregroundColor(SA1Palette.mutedSky)
+                            .padding(16)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .sa1Panel()
+                    }
+                }
+                .padding(18)
+            }
+            .background(SA1Palette.abyss.ignoresSafeArea())
+            .navigationTitle(L10n.configureModTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(L10n.close) {
+                        dismiss()
+                    }
+                    .foregroundColor(SA1Palette.cyanGlow)
+                }
+            }
+            .onAppear {
+                if let loaded = store.loadModConfigSchema(for: mod.folderName) {
+                    schema = loaded
+                    draftValues = store.loadModConfigValues(for: mod.folderName, schema: loaded)
+                }
+            }
+        }
+    }
+
+    private func valueBinding(group: ModConfigGroup, prop: ModConfigProperty) -> Binding<String> {
+        Binding(
+            get: { draftValues[group.name]?[prop.name] ?? prop.defaultValue },
+            set: { newVal in
+                var g = draftValues[group.name] ?? [:]
+                g[prop.name] = newVal
+                draftValues[group.name] = g
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func propertyControl(schema: ModConfigSchema, group: ModConfigGroup, prop: ModConfigProperty) -> some View {
+        let lowerType = prop.type.lowercased()
+        let binding = valueBinding(group: group, prop: prop)
+
+        VStack(alignment: .leading, spacing: 6) {
+            if let enumDef = schema.enumDefinition(for: prop.type), !enumDef.members.isEmpty {
+                HStack(spacing: 10) {
+                    Text(prop.display)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(.white)
+                    Spacer()
+                    Picker(prop.display, selection: binding) {
+                        ForEach(enumDef.members) { member in
+                            Text(member.display).tag(member.name)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .tint(SA1Palette.cyanGlow)
+                }
+            } else if lowerType == "bool" {
+                Toggle(isOn: Binding(
+                    get: {
+                        let v = binding.wrappedValue.lowercased()
+                        return v == "true" || v == "1" || v == "yes"
+                    },
+                    set: { isOn in
+                        binding.wrappedValue = isOn ? "True" : "False"
+                    }
+                )) {
+                    Text(prop.display)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(.white)
+                }
+                .tint(SA1Palette.cyanGlow)
+            } else if (lowerType == "int" || lowerType == "float" || lowerType == "double"),
+                      let minV = prop.minValue, let maxV = prop.maxValue, maxV > minV {
+                let isInt = (lowerType == "int")
+                let numericBinding = Binding<Double>(
+                    get: { Double(binding.wrappedValue) ?? Double(prop.defaultValue) ?? minV },
+                    set: { val in
+                        if isInt {
+                            binding.wrappedValue = String(Int(val.rounded()))
+                        } else {
+                            binding.wrappedValue = String(format: "%.2f", val)
+                        }
+                    }
+                )
+                HStack {
+                    Text(prop.display)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(.white)
+                    Spacer()
+                    Text(binding.wrappedValue)
+                        .font(.system(.caption, design: .monospaced).weight(.bold))
+                        .foregroundColor(SA1Palette.cyanGlow)
+                }
+                Slider(value: numericBinding, in: minV...maxV, step: isInt ? 1 : (maxV - minV) / 100.0)
+                    .tint(SA1Palette.cyanGlow)
+            } else {
+                Text(prop.display)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(.white)
+                TextField(prop.defaultValue, text: binding)
+                    .textFieldStyle(.roundedBorder)
+            }
+
+            if !prop.helpText.isEmpty {
+                Text(prop.helpText)
+                    .font(.caption2)
+                    .foregroundColor(SA1Palette.mutedSky)
+            }
+        }
+        .padding(10)
+        .background(Color.black.opacity(0.28))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
@@ -702,15 +925,6 @@ struct GameBananaScreen: View {
             Text(L10n.catalogTitle)
                 .font(.system(.title3, design: .rounded).weight(.heavy))
                 .foregroundColor(.white)
-
-            Picker("Hub GameBanana", selection: $store.catalogGameId) {
-                Text("ShadowRecomp").tag(26416)
-                Text(L10n.classicHub).tag(6218)
-            }
-            .pickerStyle(.segmented)
-            .onChange(of: store.catalogGameId) { _, _ in
-                Task { await store.fetchGameBananaCatalog(search: searchText, page: 1, append: false) }
-            }
 
             Picker("Sort", selection: $store.catalogSort) {
                 Text(L10n.sortMostDownloaded).tag("Generic_MostDownloaded")

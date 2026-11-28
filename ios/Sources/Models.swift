@@ -31,6 +31,7 @@ struct InstalledModRecord: Identifiable, Codable, Equatable {
     var hasPlayableAssets: Bool
     var fileCount: Int = 0
     var hasModIni: Bool = true
+    var hasConfigSchema: Bool = false
     var gameBananaId: Int?
 }
 

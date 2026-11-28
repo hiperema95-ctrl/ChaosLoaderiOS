@@ -90,7 +90,6 @@ export interface WebTranslations {
   // Catalog
   catalogTitle: string;
   catalogSubtitle: string;
-  classicHub: string;
   searchPlaceholder: string;
   searchBtn: string;
   refreshBtn: string;
@@ -128,6 +127,8 @@ export interface WebTranslations {
   priorityHeader: string;
   codesHeader: (active: number) => string;
   codesSubtitle: string;
+  unsavedChangesPending: string;
+  undoChangesBtn: string;
   // Save modal
   savedTitle: string;
   savedStats: (mods: number, codes: number) => string;
@@ -160,7 +161,6 @@ const IT: WebTranslations = {
   done: 'FATTO',
   catalogTitle: 'CATALOGO MOD GAMEBANANA',
   catalogSubtitle: 'Seleziona una mod per scaricarla con avanzamento in percentuale. Supporta .zip, .7z, .rar, ID (741459) o link diretto.',
-  classicHub: 'Hub Classico (6218)',
   searchPlaceholder: 'Cerca per nome (es. Reloaded), ID (741459) o link GameBanana...',
   searchBtn: 'CERCA',
   refreshBtn: 'Aggiorna',
@@ -197,6 +197,8 @@ const IT: WebTranslations = {
   priorityHeader: 'Ordine di priorità (le mod in alto prevalgono in caso di file duplicati)',
   codesHeader: (n) => `CHEAT & CODICI SHADOWRECOMP (${n} ATTIVI)`,
   codesSubtitle: 'Codici ufficiali nativi integrati in EdgyiOS (scritti in Default.json → EnabledCodes)',
+  unsavedChangesPending: 'Modifiche non salvate: premi SALVA per confermare ed esportare.',
+  undoChangesBtn: 'Annulla',
   savedTitle: 'MODIFICHE SALVATE SU EDGYIOS',
   savedStats: (m, c) => `${m} mod attive · ${c} codici attivi`,
   profileUpdated: 'Profilo ShadowRecomp aggiornato',
@@ -228,7 +230,6 @@ const EN: WebTranslations = {
   done: 'DONE',
   catalogTitle: 'GAMEBANANA MOD CATALOG',
   catalogSubtitle: 'Select a mod to download with live percentage progress. Supports .zip, .7z, .rar, ID (741459), or direct URL.',
-  classicHub: 'Classic Hub (6218)',
   searchPlaceholder: 'Search by name (e.g. Reloaded), ID (741459) or GameBanana link...',
   searchBtn: 'SEARCH',
   refreshBtn: 'Refresh',
@@ -265,6 +266,8 @@ const EN: WebTranslations = {
   priorityHeader: 'Load priority order (higher mods override duplicate files)',
   codesHeader: (n) => `SHADOWRECOMP CHEATS & CODES (${n} ACTIVE)`,
   codesSubtitle: 'Official native codes built into EdgyiOS (written to Default.json → EnabledCodes)',
+  unsavedChangesPending: 'Unsaved changes: tap SAVE to apply and export.',
+  undoChangesBtn: 'Undo',
   savedTitle: 'CHANGES SAVED FOR EDGYIOS',
   savedStats: (m, c) => `${m} active mods · ${c} active codes`,
   profileUpdated: 'ShadowRecomp profile updated',

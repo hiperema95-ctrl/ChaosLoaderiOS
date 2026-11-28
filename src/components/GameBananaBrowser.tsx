@@ -46,7 +46,7 @@ export function GameBananaBrowser({
     {id: 'newest', label: t.sortNewest},
     {id: 'updated', label: t.sortUpdated},
   ];
-  const [gameId, setGameId] = useState<26416 | 6218>(26416);
+  const SHADOW_RECOMP_GAME_ID = 26416;
   const [sort, setSort] = useState<SortMode>('popular');
   const [page, setPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
@@ -147,8 +147,8 @@ export function GameBananaBrowser({
   useEffect(() => {
     setPage(1);
     setCategory('__ALL__');
-    fetchCatalog(gameId, activeQuery, sort, 1, false);
-  }, [gameId, activeQuery, sort, fetchCatalog]);
+    fetchCatalog(SHADOW_RECOMP_GAME_ID, activeQuery, sort, 1, false);
+  }, [activeQuery, sort, fetchCatalog]);
 
   const availableCategories = useMemo(() => {
     const set = new Set<string>();
@@ -460,7 +460,7 @@ export function GameBananaBrowser({
   const handleLoadMore = () => {
     const nextPage = page + 1;
     setPage(nextPage);
-    fetchCatalog(gameId, activeQuery, sort, nextPage, true);
+    fetchCatalog(SHADOW_RECOMP_GAME_ID, activeQuery, sort, nextPage, true);
   };
 
   return (
@@ -550,36 +550,13 @@ export function GameBananaBrowser({
         </section>
       )}
 
-      {/* Search, Game Hub, & Sort Controls */}
+      {/* Search & Sort Controls (ShadowRecomp 26416 only) */}
       <div className="s06-panel rounded-xl p-5">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <h2 className="font-display text-lg font-extrabold tracking-[0.1em] text-white sm:text-xl">
-              {t.catalogTitle}
-            </h2>
-            <p className="mt-1 text-sm text-sky-100/80">{t.catalogSubtitle}</p>
-          </div>
-
-          <div className="grid grid-cols-2 sm:flex sm:items-center gap-1 rounded-lg border border-sky-400/25 bg-[#030e2c] p-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => setGameId(26416)}
-              className={`min-h-[38px] rounded-md px-2 sm:px-3.5 text-[11px] sm:text-xs font-semibold transition-colors text-center truncate ${
-                gameId === 26416 ? 'bg-sky-400 text-slate-950' : 'text-sky-100/80 hover:text-white'
-              }`}
-            >
-              ShadowRecomp
-            </button>
-            <button
-              type="button"
-              onClick={() => setGameId(6218)}
-              className={`min-h-[38px] rounded-md px-2 sm:px-3.5 text-[11px] sm:text-xs font-semibold transition-colors text-center truncate ${
-                gameId === 6218 ? 'bg-sky-400 text-slate-950' : 'text-sky-100/80 hover:text-white'
-              }`}
-            >
-              {t.classicHub}
-            </button>
-          </div>
+        <div>
+          <h2 className="font-display text-lg font-extrabold tracking-[0.1em] text-white sm:text-xl">
+            {t.catalogTitle}
+          </h2>
+          <p className="mt-1 text-sm text-sky-100/80">{t.catalogSubtitle}</p>
         </div>
 
         <form onSubmit={handleSearchSubmit} className="mt-4 flex flex-col gap-3 sm:flex-row">
@@ -606,7 +583,7 @@ export function GameBananaBrowser({
               setSearchInput('');
               setActiveQuery('');
               setPage(1);
-              fetchCatalog(gameId, '', sort, 1, false);
+              fetchCatalog(SHADOW_RECOMP_GAME_ID, '', sort, 1, false);
             }}
             aria-label={t.refreshBtn}
             className="flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-sky-400/30 bg-[#061b4c] px-4 py-2 text-sm font-medium text-sky-100 hover:border-sky-300/70 hover:text-white whitespace-nowrap shrink-0"

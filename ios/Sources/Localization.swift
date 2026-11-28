@@ -240,6 +240,32 @@ enum L10n {
     static var remove: String {
         pick(it: "Rimuovi", en: "Remove", es: "Eliminar", fr: "Supprimer", de: "Entfernen", pt: "Remover", ja: "削除")
     }
+    static var configureBtn: String {
+        pick(it: "Configura", en: "Configure", es: "Configurar", fr: "Configurer", de: "Konfigurieren", pt: "Configurar", ja: "設定")
+    }
+    static var configureModTitle: String {
+        pick(it: "Configura Mod", en: "Configure Mod", es: "Configurar Mod", fr: "Configurer le Mod", de: "Mod konfigurieren", pt: "Configurar Mod", ja: "MOD設定")
+    }
+    static var applyConfigBtn: String {
+        pick(it: "Applica", en: "Apply", es: "Aplicar", fr: "Appliquer", de: "Übernehmen", pt: "Aplicar", ja: "適用")
+    }
+    static var resetDefaultsBtn: String {
+        pick(it: "Ripristina", en: "Reset", es: "Restablecer", fr: "Réinitialiser", de: "Zurücksetzen", pt: "Redefinir", ja: "リセット")
+    }
+    static var unsavedChangesPending: String {
+        pick(
+            it: "Modifiche non salvate: premi SALVA per confermare ed esportare.",
+            en: "Unsaved changes: tap SAVE to apply and export.",
+            es: "Cambios sin guardar: pulsa GUARDAR para confirmar y exportar.",
+            fr: "Modifications non enregistrées : appuyez sur SAUVER pour confirmer.",
+            de: "Ungespeicherte Änderungen: Tippe auf SPEICHERN zum Übernehmen.",
+            pt: "Alterações não salvas: toque em SALVAR para confirmar e exportar.",
+            ja: "未保存の変更があります：「保存」を押して確定してください。"
+        )
+    }
+    static var undoChangesBtn: String {
+        pick(it: "Annulla", en: "Undo", es: "Deshacer", fr: "Annuler", de: "Rückgängig", pt: "Desfazer", ja: "元に戻す")
+    }
 
     // MARK: - GameBanana Catalog & Mod Details
     static var catalogTitle: String {

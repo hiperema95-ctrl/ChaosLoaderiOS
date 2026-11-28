@@ -185,6 +185,7 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
     'ios/Sources/Localization.swift',
     'ios/Sources/SA1Theme.swift',
     'ios/Sources/Models.swift',
+    'ios/Sources/ModConfigSchema.swift',
     'ios/Sources/ZipHelper.swift',
     'ios/Sources/DocumentPicker.swift',
     'ios/Sources/ModManagerStore.swift',
@@ -250,6 +251,15 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   assert.ok(storeSwift.includes('enterEdgyiOSHub'), 'iOS store must navigate straight from Game Select to Hub');
   assert.ok(storeSwift.includes('extractPreviewImages'), 'iOS store must parse GameBanana preview screenshots');
   assert.ok(storeSwift.includes('apiv11/Mod/Index'));
+  assert.ok(storeSwift.includes('let catalogGameId: Int = 26416'), 'iOS catalog must be locked to ShadowRecomp (26416)');
+  assert.ok(storeSwift.includes('pendingDeletedFolders'), 'iOS store must defer folder deletion until SALVA');
+  assert.ok(storeSwift.includes('discardUnsavedChanges'), 'iOS store must allow undoing unsaved deletions/edits');
+  assert.ok(storeSwift.includes('ModConfigSchemaIO.saveConfigValues'), 'iOS store must commit mod configschema values on SALVA');
+
+  const configSchemaSwift = fs.readFileSync('ios/Sources/ModConfigSchema.swift', 'utf8');
+  assert.ok(configSchemaSwift.includes('configschema.xml'), 'ModConfigSchema must locate configschema.xml');
+  assert.ok(configSchemaSwift.includes('config.ini'), 'ModConfigSchema must read and write config.ini');
+  assert.ok(configSchemaSwift.includes('applyIncludeDirUpdates'), 'ModConfigSchema must sync IncludeDir* keys in mod.ini');
 
   const docPickerSwift = fs.readFileSync('ios/Sources/DocumentPicker.swift', 'utf8');
   assert.ok(docPickerSwift.includes('NativeDocumentPickerPresenter'), 'DocumentPicker must present directly via UIKit root VC');
@@ -277,6 +287,13 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   assert.equal(viewsSwift.includes('Ripristina Versione Base'), false, 'Backup restore UI must be removed');
   assert.equal(viewsSwift.includes('Scrittura su disco verificata'), false, 'Disk verification banner must be removed');
   assert.equal(viewsSwift.includes('Sonic06BottomDescriptionBar'), false, 'Home bottom description bar must be removed');
+  assert.equal(viewsSwift.includes('Picker("Hub GameBanana"'), false, 'Classic Hub / ShadowRecomp switcher must be removed from iOS catalog');
+  assert.ok(viewsSwift.includes('ModConfigSheet'), 'iOS views must provide native ModConfigSheet for configurable mods');
+  assert.ok(viewsSwift.includes('L10n.configureBtn'), 'InstalledModRowCard must show Configura button when mod has configschema.xml');
+  assert.ok(viewsSwift.includes('L10n.undoChangesBtn'), 'InstalledModsScreen must show Undo button for unsaved edits');
+
+  const gbBrowserTsx = fs.readFileSync('src/components/GameBananaBrowser.tsx', 'utf8');
+  assert.equal(gbBrowserTsx.includes('6218'), false, 'Classic Hub (6218) must be removed from Web GameBananaBrowser');
 
   // Verify every SA1Palette.<member> used in ios/Sources exists in SA1Theme.swift
   const definedColors = new Set(Array.from(themeSwift.matchAll(/static let (\w+)/g), (m) => m[1]));
@@ -290,7 +307,7 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   // Verify every L10n.<member> used across ios/Sources exists in Localization.swift
   const l10nSwift = fs.readFileSync('ios/Sources/Localization.swift', 'utf8');
   const definedL10n = new Set(Array.from(l10nSwift.matchAll(/static (?:var|func) (\w+)/g), (m) => m[1]));
-  for (const file of ['ios/Sources/ZipHelper.swift', 'ios/Sources/ModManagerStore.swift', 'ios/Sources/SA1Views.swift']) {
+  for (const file of ['ios/Sources/ZipHelper.swift', 'ios/Sources/ModManagerStore.swift', 'ios/Sources/SA1Views.swift', 'ios/Sources/ModConfigSchema.swift']) {
     const content = fs.readFileSync(file, 'utf8');
     for (const match of content.matchAll(/L10n\.(\w+)/g)) {
       assert.ok(definedL10n.has(match[1]), `Undefined L10n member "${match[1]}" in ${file}`);

@@ -76,6 +76,8 @@ export default function App() {
     return createPersistentWorkspace();
   });
 
+  const committedWorkspaceRef = useRef<WorkspaceState>(workspace);
+
   const [flowStep, setFlowStep] = useState<AppFlowStep>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
@@ -95,14 +97,6 @@ export default function App() {
   useEffect(() => {
     sa1Audio.initBackgroundMusic();
   }, []);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(workspace));
-    } catch {
-      // Ignore quota exceeded
-    }
-  }, [workspace]);
 
   const handleToggleSound = () => {
     const next = !soundMuted;
@@ -179,12 +173,24 @@ export default function App() {
     }));
   };
 
+  const handleDiscardChanges = () => {
+    sa1Audio.play('back');
+    setWorkspace(committedWorkspaceRef.current);
+  };
+
   const handleSaveChanges = async () => {
-    setWorkspace((prev) => ({
-      ...prev,
+    const savedState: WorkspaceState = {
+      ...workspace,
       hasUnsavedChanges: false,
       lastSavedAt: new Date().toISOString(),
-    }));
+    };
+    setWorkspace(savedState);
+    committedWorkspaceRef.current = savedState;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(savedState));
+    } catch {
+      // Ignore quota exceeded
+    }
     setSaveModalOpen(true);
   };
 
@@ -303,6 +309,8 @@ export default function App() {
               mods={workspace.mods}
               codes={workspace.codes}
               isConnected={workspace.directory.connected}
+              hasUnsavedChanges={workspace.hasUnsavedChanges}
+              onDiscardChanges={handleDiscardChanges}
               onToggleMod={handleToggleMod}
               onReorderMod={handleReorderMod}
               onRemoveMod={handleRemoveMod}

@@ -29,6 +29,8 @@ interface InstalledModsViewProps {
   mods: InstalledMod[];
   codes: ShadowRecompCode[];
   isConnected: boolean;
+  hasUnsavedChanges: boolean;
+  onDiscardChanges: () => void;
   onToggleMod: (id: string) => void;
   onReorderMod: (id: string, dir: 'up' | 'down') => void;
   onRemoveMod: (id: string) => void;
@@ -41,6 +43,8 @@ export function InstalledModsView({
   mods,
   codes,
   isConnected,
+  hasUnsavedChanges,
+  onDiscardChanges,
   onToggleMod,
   onReorderMod,
   onRemoveMod,
@@ -169,6 +173,26 @@ export function InstalledModsView({
         className="hidden"
         aria-label="Importa archivio mod ZIP o mod.ini"
       />
+
+      {hasUnsavedChanges && (
+        <div
+          role="status"
+          data-testid="unsaved-changes-banner"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300/45 bg-[#06205a]/90 px-4 py-3 text-xs text-sky-50"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" />
+            <span className="font-semibold">{t.unsavedChangesPending}</span>
+          </div>
+          <button
+            type="button"
+            onClick={onDiscardChanges}
+            className="min-h-[34px] rounded-md border border-sky-300/50 bg-[#030e2c] px-3.5 py-1 text-xs font-bold text-sky-300 hover:border-sky-200 hover:text-white whitespace-nowrap"
+          >
+            {t.undoChangesBtn}
+          </button>
+        </div>
+      )}
 
       {/* Toolbar */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">

@@ -268,15 +268,18 @@ final class ModManagerStore: ObservableObject {
     // Real hidden ShadowRecomp codes from FoxWorkshop/ShadowRecomp/ShadowRecomp/user/config_def.h (localized by iPhone region)
     @Published var codes: [ShadowCodeRecord] = L10n.defaultShadowCodes()
 
-    // GameBanana Catalog & Real-Time Download/Extraction Progress
+    // GameBanana Catalog & Real-Time Download/Extraction Progress (ShadowRecomp 26416 only)
     @Published var catalogMods: [GBModSummary] = []
-    @Published var catalogGameId: Int = 26416
+    let catalogGameId: Int = 26416
     @Published var catalogSort: String = "Generic_MostDownloaded"
     @Published var catalogPage: Int = 1
     @Published var catalogTotalCount: Int = 0
     @Published var catalogIsComplete: Bool = true
     @Published var isLoadingCatalog: Bool = false
     @Published var downloadProgress: DownloadProgressInfo?
+
+    @Published var pendingDeletedFolders: Set<String> = []
+    private var pendingConfigChanges: [String: [String: [String: String]]] = [:]
 
     @Published var hasUnsavedChanges: Bool = false
     @Published var showSaveConfirmation: Bool = false
@@ -333,15 +336,28 @@ final class ModManagerStore: ObservableObject {
     }
 
     func enterEdgyiOSHub() {
-        connectLocalExportWorkspace(navigateToHub: true)
+        if gameFolderURL == nil {
+            connectLocalExportWorkspace(navigateToHub: true)
+        } else {
+            SA1Feedback.confirm()
+            flowStep = .hub
+        }
     }
 
-    func scanGameFolder() {
+    func scanGameFolder(preserveUnsavedEdits: Bool = false) {
         guard let root = gameFolderURL else { return }
         let fm = FileManager.default
         let modsRoot = root.appendingPathComponent("mods", isDirectory: true)
         if !fm.fileExists(atPath: modsRoot.path) {
             try? fm.createDirectory(at: modsRoot, withIntermediateDirectories: true)
+        }
+
+        let previousEnabledByFolder = Dictionary(uniqueKeysWithValues: mods.map { ($0.folderName, $0.enabled) })
+        let previousOrderByFolder = Dictionary(uniqueKeysWithValues: mods.enumerated().map { ($1.folderName, $0) })
+
+        if !preserveUnsavedEdits {
+            pendingDeletedFolders.removeAll()
+            pendingConfigChanges.removeAll()
         }
 
         let defaultProfileURL = modsRoot.appendingPathComponent(".modloader/profiles/Default.json")
@@ -359,10 +375,12 @@ final class ModManagerStore: ObservableObject {
         }
 
         let enabledSet = Set(enabledOrder)
-        codes = codes.map { c in
-            var copy = c
-            copy.enabled = enabledCodeSet.contains(c.id)
-            return copy
+        if !preserveUnsavedEdits {
+            codes = codes.map { c in
+                var copy = c
+                copy.enabled = enabledCodeSet.contains(c.id)
+                return copy
+            }
         }
 
         var scanned: [InstalledModRecord] = []
@@ -370,6 +388,7 @@ final class ModManagerStore: ObservableObject {
             for folder in items {
                 let folderName = folder.lastPathComponent
                 if folderName == ".modloader" || folderName.hasPrefix(".") { continue }
+                if preserveUnsavedEdits && pendingDeletedFolders.contains(folderName) { continue }
                 guard let vals = try? folder.resourceValues(forKeys: [.isDirectoryKey]), vals.isDirectory == true else { continue }
 
                 let subItems = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
@@ -388,6 +407,12 @@ final class ModManagerStore: ObservableObject {
                     || lowerItems.contains("colors.ini")
                     || lowerItems.contains("config.ini")
                     || rawIni.lowercased().contains("includedir")
+                let hasSchema = ModConfigSchemaIO.hasConfigSchema(in: folder)
+
+                let defaultEnabled = enabledOrder.isEmpty ? true : enabledSet.contains(folderName)
+                let resolvedEnabled = preserveUnsavedEdits
+                    ? (previousEnabledByFolder[folderName] ?? true)
+                    : defaultEnabled
 
                 scanned.append(
                     InstalledModRecord(
@@ -398,18 +423,21 @@ final class ModManagerStore: ObservableObject {
                         descriptionText: parsed.descriptionText.isEmpty ? L10n.modReadyDefaultDesc : parsed.descriptionText,
                         category: parsed.category,
                         modId: parsed.modId,
-                        enabled: enabledOrder.isEmpty ? true : enabledSet.contains(folderName),
+                        enabled: resolvedEnabled,
                         hasDllWarning: hasDllFile,
                         hasPlayableAssets: hasAssets,
                         fileCount: allFiles.count,
                         hasModIni: hasModIni,
-                        gameBananaId: parsed.gameBananaId
+                        gameBananaId: parsed.gameBananaId,
+                        hasConfigSchema: hasSchema
                     )
                 )
             }
         }
 
-        let priorityMap = Dictionary(uniqueKeysWithValues: enabledOrder.enumerated().map { ($1, $0) })
+        let priorityMap = preserveUnsavedEdits
+            ? previousOrderByFolder
+            : Dictionary(uniqueKeysWithValues: enabledOrder.enumerated().map { ($1, $0) })
         mods = scanned.sorted { a, b in
             let ia = priorityMap[a.folderName] ?? Int.max
             let ib = priorityMap[b.folderName] ?? Int.max
@@ -417,7 +445,9 @@ final class ModManagerStore: ObservableObject {
             return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
         }
 
-        hasUnsavedChanges = false
+        if !preserveUnsavedEdits {
+            hasUnsavedChanges = false
+        }
     }
 
     func toggleMod(_ folderName: String) {
@@ -436,20 +466,45 @@ final class ModManagerStore: ObservableObject {
         SA1Feedback.move()
     }
 
+    /// Stages mod removal in memory only — files on disk are NOT deleted until the user taps SALVA.
     func removeMod(_ folderName: String) {
-        guard let root = gameFolderURL else { return }
-        let target = root.appendingPathComponent("mods", isDirectory: true).appendingPathComponent(folderName, isDirectory: true)
-        do {
-            if FileManager.default.fileExists(atPath: target.path) {
-                try FileManager.default.removeItem(at: target)
-            }
-            mods.removeAll { $0.folderName == folderName }
-            hasUnsavedChanges = true
-            SA1Feedback.move()
-        } catch {
-            SA1Feedback.error()
-            lastErrorAlert = "Impossibile eliminare mods/\(folderName): \(error.localizedDescription)"
-        }
+        pendingDeletedFolders.insert(folderName)
+        pendingConfigChanges.removeValue(forKey: folderName)
+        mods.removeAll { $0.folderName == folderName }
+        hasUnsavedChanges = true
+        SA1Feedback.move()
+    }
+
+    /// Discards all unsaved edits (including staged deletions and staged mod configurations) by reloading from disk.
+    func discardUnsavedChanges() {
+        pendingDeletedFolders.removeAll()
+        pendingConfigChanges.removeAll()
+        scanGameFolder(preserveUnsavedEdits: false)
+        SA1Feedback.move()
+    }
+
+    func loadModConfigSchema(for folderName: String) -> ModConfigSchema? {
+        guard let root = gameFolderURL else { return nil }
+        let folder = root.appendingPathComponent("mods", isDirectory: true).appendingPathComponent(folderName, isDirectory: true)
+        guard let schemaURL = ModConfigSchemaIO.schemaFileURL(in: folder) else { return nil }
+        return ModConfigSchemaIO.parseSchema(at: schemaURL)
+    }
+
+    func loadModConfigValues(for folderName: String, schema: ModConfigSchema) -> [String: [String: String]] {
+        guard let root = gameFolderURL else { return schema.defaultValuesMap() }
+        let folder = root.appendingPathComponent("mods", isDirectory: true).appendingPathComponent(folderName, isDirectory: true)
+        return ModConfigSchemaIO.loadCurrentValues(
+            modFolder: folder,
+            schema: schema,
+            pendingOverrides: pendingConfigChanges[folderName]
+        )
+    }
+
+    /// Stages mod config changes in memory — committed to config.ini & mod.ini when the user taps SALVA.
+    func stageModConfig(folderName: String, values: [String: [String: String]]) {
+        pendingConfigChanges[folderName] = values
+        hasUnsavedChanges = true
+        SA1Feedback.confirm()
     }
 
     func toggleCode(_ codeId: String) {
@@ -488,6 +543,7 @@ final class ModManagerStore: ObservableObject {
                         try bytes.write(to: targetFile, options: .atomic)
                     }
                     try ensureModIniExists(in: dst, fallbackName: srcURL.lastPathComponent, author: "Locale", category: "Mod", gameBananaId: nil)
+                    pendingDeletedFolders.remove(folderName)
                 } else {
                     let baseName = srcURL.deletingPathExtension().lastPathComponent
                     let result = try ModArchiveInstaller.extractAndInstall(
@@ -498,10 +554,11 @@ final class ModManagerStore: ObservableObject {
                     )
                     let dst = modsDir.appendingPathComponent(result.folderName, isDirectory: true)
                     try ensureModIniExists(in: dst, fallbackName: baseName, author: "Locale", category: "Mod", gameBananaId: nil)
+                    pendingDeletedFolders.remove(result.folderName)
                 }
             }
 
-            scanGameFolder()
+            scanGameFolder(preserveUnsavedEdits: true)
             hasUnsavedChanges = true
             SA1Feedback.confirm()
         } catch {
@@ -809,7 +866,8 @@ final class ModManagerStore: ObservableObject {
                 gameBananaId: summary.id
             )
 
-            scanGameFolder()
+            pendingDeletedFolders.remove(archiveResult.folderName)
+            scanGameFolder(preserveUnsavedEdits: true)
             if let idx = mods.firstIndex(where: { $0.folderName == archiveResult.folderName }) {
                 mods[idx].enabled = true
             }
@@ -866,7 +924,8 @@ final class ModManagerStore: ObservableObject {
         }
     }
 
-    /// Writes ShadowRecomp profiles (`profiles.json`, `Default.json`, `ModsConfig.toml`) inside the persistent workspace,
+    /// Commits staged deletions & mod config changes (`config.ini` + `mod.ini` IncludeDir sync),
+    /// writes ShadowRecomp profiles (`profiles.json`, `Default.json`, `ModsConfig.toml`) inside the persistent workspace,
     /// verifies files on disk, and prompts the user to export `mods/` into EdgyiOS -> ShadowRecomp.
     func saveChanges() {
         if gameFolderURL == nil {
@@ -882,6 +941,26 @@ final class ModManagerStore: ObservableObject {
             let modsRoot = root.appendingPathComponent("mods", isDirectory: true)
             let profilesDir = modsRoot.appendingPathComponent(".modloader/profiles", isDirectory: true)
             try fm.createDirectory(at: profilesDir, withIntermediateDirectories: true)
+
+            // 1. Permanently delete only mods staged for deletion now that the user pressed SALVA
+            for folderName in pendingDeletedFolders {
+                let target = modsRoot.appendingPathComponent(folderName, isDirectory: true)
+                if fm.fileExists(atPath: target.path) {
+                    try fm.removeItem(at: target)
+                }
+            }
+
+            // 2. Commit staged mod configurations (`config.ini` + synced `IncludeDir*` in `mod.ini`)
+            for (folderName, values) in pendingConfigChanges {
+                if pendingDeletedFolders.contains(folderName) { continue }
+                let modFolder = modsRoot.appendingPathComponent(folderName, isDirectory: true)
+                guard fm.fileExists(atPath: modFolder.path),
+                      let schemaURL = ModConfigSchemaIO.schemaFileURL(in: modFolder),
+                      let schema = ModConfigSchemaIO.parseSchema(at: schemaURL) else {
+                    continue
+                }
+                try ModConfigSchemaIO.saveConfigValues(values, modFolder: modFolder, schema: schema)
+            }
 
             let profilesObj: [String: Any] = [
                 "ProfileIndex": 0,
@@ -920,6 +999,8 @@ final class ModManagerStore: ObservableObject {
                 throw EdgyIOError.verificationFailed("Impossibile verificare Default.json su disco.")
             }
 
+            pendingDeletedFolders.removeAll()
+            pendingConfigChanges.removeAll()
             hasUnsavedChanges = false
             SA1Feedback.save()
 
