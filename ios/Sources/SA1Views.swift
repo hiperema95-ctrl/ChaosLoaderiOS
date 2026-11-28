@@ -1519,15 +1519,9 @@ private struct LanguageAndCreditsSheet: View {
                             Image(systemName: "doc.text.magnifyingglass")
                                 .font(.title3.weight(.bold))
                                 .foregroundColor(SA1Palette.emerald)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(L10n.diagnosticLogsBtn)
-                                    .font(.headline.weight(.bold))
-                                    .foregroundColor(.white)
-                                Text(L10n.diagnosticLogsSubtitle)
-                                    .font(.caption)
-                                    .foregroundColor(SA1Palette.mutedSky)
-                                    .lineLimit(1)
-                            }
+                            Text(L10n.diagnosticLogsBtn)
+                                .font(.headline.weight(.bold))
+                                .foregroundColor(.white)
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.caption.weight(.bold))
@@ -1546,14 +1540,9 @@ private struct LanguageAndCreditsSheet: View {
                             Image(systemName: "info.circle.fill")
                                 .font(.title3.weight(.bold))
                                 .foregroundColor(SA1Palette.cyanGlow)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(L10n.creditsBtn)
-                                    .font(.headline.weight(.bold))
-                                    .foregroundColor(.white)
-                                Text("ChaosLoaderiOS v1.0.0 · hiperema")
-                                    .font(.caption)
-                                    .foregroundColor(SA1Palette.mutedSky)
-                            }
+                            Text(L10n.creditsBtn)
+                                .font(.headline.weight(.bold))
+                                .foregroundColor(.white)
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.caption.weight(.bold))
@@ -1630,19 +1619,14 @@ private struct DiagnosticLogsView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(AppDiagnosticLogger.fileName)
-                        .font(.system(.subheadline, design: .monospaced).weight(.bold))
-                        .foregroundColor(SA1Palette.cyanGlow)
-                    Spacer()
-                    Text(fileSize)
-                        .font(.system(.caption, design: .monospaced).weight(.bold))
-                        .foregroundColor(SA1Palette.emerald)
-                }
-                Text(L10n.diagnosticLogsSubtitle)
-                    .font(.caption2)
-                    .foregroundColor(SA1Palette.mutedSky)
+            HStack {
+                Text(AppDiagnosticLogger.fileName)
+                    .font(.system(.subheadline, design: .monospaced).weight(.bold))
+                    .foregroundColor(SA1Palette.cyanGlow)
+                Spacer()
+                Text(fileSize)
+                    .font(.system(.caption, design: .monospaced).weight(.bold))
+                    .foregroundColor(SA1Palette.emerald)
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)

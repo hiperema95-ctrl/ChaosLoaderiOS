@@ -174,9 +174,8 @@ export function LanguageCreditsModal({
             </div>
           ) : view === 'logs' ? (
             <div className="space-y-3">
-              <div className="rounded-xl border border-sky-300/25 bg-[#041133] p-3.5">
+              <div className="rounded-xl border border-sky-300/25 bg-[#041133] px-3.5 py-2.5">
                 <p className="font-mono text-xs font-bold text-sky-300">ChaosLoaderiOS_debug.log</p>
-                <p className="mt-1 text-xs text-sky-100/75">{t.diagnosticLogsSubtitle}</p>
               </div>
 
               <div className="flex flex-wrap gap-2">
@@ -283,14 +282,11 @@ export function LanguageCreditsModal({
                 sa1Audio.play('confirm');
                 setView('logs');
               }}
-              className="flex w-full items-center justify-between gap-3 rounded-xl border border-emerald-400/40 bg-[#051a44] px-4 py-2.5 text-left transition-colors hover:border-emerald-300/80 hover:bg-[#07235c]"
+              className="flex w-full items-center justify-between gap-3 rounded-xl border border-emerald-400/40 bg-[#051a44] px-4 py-3 text-left transition-colors hover:border-emerald-300/80 hover:bg-[#07235c]"
             >
               <span className="flex items-center gap-3 min-w-0">
                 <FileText className="h-5 w-5 shrink-0 text-emerald-400" />
-                <span className="min-w-0">
-                  <span className="block text-sm font-extrabold text-white">{t.diagnosticLogsBtn}</span>
-                  <span className="block truncate text-xs text-sky-200/75">{t.diagnosticLogsSubtitle}</span>
-                </span>
+                <span className="block text-sm font-extrabold text-white">{t.diagnosticLogsBtn}</span>
               </span>
               <ChevronRight className="h-4 w-4 shrink-0 text-sky-300" />
             </button>
@@ -301,14 +297,11 @@ export function LanguageCreditsModal({
                 sa1Audio.play('confirm');
                 setView('credits');
               }}
-              className="flex w-full items-center justify-between gap-3 rounded-xl border border-sky-300/45 bg-[#061c52] px-4 py-2.5 text-left transition-colors hover:border-sky-300/80 hover:bg-[#082468]"
+              className="flex w-full items-center justify-between gap-3 rounded-xl border border-sky-300/45 bg-[#061c52] px-4 py-3 text-left transition-colors hover:border-sky-300/80 hover:bg-[#082468]"
             >
               <span className="flex items-center gap-3 min-w-0">
                 <Info className="h-5 w-5 shrink-0 text-sky-300" />
-                <span className="min-w-0">
-                  <span className="block text-sm font-extrabold text-white">{t.creditsBtn}</span>
-                  <span className="block truncate text-xs text-sky-200/75">ChaosLoaderiOS v1.0.0 · hiperema</span>
-                </span>
+                <span className="block text-sm font-extrabold text-white">{t.creditsBtn}</span>
               </span>
               <ChevronRight className="h-4 w-4 shrink-0 text-sky-300" />
             </button>

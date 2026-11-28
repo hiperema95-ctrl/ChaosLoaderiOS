@@ -548,12 +548,15 @@ test('iOS diagnostic logger and web diagnostic log utilities capture Dynamic Isl
   assert.ok(loggerSwift.includes('frequentPushesEnabled'), 'Logger must record ActivityKit frequentPushesEnabled capability');
   assert.ok(loggerSwift.includes('activityStateLabel'), 'Logger must log Live Activity state transitions');
 
-  // Verify DownloadLiveActivityManager heartbeat & ActivityKit update tracing
+  // Verify DownloadLiveActivityManager heartbeat, ActivityKit update tracing, and budget-safe throttling
   const liveManager = fs.readFileSync('ios/Sources/DownloadLiveActivityManager.swift', 'utf8');
   assert.ok(liveManager.includes('"HEARTBEAT"'), 'DownloadLiveActivityManager must emit 5s HEARTBEAT logs while active');
   assert.ok(liveManager.includes('"ACTIVITY"'), 'DownloadLiveActivityManager must trace ActivityKit request/update/end');
   assert.ok(liveManager.includes('"KEEPALIVE"'), 'BackgroundDownloadKeepAlive must log activate/deactivate and silent player state');
   assert.ok(liveManager.includes('activeTaskDiagnosticSnapshot'), 'Heartbeat must include URLSession active task snapshot');
+  assert.ok(liveManager.includes('minBackgroundInterval'), 'Must enforce budget-safe background update interval so iOS liveactivitiesd does not freeze rendering');
+  assert.equal(liveManager.includes('speedTrigger'), false, 'Must not waste Dynamic Island update budget on speed-only jitter');
+  assert.ok(liveManager.includes('endingActivityIds'), 'Must deduplicate activity.end calls during cancel');
 
   // Verify ModManagerStore & SonicModManagerApp instrumentation
   const storeSwift = fs.readFileSync('ios/Sources/ModManagerStore.swift', 'utf8');
@@ -564,11 +567,17 @@ test('iOS diagnostic logger and web diagnostic log utilities capture Dynamic Isl
   const appSwift = fs.readFileSync('ios/Sources/SonicModManagerApp.swift', 'utf8');
   assert.ok(appSwift.includes('AppDiagnosticLogger.shared.logLaunchHeader()'), 'App must log session header on launch');
 
-  // Verify in-app DiagnosticLogsView & 1-tap ShareLink export
+  // Verify in-app DiagnosticLogsView & 1-tap ShareLink export without cluttering subtitles
   const viewsSwift = fs.readFileSync('ios/Sources/SA1Views.swift', 'utf8');
   assert.ok(viewsSwift.includes('import UIKit'), 'SA1Views must import UIKit for UIPasteboard');
   assert.ok(viewsSwift.includes('DiagnosticLogsView'), 'SA1Views must provide in-app DiagnosticLogsView');
   assert.ok(viewsSwift.includes('ShareLink(item: AppDiagnosticLogger.shared.logFileURL)'), 'DiagnosticLogsView must offer 1-tap ShareLink export of ChaosLoaderiOS_debug.log');
+  assert.equal(viewsSwift.includes('L10n.diagnosticLogsSubtitle'), false, 'Diagnostic Logs button/header must not display distracting subtitle text');
+  assert.equal(viewsSwift.includes('ChaosLoaderiOS v1.0.0 · hiperema'), false, 'Project Credits button must not display redundant subtitle text');
+
+  const webModal = fs.readFileSync('src/components/LanguageCreditsModal.tsx', 'utf8');
+  assert.equal(webModal.includes('t.diagnosticLogsSubtitle'), false, 'Web Diagnostic Logs button/header must not display distracting subtitle text');
+  assert.equal(webModal.includes('ChaosLoaderiOS v1.0.0 · hiperema'), false, 'Web Project Credits button must not display redundant subtitle text');
 });
 
 

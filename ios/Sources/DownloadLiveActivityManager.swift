@@ -118,12 +118,17 @@ final class BackgroundDownloadKeepAlive {
 }
 
 /// Safely drives iOS Dynamic Island & Lock Screen Live Activities for single or multi-download queues.
-/// Computes aggregate average progress across active downloads and keeps updating in background while transferring.
+/// Computes aggregate average progress across active downloads and respects iOS `liveactivitiesd`
+/// background update budgets so Dynamic Island keeps updating smoothly from 0% to 100% without throttling.
 @MainActor
 final class DownloadLiveActivityManager {
     static let shared = DownloadLiveActivityManager()
 
     #if canImport(ActivityKit)
+    private static let minBackgroundInterval: CFTimeInterval = 7.0
+    private static let minForegroundInterval: CFTimeInterval = 5.0
+    private static let minSceneTransitionInterval: CFTimeInterval = 1.5
+
     private var currentActivity: Activity<ModDownloadActivityAttributes>?
     private var lastUpdateTime: CFAbsoluteTime = 0
     private var lastReportedPercent: Int = -1
@@ -133,6 +138,9 @@ final class DownloadLiveActivityManager {
     private var lastReportedPaused: Bool = false
     private var lastSkipLogTime: CFAbsoluteTime = 0
     private var updateSeq: Int = 0
+    private var updateInFlight: Bool = false
+    private var pendingForcedQueue: [DownloadQueueItem]?
+    private var endingActivityIds: Set<String> = []
     #endif
 
     private var heartbeatTimer: Timer?
@@ -140,7 +148,7 @@ final class DownloadLiveActivityManager {
 
     private init() {}
 
-    func sync(queue: [DownloadQueueItem], force: Bool = false) {
+    func sync(queue: [DownloadQueueItem], force: Bool = false, isSceneTransition: Bool = false) {
         lastSyncCallTime = CFAbsoluteTimeGetCurrent()
 
         guard let summary = DownloadQueueAggregator.summarize(queue) else {
@@ -187,8 +195,11 @@ final class DownloadLiveActivityManager {
         )
 
         if summary.isAllFinished {
+            pendingForcedQueue = nil
             guard let activity = currentActivity else { return }
             let actId = activity.id
+            guard !endingActivityIds.contains(actId) else { return }
+            endingActivityIds.insert(actId)
             let preState = AppDiagnosticLogger.activityStateLabel(activity.activityState)
             currentActivity = nil
             let policy: ActivityUIDismissalPolicy = summary.hasError
@@ -200,6 +211,9 @@ final class DownloadLiveActivityManager {
             )
             Task {
                 await activity.end(ActivityContent(state: state, staleDate: nil), dismissalPolicy: policy)
+                await MainActor.run {
+                    self.endingActivityIds.remove(actId)
+                }
                 AppDiagnosticLogger.shared.log("ACTIVITY", "end(finished) completed id=\(actId)")
             }
             return
@@ -216,7 +230,9 @@ final class DownloadLiveActivityManager {
 
         if currentActivity == nil {
             // Re-attach to any active session if one exists, otherwise request a new Live Activity
-            if let existing = Activity<ModDownloadActivityAttributes>.activities.first(where: { $0.activityState == .active || $0.activityState == .stale }) {
+            if let existing = Activity<ModDownloadActivityAttributes>.activities.first(where: {
+                ($0.activityState == .active || $0.activityState == .stale) && !endingActivityIds.contains($0.id)
+            }) {
                 currentActivity = existing
                 AppDiagnosticLogger.shared.log(
                     "ACTIVITY",
@@ -250,32 +266,58 @@ final class DownloadLiveActivityManager {
 
         guard let activity = currentActivity else { return }
         let now = CFAbsoluteTimeGetCurrent()
+        let dt = now - lastUpdateTime
         let pct = summary.averagePercent
+        let isBackground = UIApplication.shared.applicationState == .background
+
         let metadataChanged =
             summary.primaryPhase != lastReportedPhase
             || summary.primaryModName != lastReportedModName
             || summary.activeCount != lastReportedCount
             || summary.isAllPaused != lastReportedPaused
-        let pctTrigger = pct != lastReportedPercent && (now - lastUpdateTime >= 0.8 || abs(pct - lastReportedPercent) >= 2)
-        let speedTrigger = now - lastUpdateTime >= 2.0 && summary.totalBytesPerSecond > 0
-        let shouldUpdate = force || metadataChanged || pctTrigger || speedTrigger
+        let pctChanged = pct != lastReportedPercent
+
+        // Budget-safe update cadence:
+        // - Never burn Live Activity budget on speed-only jitter when % hasn't changed.
+        // - Never fire duplicate updates back-to-back on scene transitions or when an update is already in flight.
+        // - In background, space progress updates >= 7.0s (~8 updates/min) so iOS `liveactivitiesd`
+        //   never trips its silent rendering throttle even on long multi-minute downloads.
+        // - In foreground, space progress updates >= 5.0s so foreground doesn't exhaust the shared budget
+        //   before the user leaves the app.
+        let minInterval = isBackground ? Self.minBackgroundInterval : Self.minForegroundInterval
+        let discreteStateChange = metadataChanged || (pct >= 100 && pctChanged)
+        let sceneSnapshotTrigger = isSceneTransition && (pctChanged || metadataChanged) && dt >= Self.minSceneTransitionInterval
+        let budgetSafePctTrigger = pctChanged && dt >= minInterval
+        let explicitForceTrigger = force && (pctChanged || metadataChanged)
+
+        if updateInFlight {
+            if discreteStateChange || explicitForceTrigger {
+                pendingForcedQueue = queue
+            }
+            return
+        }
+
+        let shouldUpdate = discreteStateChange || explicitForceTrigger || sceneSnapshotTrigger || budgetSafePctTrigger
 
         guard shouldUpdate else {
-            if pct != lastReportedPercent && (now - lastSkipLogTime >= 5.0) {
+            if pctChanged && (now - lastSkipLogTime >= 10.0) {
                 lastSkipLogTime = now
                 AppDiagnosticLogger.shared.log(
                     "ACTIVITY",
-                    "throttled skip pct=\(pct)% lastPct=\(lastReportedPercent)% dt=\(String(format: "%.2fs", now - lastUpdateTime))"
+                    "budget hold pct=\(pct)% lastPct=\(lastReportedPercent)% dt=\(String(format: "%.1fs", dt)) min=\(String(format: "%.0fs", minInterval))"
                 )
             }
             return
         }
 
-        let reason = force ? "force" : (metadataChanged ? "meta" : (pctTrigger ? "pct" : "speed"))
+        let reason = discreteStateChange
+            ? "state"
+            : (explicitForceTrigger ? "force" : (sceneSnapshotTrigger ? "scene" : "pct"))
         updateSeq += 1
         let seq = updateSeq
         let actId = activity.id
         let preState = AppDiagnosticLogger.activityStateLabel(activity.activityState)
+        updateInFlight = true
         recordSnapshot(summary: summary)
 
         AppDiagnosticLogger.shared.log(
@@ -294,6 +336,13 @@ final class DownloadLiveActivityManager {
                 "ACTIVITY",
                 "update#\(seq) done ms=\(elapsedMs) postState=\(postState) pct=\(pct)%"
             )
+            await MainActor.run {
+                self.updateInFlight = false
+                if let pending = self.pendingForcedQueue {
+                    self.pendingForcedQueue = nil
+                    self.sync(queue: pending, force: true)
+                }
+            }
         }
         #endif
     }
@@ -302,15 +351,21 @@ final class DownloadLiveActivityManager {
         stopHeartbeat()
         BackgroundDownloadKeepAlive.shared.deactivate()
         #if canImport(ActivityKit)
-        let activitiesToEnd: [Activity<ModDownloadActivityAttributes>]
+        pendingForcedQueue = nil
+        updateInFlight = false
+        let candidateActivities: [Activity<ModDownloadActivityAttributes>]
         if let current = currentActivity {
-            activitiesToEnd = [current]
+            candidateActivities = [current]
         } else {
-            activitiesToEnd = Activity<ModDownloadActivityAttributes>.activities
+            candidateActivities = Activity<ModDownloadActivityAttributes>.activities
         }
         currentActivity = nil
+        let activitiesToEnd = candidateActivities.filter { !endingActivityIds.contains($0.id) }
         guard !activitiesToEnd.isEmpty else { return }
 
+        for act in activitiesToEnd {
+            endingActivityIds.insert(act.id)
+        }
         let ids = activitiesToEnd.map(\.id).joined(separator: ",")
         AppDiagnosticLogger.shared.log("ACTIVITY", "cancel ending \(activitiesToEnd.count) activity(s) ids=[\(ids)]")
 
@@ -331,6 +386,11 @@ final class DownloadLiveActivityManager {
         Task {
             for activity in activitiesToEnd {
                 await activity.end(ActivityContent(state: state, staleDate: nil), dismissalPolicy: .immediate)
+            }
+            await MainActor.run {
+                for activity in activitiesToEnd {
+                    self.endingActivityIds.remove(activity.id)
+                }
             }
             AppDiagnosticLogger.shared.log("ACTIVITY", "cancel completed ids=[\(ids)]")
         }

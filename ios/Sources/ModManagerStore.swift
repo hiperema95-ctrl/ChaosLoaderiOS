@@ -477,12 +477,12 @@ final class ModManagerStore: ObservableObject {
         )
         switch phase {
         case .active:
-            syncLiveActivity(force: true)
+            syncLiveActivity(force: false)
         case .background:
             if isDownloadingOrExtracting {
                 BackgroundDownloadKeepAlive.shared.activate()
             }
-            syncLiveActivity(force: true)
+            DownloadLiveActivityManager.shared.sync(queue: downloadQueue, force: false, isSceneTransition: true)
         case .inactive:
             break
         @unknown default:
