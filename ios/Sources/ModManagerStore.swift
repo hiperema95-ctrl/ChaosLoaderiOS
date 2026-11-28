@@ -29,6 +29,8 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
     private var lastSpeedSampleTime: CFAbsoluteTime = 0
     private var lastSpeedSampleBytes: Int64 = -1
     private var smoothedSpeed: Double = 0
+    private var lastLoggedProgressTime: CFAbsoluteTime = 0
+    private var lastLoggedProgressPercent: Int = -1
 
     private lazy var backgroundSession: URLSession = {
         let bundleId = Bundle.main.bundleIdentifier ?? "com.hiperema.chaosloader.ios"
@@ -52,10 +54,33 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
         super.init()
     }
 
+    func activeTaskDiagnosticSnapshot() -> String {
+        lock.lock()
+        let task = activeTask
+        let taskId = activeTaskId
+        let speed = smoothedSpeed
+        let lastCbAge = lastReportedTime > 0 ? String(format: "%.1fs", CFAbsoluteTimeGetCurrent() - lastReportedTime) : "never"
+        lock.unlock()
+
+        guard let task = task else {
+            return "task=none"
+        }
+        let stateLabel: String
+        switch task.state {
+        case .running: stateLabel = "running"
+        case .suspended: stateLabel = "suspended"
+        case .canceling: stateLabel = "canceling"
+        case .completed: stateLabel = "completed"
+        @unknown default: stateLabel = "unknown"
+        }
+        return "id=\(taskId ?? task.taskIdentifier) state=\(stateLabel) rx=\(task.countOfBytesReceived)/\(task.countOfBytesExpectedToReceive) cbAge=\(lastCbAge) spd=\(ModIniParser.formatSpeed(speed))"
+    }
+
     func registerBackgroundCompletionHandler(_ handler: @escaping () -> Void) {
         lock.lock()
         backgroundCompletionHandler = handler
         lock.unlock()
+        AppDiagnosticLogger.shared.log("URLSESSION", "registerBackgroundCompletionHandler stored")
         // Touch lazy backgroundSession so iOS reconnects delegate events immediately
         _ = backgroundSession
     }
@@ -93,8 +118,14 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
             self.lastSpeedSampleTime = now
             self.lastSpeedSampleBytes = -1
             self.smoothedSpeed = 0
+            self.lastLoggedProgressTime = 0
+            self.lastLoggedProgressPercent = -1
             lock.unlock()
 
+            AppDiagnosticLogger.shared.log(
+                "URLSESSION",
+                "start taskId=\(task.taskIdentifier) resumeData=\(resumeData?.count ?? 0)B host=\(url.host ?? "?") file=\(url.lastPathComponent)"
+            )
             task.resume()
         }
     }
@@ -103,6 +134,7 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
         lock.lock()
         wasPausedByUser = true
         let taskToPause = activeTask
+        let oldTaskId = activeTaskId
         let cont = continuation
         activeTask = nil
         activeTaskId = nil
@@ -113,12 +145,15 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
         lock.unlock()
 
         guard let taskToPause = taskToPause else {
+            AppDiagnosticLogger.shared.log("URLSESSION", "pauseActiveDownload no active task")
             cont?.resume(throwing: DownloadPausedError(resumeData: nil))
             return nil
         }
 
+        AppDiagnosticLogger.shared.log("URLSESSION", "pauseActiveDownload requesting resumeData taskId=\(oldTaskId ?? -1)")
         return await withCheckedContinuation { pauseCont in
             taskToPause.cancel { data in
+                AppDiagnosticLogger.shared.log("URLSESSION", "pauseActiveDownload done taskId=\(oldTaskId ?? -1) resumeData=\(data?.count ?? 0)B")
                 cont?.resume(throwing: DownloadPausedError(resumeData: data))
                 pauseCont.resume(returning: data)
             }
@@ -130,6 +165,7 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
         wasCancelledByUser = true
         wasPausedByUser = false
         let taskToCancel = activeTask
+        let oldTaskId = activeTaskId
         let cont = continuation
         activeTask = nil
         activeTaskId = nil
@@ -139,6 +175,7 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
         retryCount = 0
         lock.unlock()
 
+        AppDiagnosticLogger.shared.log("URLSESSION", "cancelActiveDownload taskId=\(oldTaskId ?? -1)")
         taskToCancel?.cancel()
         cont?.resume(throwing: CancellationError())
     }
@@ -180,6 +217,7 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
         var callback: ((Int64, Int64, Double) -> Void)?
         var speedToEmit: Double = 0
         var shouldEmit = false
+        var shouldLogProgress = false
 
         lock.lock()
         if activeTaskId == downloadTask.taskIdentifier {
@@ -204,8 +242,26 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
                 callback = onProgress
                 speedToEmit = smoothedSpeed
             }
+
+            let pctDelta = lastLoggedProgressPercent < 0 ? 100 : abs(pct - lastLoggedProgressPercent)
+            if lastLoggedProgressTime == 0
+                || (now - lastLoggedProgressTime >= 2.5)
+                || pctDelta >= 5
+                || (totalBytesExpectedToWrite > 0 && totalBytesWritten >= totalBytesExpectedToWrite) {
+                lastLoggedProgressTime = now
+                lastLoggedProgressPercent = pct
+                shouldLogProgress = true
+                speedToEmit = smoothedSpeed
+            }
         }
         lock.unlock()
+
+        if shouldLogProgress {
+            AppDiagnosticLogger.shared.log(
+                "URLSESSION",
+                "didWriteData taskId=\(downloadTask.taskIdentifier) pct=\(pct)% rx=\(ModIniParser.formatBytes(totalBytesWritten))/\(ModIniParser.formatBytes(totalBytesExpectedToWrite)) spd=\(ModIniParser.formatSpeed(speedToEmit))"
+            )
+        }
 
         if shouldEmit, let cb = callback {
             cb(totalBytesWritten, totalBytesExpectedToWrite, speedToEmit)
@@ -217,7 +273,9 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
         downloadTask: URLSessionDownloadTask,
         didFinishDownloadingTo location: URL
     ) {
+        let httpStatus = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? -1
         if let http = downloadTask.response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            AppDiagnosticLogger.shared.log("URLSESSION", "didFinishDownloadingTo HTTP error status=\(http.statusCode) taskId=\(downloadTask.taskIdentifier)")
             let err = NSError(
                 domain: NSURLErrorDomain,
                 code: http.statusCode,
@@ -236,8 +294,11 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
                 try fm.removeItem(at: stableTemp)
             }
             try fm.moveItem(at: location, to: stableTemp)
+            let size = (try? fm.attributesOfItem(atPath: stableTemp.path)[.size] as? Int64) ?? 0
+            AppDiagnosticLogger.shared.log("URLSESSION", "didFinishDownloadingTo OK taskId=\(downloadTask.taskIdentifier) http=\(httpStatus) size=\(ModIniParser.formatBytes(size))")
             finish(taskId: downloadTask.taskIdentifier, with: .success(stableTemp))
         } catch {
+            AppDiagnosticLogger.shared.log("URLSESSION", "didFinishDownloadingTo move failed: \(error.localizedDescription)")
             finish(taskId: downloadTask.taskIdentifier, with: .failure(error))
         }
     }
@@ -245,14 +306,19 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let error = error else { return }
         let nsErr = error as NSError
+        let hasResumeData = (nsErr.userInfo[NSURLSessionDownloadTaskResumeData] as? Data) != nil
 
         lock.lock()
+        let pausedFlag = wasPausedByUser
+        let cancelledFlag = wasCancelledByUser
         if wasPausedByUser {
             lock.unlock()
+            AppDiagnosticLogger.shared.log("URLSESSION", "didCompleteWithError ignored (paused) taskId=\(task.taskIdentifier) code=\(nsErr.code)")
             return
         }
         if wasCancelledByUser || nsErr.code == NSURLErrorCancelled {
             lock.unlock()
+            AppDiagnosticLogger.shared.log("URLSESSION", "didCompleteWithError cancelled taskId=\(task.taskIdentifier) code=\(nsErr.code) userCancelled=\(cancelledFlag)")
             finish(taskId: task.taskIdentifier, with: .failure(CancellationError()))
             return
         }
@@ -263,6 +329,7 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
         if canRetry {
             if let resumeData = nsErr.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
                 retryCount += 1
+                let attempt = retryCount
                 let resumed = session.downloadTask(withResumeData: resumeData)
                 resumed.priority = URLSessionTask.highPriority
                 activeTask = resumed
@@ -270,10 +337,12 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
                 lastSpeedSampleBytes = -1
                 lastSpeedSampleTime = CFAbsoluteTimeGetCurrent()
                 lock.unlock()
+                AppDiagnosticLogger.shared.log("URLSESSION", "auto-retry #\(attempt) withResumeData=\(resumeData.count)B oldTask=\(task.taskIdentifier) newTask=\(resumed.taskIdentifier) err=\(nsErr.domain):\(nsErr.code)")
                 resumed.resume()
                 return
             } else if nsErr.code == NSURLErrorNetworkConnectionLost, let url = srcURL {
                 retryCount += 1
+                let attempt = retryCount
                 var req = URLRequest(url: url)
                 req.cachePolicy = .reloadIgnoringLocalCacheData
                 req.timeoutInterval = 120
@@ -286,12 +355,18 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
                 lastSpeedSampleTime = CFAbsoluteTimeGetCurrent()
                 smoothedSpeed = 0
                 lock.unlock()
+                AppDiagnosticLogger.shared.log("URLSESSION", "auto-retry #\(attempt) fresh restart oldTask=\(task.taskIdentifier) newTask=\(restarted.taskIdentifier) err=\(nsErr.domain):\(nsErr.code)")
                 restarted.resume()
                 return
             }
         }
+        let currentRetryCount = retryCount
         lock.unlock()
 
+        AppDiagnosticLogger.shared.log(
+            "URLSESSION",
+            "didCompleteWithError FAILED taskId=\(task.taskIdentifier) domain=\(nsErr.domain) code=\(nsErr.code) hasResume=\(hasResumeData) retries=\(currentRetryCount) paused=\(pausedFlag) msg=\(nsErr.localizedDescription)"
+        )
         finish(taskId: task.taskIdentifier, with: .failure(error))
     }
 
@@ -301,6 +376,7 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
         backgroundCompletionHandler = nil
         lock.unlock()
 
+        AppDiagnosticLogger.shared.log("URLSESSION", "urlSessionDidFinishEvents hasCompletionHandler=\(handler != nil)")
         if let handler = handler {
             DispatchQueue.main.async {
                 handler()
@@ -394,6 +470,11 @@ final class ModManagerStore: ObservableObject {
     }
 
     func handleScenePhase(_ phase: ScenePhase) {
+        let label = phase == .active ? "active" : (phase == .background ? "background" : "inactive")
+        AppDiagnosticLogger.shared.log(
+            "LIFECYCLE",
+            "scenePhase -> \(label) isDownloading=\(isDownloadingOrExtracting) queueCount=\(downloadQueue.count)"
+        )
         switch phase {
         case .active:
             syncLiveActivity(force: true)
@@ -415,6 +496,7 @@ final class ModManagerStore: ObservableObject {
 
     func enqueueGameBananaMod(summary: GBModSummary, file: GBModFile) {
         if let existing = downloadQueue.first(where: { $0.summary.id == summary.id && $0.file.id == file.id && !$0.isFinished }) {
+            AppDiagnosticLogger.shared.log("QUEUE", "enqueue duplicate mod=\(summary.name) status=\(existing.status.rawValue)")
             if existing.status == .paused {
                 resumeOrStartDownload(id: existing.id)
             }
@@ -437,6 +519,7 @@ final class ModManagerStore: ObservableObject {
             errorMessage: nil
         )
         downloadQueue.append(newItem)
+        AppDiagnosticLogger.shared.log("QUEUE", "enqueue mod=\(summary.name) file=\(file.filename) size=\(ModIniParser.formatBytes(Int64(file.filesize))) queueCount=\(downloadQueue.count)")
         SA1Feedback.move()
         syncLiveActivity(force: true)
         pumpDownloadQueue()
@@ -445,6 +528,7 @@ final class ModManagerStore: ObservableObject {
     func pauseDownload(id: UUID) {
         guard let idx = downloadQueue.firstIndex(where: { $0.id == id }) else { return }
         let currentStatus = downloadQueue[idx].status
+        AppDiagnosticLogger.shared.log("QUEUE", "pauseDownload mod=\(downloadQueue[idx].summary.name) status=\(currentStatus.rawValue) isActive=\(activeDownloadItemId == id)")
 
         if activeDownloadItemId == id && currentStatus == .downloading {
             pausedItemIds.insert(id)
@@ -480,6 +564,7 @@ final class ModManagerStore: ObservableObject {
         guard let idx = downloadQueue.firstIndex(where: { $0.id == id }) else { return }
         let status = downloadQueue[idx].status
         guard status == .paused || status == .queued || status == .failed else { return }
+        AppDiagnosticLogger.shared.log("QUEUE", "resumeOrStartDownload mod=\(downloadQueue[idx].summary.name) prevStatus=\(status.rawValue)")
 
         pausedItemIds.remove(id)
         var targetItem = downloadQueue.remove(at: idx)
@@ -522,6 +607,8 @@ final class ModManagerStore: ObservableObject {
     }
 
     func removeDownload(id: UUID) {
+        let modName = downloadQueue.first(where: { $0.id == id })?.summary.name ?? "unknown"
+        AppDiagnosticLogger.shared.log("QUEUE", "removeDownload mod=\(modName) isActive=\(activeDownloadItemId == id)")
         cancelledItemIds.insert(id)
         pausedItemIds.remove(id)
         resumeDataById.removeValue(forKey: id)
@@ -551,6 +638,7 @@ final class ModManagerStore: ObservableObject {
     }
 
     func cancelAllDownloads() {
+        AppDiagnosticLogger.shared.log("QUEUE", "cancelAllDownloads count=\(downloadQueue.count)")
         for item in downloadQueue {
             cancelledItemIds.insert(item.id)
         }
@@ -569,27 +657,36 @@ final class ModManagerStore: ObservableObject {
         endInstallBackgroundTask()
         activeBackgroundTaskId = UIApplication.shared.beginBackgroundTask(withName: "SonicModInstall") { [weak self] in
             Task { @MainActor [weak self] in
+                AppDiagnosticLogger.shared.log(
+                    "LIFECYCLE",
+                    "UIBackgroundTask EXPIRED (SonicModInstall) keepAlive=\(BackgroundDownloadKeepAlive.shared.isActive) silentPlaying=\(BackgroundDownloadKeepAlive.shared.isSilentPlayerPlaying)"
+                )
                 self?.endInstallBackgroundTask()
             }
         }
+        AppDiagnosticLogger.shared.log("LIFECYCLE", "beginBackgroundTask id=\(activeBackgroundTaskId.rawValue)")
     }
 
     private func endInstallBackgroundTask() {
         if activeBackgroundTaskId != .invalid {
+            let oldId = activeBackgroundTaskId.rawValue
             UIApplication.shared.endBackgroundTask(activeBackgroundTaskId)
             activeBackgroundTaskId = .invalid
+            AppDiagnosticLogger.shared.log("LIFECYCLE", "endBackgroundTask id=\(oldId)")
         }
     }
 
     private func pumpDownloadQueue() {
         guard activeDownloadItemId == nil else { return }
         guard let nextItem = downloadQueue.first(where: { $0.status == .queued }) else {
+            AppDiagnosticLogger.shared.log("QUEUE", "pumpDownloadQueue idle (no queued items)")
             UIApplication.shared.isIdleTimerDisabled = false
             endInstallBackgroundTask()
             syncLiveActivity(force: true)
             return
         }
 
+        AppDiagnosticLogger.shared.log("QUEUE", "pumpDownloadQueue starting mod=\(nextItem.summary.name)")
         activeDownloadItemId = nextItem.id
         Task { [weak self] in
             await self?.runDownloadItem(id: nextItem.id)
@@ -1129,6 +1226,7 @@ final class ModManagerStore: ObservableObject {
                 downloadQueue[idx].bytesPerSecond = 0
                 syncLiveActivity(force: true)
             }
+            AppDiagnosticLogger.shared.log("QUEUE", "extracting start mod=\(summary.name) file=\(file.filename)")
 
             let modsRoot = root.appendingPathComponent("mods", isDirectory: true)
             let preferredFolder = ModIniParser.sanitizeFolderName(summary.name)
@@ -1175,6 +1273,7 @@ final class ModManagerStore: ObservableObject {
             }
             hasUnsavedChanges = true
             SA1Feedback.confirm()
+            AppDiagnosticLogger.shared.log("QUEUE", "completed mod=\(summary.name) folder=\(archiveResult.folderName) files=\(archiveResult.copiedFiles)")
 
             if let idx = downloadQueue.firstIndex(where: { $0.id == id }) {
                 downloadQueue[idx].status = .completed
@@ -1184,6 +1283,7 @@ final class ModManagerStore: ObservableObject {
                 downloadQueue[idx].bytesPerSecond = 0
             }
         } catch let paused as DownloadPausedError {
+            AppDiagnosticLogger.shared.log("QUEUE", "paused mod=\(summary.name) resumeData=\(paused.resumeData?.count ?? 0)B")
             if let data = paused.resumeData, !data.isEmpty {
                 resumeDataById[id] = data
             }
@@ -1193,17 +1293,21 @@ final class ModManagerStore: ObservableObject {
                 downloadQueue[idx].bytesPerSecond = 0
             }
         } catch is CancellationError {
+            AppDiagnosticLogger.shared.log("QUEUE", "cancelled mod=\(summary.name)")
             downloadQueue.removeAll { $0.id == id }
         } catch {
             if pausedItemIds.contains(id) {
+                AppDiagnosticLogger.shared.log("QUEUE", "paused(via catch) mod=\(summary.name)")
                 if let idx = downloadQueue.firstIndex(where: { $0.id == id }) {
                     downloadQueue[idx].status = .paused
                     downloadQueue[idx].phase = L10n.phasePaused
                     downloadQueue[idx].bytesPerSecond = 0
                 }
             } else if cancelledItemIds.contains(id) {
+                AppDiagnosticLogger.shared.log("QUEUE", "cancelled(via catch) mod=\(summary.name)")
                 downloadQueue.removeAll { $0.id == id }
             } else {
+                AppDiagnosticLogger.shared.log("QUEUE", "FAILED mod=\(summary.name) err=\(error.localizedDescription)")
                 SA1Feedback.error()
                 if let idx = downloadQueue.firstIndex(where: { $0.id == id }) {
                     downloadQueue[idx].status = .failed
@@ -1229,10 +1333,12 @@ final class ModManagerStore: ObservableObject {
         guard url.scheme?.lowercased() == "shthrmm" else { return }
 
         guard let parsed = OneClickInstallParser.parse(url.absoluteString) else {
+            AppDiagnosticLogger.shared.log("ONECLICK", "invalid URL rejected")
             SA1Feedback.error()
             lastErrorAlert = L10n.oneClickInvalidLink
             return
         }
+        AppDiagnosticLogger.shared.log("ONECLICK", "received itemType=\(parsed.itemType) itemId=\(parsed.itemId ?? -1) fileId=\(parsed.fileId ?? -1)")
 
         if gameFolderURL == nil {
             connectLocalExportWorkspace(navigateToHub: false)

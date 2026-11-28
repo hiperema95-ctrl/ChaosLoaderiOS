@@ -215,6 +215,13 @@ export interface WebTranslations {
   creditsLibAppleFrameworks: string;
   creditsLibBuildTools: string;
   creditsFooter: string;
+  diagnosticLogsBtn: string;
+  diagnosticLogsSubtitle: string;
+  shareLogBtn: string;
+  copyLogBtn: string;
+  copiedLogBtn: string;
+  refreshLogBtn: string;
+  emptyLogPlaceholder: string;
 }
 
 const IT: WebTranslations = {
@@ -310,6 +317,13 @@ const IT: WebTranslations = {
   creditsLibAppleFrameworks: 'Interfaccia nativa iOS, URLSession in background e Dynamic Island',
   creditsLibBuildTools: 'Audio di sottofondo integrato e compilazione automatizzata IPA',
   creditsFooter: 'Creato con ❤️ da hiperema',
+  diagnosticLogsBtn: 'Log Diagnostici',
+  diagnosticLogsSubtitle: 'Dynamic Island, background e coda download (.log)',
+  shareLogBtn: 'Esporta / Scarica .log',
+  copyLogBtn: 'Copia',
+  copiedLogBtn: 'Copiato!',
+  refreshLogBtn: 'Aggiorna',
+  emptyLogPlaceholder: 'Nessun evento registrato ancora.',
 };
 
 const EN: WebTranslations = {
@@ -405,6 +419,13 @@ const EN: WebTranslations = {
   creditsLibAppleFrameworks: 'Native iOS interface, background URLSession & Dynamic Island',
   creditsLibBuildTools: 'Built-in background audio & automated IPA builds',
   creditsFooter: 'Made with ❤️ by hiperema',
+  diagnosticLogsBtn: 'Diagnostic Logs',
+  diagnosticLogsSubtitle: 'Dynamic Island, background & download queue (.log)',
+  shareLogBtn: 'Export / Download .log',
+  copyLogBtn: 'Copy',
+  copiedLogBtn: 'Copied!',
+  refreshLogBtn: 'Refresh',
+  emptyLogPlaceholder: 'No events recorded yet.',
 };
 
 const ES: WebTranslations = {
@@ -456,6 +477,13 @@ const ES: WebTranslations = {
   creditsLibAppleFrameworks: 'Interfaz nativa de iOS, URLSession en segundo plano y Dynamic Island',
   creditsLibBuildTools: 'Audio de fondo integrado y compilación automatizada de IPA',
   creditsFooter: 'Creado con ❤️ por hiperema',
+  diagnosticLogsBtn: 'Registro de Diagnóstico',
+  diagnosticLogsSubtitle: 'Dynamic Island, segundo plano y cola (.log)',
+  shareLogBtn: 'Exportar / Descargar .log',
+  copyLogBtn: 'Copiar',
+  copiedLogBtn: '¡Copiado!',
+  refreshLogBtn: 'Actualizar',
+  emptyLogPlaceholder: 'Aún no hay eventos registrados.',
 };
 
 const FR: WebTranslations = {
@@ -507,6 +535,13 @@ const FR: WebTranslations = {
   creditsLibAppleFrameworks: 'Interface iOS native, URLSession en arrière-plan et Dynamic Island',
   creditsLibBuildTools: 'Musique de fond intégrée et compilation automatisée IPA',
   creditsFooter: 'Créé avec ❤️ par hiperema',
+  diagnosticLogsBtn: 'Journaux de Diagnostic',
+  diagnosticLogsSubtitle: 'Dynamic Island, arrière-plan et file (.log)',
+  shareLogBtn: 'Exporter / Télécharger .log',
+  copyLogBtn: 'Copier',
+  copiedLogBtn: 'Copié !',
+  refreshLogBtn: 'Actualiser',
+  emptyLogPlaceholder: 'Aucun événement enregistré pour le moment.',
 };
 
 const DE: WebTranslations = {
@@ -558,6 +593,13 @@ const DE: WebTranslations = {
   creditsLibAppleFrameworks: 'Native iOS-Oberfläche, Hintergrund-URLSession & Dynamic Island',
   creditsLibBuildTools: 'Integrierte Hintergrundmusik & automatisierte IPA-Builds',
   creditsFooter: 'Mit ❤️ erstellt von hiperema',
+  diagnosticLogsBtn: 'Diagnose-Protokoll',
+  diagnosticLogsSubtitle: 'Dynamic Island, Hintergrund & Warteschlange (.log)',
+  shareLogBtn: 'Exportieren / Laden .log',
+  copyLogBtn: 'Kopieren',
+  copiedLogBtn: 'Kopiert!',
+  refreshLogBtn: 'Aktualisieren',
+  emptyLogPlaceholder: 'Noch keine Ereignisse aufgezeichnet.',
 };
 
 const PT: WebTranslations = {
@@ -609,6 +651,13 @@ const PT: WebTranslations = {
   creditsLibAppleFrameworks: 'Interface nativa iOS, URLSession em segundo plano e Dynamic Island',
   creditsLibBuildTools: 'Áudio de fundo integrado e compilação automatizada de IPA',
   creditsFooter: 'Criado com ❤️ por hiperema',
+  diagnosticLogsBtn: 'Logs de Diagnóstico',
+  diagnosticLogsSubtitle: 'Dynamic Island, segundo plano e fila (.log)',
+  shareLogBtn: 'Exportar / Baixar .log',
+  copyLogBtn: 'Copiar',
+  copiedLogBtn: 'Copiado!',
+  refreshLogBtn: 'Atualizar',
+  emptyLogPlaceholder: 'Nenhum evento registrado ainda.',
 };
 
 const JA: WebTranslations = {
@@ -660,6 +709,13 @@ const JA: WebTranslations = {
   creditsLibAppleFrameworks: 'ネイティブ iOS UI、バックグラウンド URLSession、Dynamic Island',
   creditsLibBuildTools: '内蔵バックグラウンド音楽および自動 IPA ビルド',
   creditsFooter: 'hiperema が ❤️ を込めて制作',
+  diagnosticLogsBtn: '診断ログ',
+  diagnosticLogsSubtitle: 'Dynamic Island・バックグラウンド・キュー (.log)',
+  shareLogBtn: '.log を書き出す',
+  copyLogBtn: 'コピー',
+  copiedLogBtn: 'コピー済み',
+  refreshLogBtn: '更新',
+  emptyLogPlaceholder: 'まだログイベントはありません。',
 };
 
 const ZH: WebTranslations = {
@@ -712,6 +768,13 @@ const ZH: WebTranslations = {
   creditsLibAppleFrameworks: '原生 iOS 界面、后台 URLSession 与灵动岛实时活动',
   creditsLibBuildTools: '内置背景音乐与自动化 IPA 构建流程',
   creditsFooter: '由 hiperema 用 ❤️ 打造',
+  diagnosticLogsBtn: '诊断日志',
+  diagnosticLogsSubtitle: '灵动岛、后台与下载队列 (.log)',
+  shareLogBtn: '导出 / 下载 .log',
+  copyLogBtn: '复制',
+  copiedLogBtn: '已复制!',
+  refreshLogBtn: '刷新',
+  emptyLogPlaceholder: '暂无日志记录。',
 };
 
 const KO: WebTranslations = {
@@ -764,6 +827,13 @@ const KO: WebTranslations = {
   creditsLibAppleFrameworks: '네이티브 iOS UI, 백그라운드 URLSession 및 Dynamic Island',
   creditsLibBuildTools: '내장 배경 음악 및 자동화된 IPA 빌드',
   creditsFooter: 'hiperema가 ❤️를 담아 제작',
+  diagnosticLogsBtn: '진단 로그',
+  diagnosticLogsSubtitle: 'Dynamic Island, 백그라운드 및 대기열 (.log)',
+  shareLogBtn: '.log 내보내기',
+  copyLogBtn: '복사',
+  copiedLogBtn: '복사됨!',
+  refreshLogBtn: '새로고침',
+  emptyLogPlaceholder: '아직 기록된 이벤트가 없습니다.',
 };
 
 const RU: WebTranslations = {
@@ -816,6 +886,13 @@ const RU: WebTranslations = {
   creditsLibAppleFrameworks: 'Нативный интерфейс iOS, фоновый URLSession и Dynamic Island',
   creditsLibBuildTools: 'Встроенная фоновая музыка и автоматическая сборка IPA',
   creditsFooter: 'Создано с ❤️ от hiperema',
+  diagnosticLogsBtn: 'Журнал диагностики',
+  diagnosticLogsSubtitle: 'Dynamic Island, фон и очередь загрузок (.log)',
+  shareLogBtn: 'Экспорт / Скачать .log',
+  copyLogBtn: 'Копировать',
+  copiedLogBtn: 'Скопировано!',
+  refreshLogBtn: 'Обновить',
+  emptyLogPlaceholder: 'Событий пока нет.',
 };
 
 const DICTIONARIES: Record<SupportedLang, WebTranslations> = {

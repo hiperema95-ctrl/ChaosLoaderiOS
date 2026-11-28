@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import UIKit
 #if canImport(ActivityKit)
 import ActivityKit
 #endif
@@ -15,43 +16,67 @@ final class BackgroundDownloadKeepAlive {
     private var silentPlayer: AVAudioPlayer?
     private(set) var isActive: Bool = false
 
+    var isSilentPlayerPlaying: Bool {
+        silentPlayer?.isPlaying == true
+    }
+
     private init() {}
 
     func activate() {
+        let session = AVAudioSession.sharedInstance()
         if isActive {
             if silentPlayer?.isPlaying == false {
-                try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
-                try? AVAudioSession.sharedInstance().setActive(true)
-                silentPlayer?.play()
+                var catErr = "ok"
+                do {
+                    try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+                    try session.setActive(true)
+                } catch {
+                    catErr = error.localizedDescription
+                }
+                let played = silentPlayer?.play() ?? false
+                AppDiagnosticLogger.shared.log(
+                    "KEEPALIVE",
+                    "reactivate silentPlayer played=\(played) isPlaying=\(isSilentPlayerPlaying) sessionErr=\(catErr) cat=\(session.category.rawValue)"
+                )
             }
             return
         }
+
+        var sessionStatus = "ok"
         do {
-            let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
             try session.setActive(true)
         } catch {
-            // Continue gracefully even if audio session cannot switch category
+            sessionStatus = "err(\(error.localizedDescription))"
         }
 
         if silentPlayer == nil {
             let wavData = Self.makeSilentWavData(durationSeconds: 2.0, sampleRate: 8000)
-            if let player = try? AVAudioPlayer(data: wavData, fileTypeHint: AVFileType.wav.rawValue) {
+            do {
+                let player = try AVAudioPlayer(data: wavData, fileTypeHint: AVFileType.wav.rawValue)
                 player.numberOfLoops = -1
                 player.volume = 0.0
                 player.prepareToPlay()
                 silentPlayer = player
+            } catch {
+                AppDiagnosticLogger.shared.log("KEEPALIVE", "AVAudioPlayer init failed: \(error.localizedDescription)")
             }
         }
 
-        silentPlayer?.play()
+        let played = silentPlayer?.play() ?? false
         isActive = true
+        AppDiagnosticLogger.shared.log(
+            "KEEPALIVE",
+            "activate played=\(played) isPlaying=\(isSilentPlayerPlaying) session=\(sessionStatus) cat=\(session.category.rawValue) otherAudio=\(session.isOtherAudioPlaying)"
+        )
     }
 
     func deactivate() {
         guard isActive else { return }
+        let wasPlaying = isSilentPlayerPlaying
         silentPlayer?.stop()
         isActive = false
+        AppDiagnosticLogger.shared.log("KEEPALIVE", "deactivate wasPlaying=\(wasPlaying)")
     }
 
     /// Generates an in-memory 16-bit mono PCM WAV buffer filled with zeros (completely silent).
@@ -106,12 +131,20 @@ final class DownloadLiveActivityManager {
     private var lastReportedModName: String = ""
     private var lastReportedCount: Int = 0
     private var lastReportedPaused: Bool = false
+    private var lastSkipLogTime: CFAbsoluteTime = 0
+    private var updateSeq: Int = 0
     #endif
+
+    private var heartbeatTimer: Timer?
+    private var lastSyncCallTime: CFAbsoluteTime = 0
 
     private init() {}
 
     func sync(queue: [DownloadQueueItem], force: Bool = false) {
+        lastSyncCallTime = CFAbsoluteTimeGetCurrent()
+
         guard let summary = DownloadQueueAggregator.summarize(queue) else {
+            stopHeartbeat()
             BackgroundDownloadKeepAlive.shared.deactivate()
             cancel()
             return
@@ -120,12 +153,23 @@ final class DownloadLiveActivityManager {
         let hasActiveTransfer = queue.contains { $0.status == .downloading || $0.status == .extracting }
         if hasActiveTransfer {
             BackgroundDownloadKeepAlive.shared.activate()
+            startHeartbeatIfNeeded()
         } else {
+            stopHeartbeat()
             BackgroundDownloadKeepAlive.shared.deactivate()
         }
 
         #if canImport(ActivityKit)
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let authInfo = ActivityAuthorizationInfo()
+        guard authInfo.areActivitiesEnabled else {
+            if force {
+                AppDiagnosticLogger.shared.log(
+                    "ACTIVITY",
+                    "blocked: areActivitiesEnabled=false frequentPushes=\(authInfo.frequentPushesEnabled)"
+                )
+            }
+            return
+        }
 
         let state = ModDownloadActivityAttributes.ContentState(
             activeModName: summary.primaryModName,
@@ -144,32 +188,61 @@ final class DownloadLiveActivityManager {
 
         if summary.isAllFinished {
             guard let activity = currentActivity else { return }
+            let actId = activity.id
+            let preState = AppDiagnosticLogger.activityStateLabel(activity.activityState)
             currentActivity = nil
             let policy: ActivityUIDismissalPolicy = summary.hasError
                 ? .after(Date().addingTimeInterval(4))
                 : .after(Date().addingTimeInterval(6))
+            AppDiagnosticLogger.shared.log(
+                "ACTIVITY",
+                "end(finished) id=\(actId) preState=\(preState) hasError=\(summary.hasError) pct=\(summary.averagePercent)%"
+            )
             Task {
                 await activity.end(ActivityContent(state: state, staleDate: nil), dismissalPolicy: policy)
+                AppDiagnosticLogger.shared.log("ACTIVITY", "end(finished) completed id=\(actId)")
             }
             return
         }
 
+        if let existingCurrent = currentActivity,
+           existingCurrent.activityState == .ended || existingCurrent.activityState == .dismissed {
+            AppDiagnosticLogger.shared.log(
+                "ACTIVITY",
+                "currentActivity id=\(existingCurrent.id) became \(AppDiagnosticLogger.activityStateLabel(existingCurrent.activityState)) — clearing handle"
+            )
+            currentActivity = nil
+        }
+
         if currentActivity == nil {
             // Re-attach to any active session if one exists, otherwise request a new Live Activity
-            if let existing = Activity<ModDownloadActivityAttributes>.activities.first {
+            if let existing = Activity<ModDownloadActivityAttributes>.activities.first(where: { $0.activityState == .active || $0.activityState == .stale }) {
                 currentActivity = existing
+                AppDiagnosticLogger.shared.log(
+                    "ACTIVITY",
+                    "reattached id=\(existing.id) state=\(AppDiagnosticLogger.activityStateLabel(existing.activityState)) frequentPushes=\(authInfo.frequentPushesEnabled)"
+                )
             } else {
                 let attributes = ModDownloadActivityAttributes(sessionId: UUID().uuidString)
                 do {
-                    currentActivity = try Activity<ModDownloadActivityAttributes>.request(
+                    let created = try Activity<ModDownloadActivityAttributes>.request(
                         attributes: attributes,
                         content: ActivityContent(state: state, staleDate: Date().addingTimeInterval(3600)),
                         pushType: nil
                     )
+                    currentActivity = created
                     recordSnapshot(summary: summary)
+                    AppDiagnosticLogger.shared.log(
+                        "ACTIVITY",
+                        "request OK id=\(created.id) state=\(AppDiagnosticLogger.activityStateLabel(created.activityState)) frequentPushes=\(authInfo.frequentPushesEnabled) pct=\(summary.averagePercent)% active=\(summary.activeCount)/\(summary.totalBatchCount) mod=\(summary.primaryModName)"
+                    )
                     return
                 } catch {
                     currentActivity = nil
+                    AppDiagnosticLogger.shared.log(
+                        "ACTIVITY",
+                        "request FAILED err=\(error.localizedDescription) detail=\(String(describing: error))"
+                    )
                     return
                 }
             }
@@ -183,23 +256,50 @@ final class DownloadLiveActivityManager {
             || summary.primaryModName != lastReportedModName
             || summary.activeCount != lastReportedCount
             || summary.isAllPaused != lastReportedPaused
-        let shouldUpdate = force
-            || metadataChanged
-            || (pct != lastReportedPercent && (now - lastUpdateTime >= 0.8 || abs(pct - lastReportedPercent) >= 2))
-            || (now - lastUpdateTime >= 2.0 && summary.totalBytesPerSecond > 0)
+        let pctTrigger = pct != lastReportedPercent && (now - lastUpdateTime >= 0.8 || abs(pct - lastReportedPercent) >= 2)
+        let speedTrigger = now - lastUpdateTime >= 2.0 && summary.totalBytesPerSecond > 0
+        let shouldUpdate = force || metadataChanged || pctTrigger || speedTrigger
 
-        guard shouldUpdate else { return }
+        guard shouldUpdate else {
+            if pct != lastReportedPercent && (now - lastSkipLogTime >= 5.0) {
+                lastSkipLogTime = now
+                AppDiagnosticLogger.shared.log(
+                    "ACTIVITY",
+                    "throttled skip pct=\(pct)% lastPct=\(lastReportedPercent)% dt=\(String(format: "%.2fs", now - lastUpdateTime))"
+                )
+            }
+            return
+        }
+
+        let reason = force ? "force" : (metadataChanged ? "meta" : (pctTrigger ? "pct" : "speed"))
+        updateSeq += 1
+        let seq = updateSeq
+        let actId = activity.id
+        let preState = AppDiagnosticLogger.activityStateLabel(activity.activityState)
         recordSnapshot(summary: summary)
 
+        AppDiagnosticLogger.shared.log(
+            "ACTIVITY",
+            "update#\(seq) dispatch reason=\(reason) id=\(actId) preState=\(preState) pct=\(pct)% phase=\(summary.primaryPhase) active=\(summary.activeCount)/\(summary.totalBatchCount) paused=\(summary.isAllPaused) speed=\(ModIniParser.formatSpeed(summary.totalBytesPerSecond))"
+        )
+
         Task {
+            let t0 = CFAbsoluteTimeGetCurrent()
             await activity.update(
                 ActivityContent(state: state, staleDate: Date().addingTimeInterval(3600))
+            )
+            let elapsedMs = Int(((CFAbsoluteTimeGetCurrent() - t0) * 1000.0).rounded())
+            let postState = AppDiagnosticLogger.activityStateLabel(activity.activityState)
+            AppDiagnosticLogger.shared.log(
+                "ACTIVITY",
+                "update#\(seq) done ms=\(elapsedMs) postState=\(postState) pct=\(pct)%"
             )
         }
         #endif
     }
 
     func cancel() {
+        stopHeartbeat()
         BackgroundDownloadKeepAlive.shared.deactivate()
         #if canImport(ActivityKit)
         let activitiesToEnd: [Activity<ModDownloadActivityAttributes>]
@@ -210,6 +310,9 @@ final class DownloadLiveActivityManager {
         }
         currentActivity = nil
         guard !activitiesToEnd.isEmpty else { return }
+
+        let ids = activitiesToEnd.map(\.id).joined(separator: ",")
+        AppDiagnosticLogger.shared.log("ACTIVITY", "cancel ending \(activitiesToEnd.count) activity(s) ids=[\(ids)]")
 
         let state = ModDownloadActivityAttributes.ContentState(
             activeModName: "",
@@ -229,8 +332,52 @@ final class DownloadLiveActivityManager {
             for activity in activitiesToEnd {
                 await activity.end(ActivityContent(state: state, staleDate: nil), dismissalPolicy: .immediate)
             }
+            AppDiagnosticLogger.shared.log("ACTIVITY", "cancel completed ids=[\(ids)]")
         }
         #endif
+    }
+
+    private func startHeartbeatIfNeeded() {
+        guard heartbeatTimer == nil else { return }
+        let timer = Timer(timeInterval: 5.0, repeats: true) { _ in
+            Task { @MainActor in
+                DownloadLiveActivityManager.shared.emitHeartbeat()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        heartbeatTimer = timer
+        AppDiagnosticLogger.shared.log("HEARTBEAT", "started 5s diagnostic heartbeat")
+    }
+
+    private func stopHeartbeat() {
+        guard let timer = heartbeatTimer else { return }
+        timer.invalidate()
+        heartbeatTimer = nil
+        AppDiagnosticLogger.shared.log("HEARTBEAT", "stopped diagnostic heartbeat")
+    }
+
+    private func emitHeartbeat() {
+        let now = CFAbsoluteTimeGetCurrent()
+        let bgRem = AppDiagnosticLogger.formatBackgroundTimeRemaining(UIApplication.shared.backgroundTimeRemaining)
+        let keepAlive = BackgroundDownloadKeepAlive.shared.isActive
+        let silentPlaying = BackgroundDownloadKeepAlive.shared.isSilentPlayerPlaying
+        let audioCat = AVAudioSession.sharedInstance().category.rawValue
+        let dlSnap = BackgroundModDownloader.shared.activeTaskDiagnosticSnapshot()
+        let syncAge = lastSyncCallTime > 0 ? String(format: "%.1fs", now - lastSyncCallTime) : "never"
+
+        var actDesc = "unavailable"
+        #if canImport(ActivityKit)
+        let actId = currentActivity?.id ?? "none"
+        let actState = currentActivity.map { AppDiagnosticLogger.activityStateLabel($0.activityState) } ?? "nil"
+        let totalActs = Activity<ModDownloadActivityAttributes>.activities.count
+        let updAge = lastUpdateTime > 0 ? String(format: "%.1fs", now - lastUpdateTime) : "never"
+        actDesc = "id=\(actId) state=\(actState) count=\(totalActs) lastPct=\(lastReportedPercent)% updAge=\(updAge)"
+        #endif
+
+        AppDiagnosticLogger.shared.log(
+            "HEARTBEAT",
+            "bgRem=\(bgRem) keepAlive=\(keepAlive) silentPlaying=\(silentPlaying) audioCat=\(audioCat) syncAge=\(syncAge) | DL(\(dlSnap)) | ACT(\(actDesc))"
+        )
     }
 
     #if canImport(ActivityKit)
@@ -244,3 +391,4 @@ final class DownloadLiveActivityManager {
     }
     #endif
 }
+

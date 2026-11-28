@@ -529,3 +529,46 @@ test('iOS Dynamic Island background keep-alive and multi-download queue plumbing
   assert.ok(viewsSwift.includes('L10n.pauseBtn') && viewsSwift.includes('L10n.resumeBtn') && viewsSwift.includes('L10n.startNowBtn'), 'Queue banner must expose Pause, Resume, and Start buttons');
 });
 
+test('iOS diagnostic logger and web diagnostic log utilities capture Dynamic Island, heartbeat, keep-alive, and URLSession telemetry', async () => {
+  const fs = await import('node:fs');
+  const {formatDiagnosticLine, trimDiagnosticLines} = await import('./diagnosticLog');
+
+  // Verify pure Web formatter & trimmer
+  const sampleDate = new Date(2026, 10, 28, 14, 5, 9, 42);
+  const formatted = formatDiagnosticLine('ACTIVITY', 'update pct=55%\nnext', sampleDate);
+  assert.equal(formatted, '[2026-11-28 14:05:09.042] [WEB] [ACTIVITY] update pct=55% | next');
+
+  const trimmed = trimDiagnosticLines(['a', 'b', 'c', 'd', 'e'], 3);
+  assert.deepEqual(trimmed, ['[... older log lines trimmed ...]', 'd', 'e']);
+
+  // Verify iOS DiagnosticLogger.swift writes ChaosLoaderiOS_debug.log safely
+  const loggerSwift = fs.readFileSync('ios/Sources/DiagnosticLogger.swift', 'utf8');
+  assert.ok(loggerSwift.includes('ChaosLoaderiOS_debug.log'), 'Logger must persist to Documents/ChaosLoaderiOS_debug.log');
+  assert.ok(loggerSwift.includes('AVAudioSession.interruptionNotification'), 'Logger must observe audio session interruptions');
+  assert.ok(loggerSwift.includes('frequentPushesEnabled'), 'Logger must record ActivityKit frequentPushesEnabled capability');
+  assert.ok(loggerSwift.includes('activityStateLabel'), 'Logger must log Live Activity state transitions');
+
+  // Verify DownloadLiveActivityManager heartbeat & ActivityKit update tracing
+  const liveManager = fs.readFileSync('ios/Sources/DownloadLiveActivityManager.swift', 'utf8');
+  assert.ok(liveManager.includes('"HEARTBEAT"'), 'DownloadLiveActivityManager must emit 5s HEARTBEAT logs while active');
+  assert.ok(liveManager.includes('"ACTIVITY"'), 'DownloadLiveActivityManager must trace ActivityKit request/update/end');
+  assert.ok(liveManager.includes('"KEEPALIVE"'), 'BackgroundDownloadKeepAlive must log activate/deactivate and silent player state');
+  assert.ok(liveManager.includes('activeTaskDiagnosticSnapshot'), 'Heartbeat must include URLSession active task snapshot');
+
+  // Verify ModManagerStore & SonicModManagerApp instrumentation
+  const storeSwift = fs.readFileSync('ios/Sources/ModManagerStore.swift', 'utf8');
+  assert.ok(storeSwift.includes('func activeTaskDiagnosticSnapshot()'), 'BackgroundModDownloader must expose activeTaskDiagnosticSnapshot()');
+  assert.ok(storeSwift.includes('"URLSESSION"'), 'BackgroundModDownloader must log URLSession lifecycle & progress');
+  assert.ok(storeSwift.includes('UIBackgroundTask EXPIRED'), 'ModManagerStore must log UIBackgroundTask expiration');
+
+  const appSwift = fs.readFileSync('ios/Sources/SonicModManagerApp.swift', 'utf8');
+  assert.ok(appSwift.includes('AppDiagnosticLogger.shared.logLaunchHeader()'), 'App must log session header on launch');
+
+  // Verify in-app DiagnosticLogsView & 1-tap ShareLink export
+  const viewsSwift = fs.readFileSync('ios/Sources/SA1Views.swift', 'utf8');
+  assert.ok(viewsSwift.includes('import UIKit'), 'SA1Views must import UIKit for UIPasteboard');
+  assert.ok(viewsSwift.includes('DiagnosticLogsView'), 'SA1Views must provide in-app DiagnosticLogsView');
+  assert.ok(viewsSwift.includes('ShareLink(item: AppDiagnosticLogger.shared.logFileURL)'), 'DiagnosticLogsView must offer 1-tap ShareLink export of ChaosLoaderiOS_debug.log');
+});
+
+

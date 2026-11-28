@@ -965,6 +965,106 @@ enum L10n {
         )
     }
 
+    // MARK: - Diagnostic Logs
+    static var diagnosticLogsBtn: String {
+        pick(
+            it: "Log Diagnostici",
+            en: "Diagnostic Logs",
+            es: "Registro de Diagnóstico",
+            fr: "Journaux de Diagnostic",
+            de: "Diagnose-Protokoll",
+            pt: "Logs de Diagnóstico",
+            ja: "診断ログ",
+            zh: "诊断日志",
+            ko: "진단 로그",
+            ru: "Журнал диагностики"
+        )
+    }
+    static var diagnosticLogsSubtitle: String {
+        pick(
+            it: "Dynamic Island, background e coda download (.log)",
+            en: "Dynamic Island, background & download queue (.log)",
+            es: "Dynamic Island, segundo plano y cola (.log)",
+            fr: "Dynamic Island, arrière-plan et file (.log)",
+            de: "Dynamic Island, Hintergrund & Warteschlange (.log)",
+            pt: "Dynamic Island, segundo plano e fila (.log)",
+            ja: "Dynamic Island・バックグラウンド・キュー (.log)",
+            zh: "灵动岛、后台与下载队列 (.log)",
+            ko: "Dynamic Island, 백그라운드 및 대기열 (.log)",
+            ru: "Dynamic Island, фон и очередь загрузок (.log)"
+        )
+    }
+    static var shareLogBtn: String {
+        pick(
+            it: "Esporta / Invia .log",
+            en: "Export / Share .log",
+            es: "Exportar / Enviar .log",
+            fr: "Exporter / Partager .log",
+            de: "Exportieren / Teilen .log",
+            pt: "Exportar / Enviar .log",
+            ja: ".log を書き出す / 共有",
+            zh: "导出 / 分享 .log",
+            ko: ".log 내보내기 / 공유",
+            ru: "Экспорт / Отправить .log"
+        )
+    }
+    static var copyLogBtn: String {
+        pick(
+            it: "Copia",
+            en: "Copy",
+            es: "Copiar",
+            fr: "Copier",
+            de: "Kopieren",
+            pt: "Copiar",
+            ja: "コピー",
+            zh: "复制",
+            ko: "복사",
+            ru: "Копировать"
+        )
+    }
+    static var copiedLogBtn: String {
+        pick(
+            it: "Copiato!",
+            en: "Copied!",
+            es: "¡Copiado!",
+            fr: "Copié !",
+            de: "Kopiert!",
+            pt: "Copiado!",
+            ja: "コピー済み",
+            zh: "已复制!",
+            ko: "복사됨!",
+            ru: "Скопировано!"
+        )
+    }
+    static var refreshLogBtn: String {
+        pick(
+            it: "Aggiorna",
+            en: "Refresh",
+            es: "Actualizar",
+            fr: "Actualiser",
+            de: "Aktualisieren",
+            pt: "Atualizar",
+            ja: "更新",
+            zh: "刷新",
+            ko: "새로고침",
+            ru: "Обновить"
+        )
+    }
+    static var emptyLogPlaceholder: String {
+        pick(
+            it: "Nessun evento registrato ancora.",
+            en: "No events recorded yet.",
+            es: "Aún no hay eventos registrados.",
+            fr: "Aucun événement enregistré pour le moment.",
+            de: "Noch keine Ereignisse aufgezeichnet.",
+            pt: "Nenhum evento registrado ainda.",
+            ja: "まだログイベントはありません。",
+            zh: "暂无日志记录。",
+            ko: "아직 기록된 이벤트가 없습니다.",
+            ru: "Событий пока нет."
+        )
+    }
+
     // MARK: - ShadowRecomp Built-in Codes
     static func defaultShadowCodes() -> [ShadowCodeRecord] {
         [

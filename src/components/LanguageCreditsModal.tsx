@@ -1,5 +1,6 @@
-import {Check, ChevronLeft, ChevronRight, Globe, Info, X} from 'lucide-react';
+import {Check, ChevronLeft, ChevronRight, Copy, Download, FileText, Globe, Info, Trash2, X} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
+import {webDiagnosticLog} from '../core/diagnosticLog';
 import {
   getAppLanguage,
   getTranslations,
@@ -22,10 +23,22 @@ export function LanguageCreditsModal({
   onSelectPreference,
   onClose,
 }: LanguageCreditsModalProps) {
-  const [view, setView] = useState<'language' | 'credits'>('language');
+  const [view, setView] = useState<'language' | 'credits' | 'logs'>('language');
+  const [logText, setLogText] = useState(() => webDiagnosticLog.getText());
+  const [copied, setCopied] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    const unsub = webDiagnosticLog.subscribe(() => {
+      setLogText(webDiagnosticLog.getText());
+    });
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    if (view === 'logs') {
+      setLogText(webDiagnosticLog.getText());
+    }
     if (scrollRef.current) {
       scrollRef.current.scrollTop = 0;
     }
@@ -41,12 +54,39 @@ export function LanguageCreditsModal({
     onClose();
   };
 
+  const handleDownloadLog = () => {
+    const blob = new Blob([logText || t.emptyLogPlaceholder], {type: 'text/plain;charset=utf-8'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'ChaosLoaderiOS_debug.log';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleCopyLog = async () => {
+    try {
+      await navigator.clipboard.writeText(logText);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Ignore clipboard failures in restricted contexts
+    }
+  };
+
+  const headerTitle =
+    view === 'language'
+      ? t.languageTitle.toUpperCase()
+      : view === 'credits'
+        ? t.creditsTitle.toUpperCase()
+        : t.diagnosticLogsBtn.toUpperCase();
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
-      aria-label={view === 'language' ? t.languageTitle : t.creditsTitle}
+      aria-label={headerTitle}
       onClick={handleClose}
     >
       <div
@@ -55,7 +95,7 @@ export function LanguageCreditsModal({
       >
         <div className="s06-crimson-strip flex shrink-0 items-center justify-between gap-3 border-b border-white/25 px-5 py-3.5">
           <div className="flex items-center gap-2">
-            {view === 'credits' ? (
+            {view !== 'language' ? (
               <button
                 type="button"
                 onClick={() => {
@@ -71,7 +111,7 @@ export function LanguageCreditsModal({
               <Globe className="h-4 w-4 text-sky-200" />
             )}
             <h2 className="font-display text-sm font-extrabold tracking-[0.12em] text-white sm:text-base">
-              {view === 'language' ? t.languageTitle.toUpperCase() : t.creditsTitle.toUpperCase()}
+              {headerTitle}
             </h2>
           </div>
 
@@ -131,6 +171,47 @@ export function LanguageCreditsModal({
                   </button>
                 );
               })}
+            </div>
+          ) : view === 'logs' ? (
+            <div className="space-y-3">
+              <div className="rounded-xl border border-sky-300/25 bg-[#041133] p-3.5">
+                <p className="font-mono text-xs font-bold text-sky-300">ChaosLoaderiOS_debug.log</p>
+                <p className="mt-1 text-xs text-sky-100/75">{t.diagnosticLogsSubtitle}</p>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadLog}
+                  className="s06-btn-crimson flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3.5 py-2.5 text-xs font-extrabold text-white"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{t.shareLogBtn}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyLog}
+                  className="flex items-center gap-1.5 rounded-lg border border-sky-300/40 bg-[#061c52] px-3 py-2 text-xs font-bold text-white hover:border-sky-300/75"
+                >
+                  {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                  <span>{copied ? t.copiedLogBtn : t.copyLogBtn}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sa1Audio.play('back');
+                    webDiagnosticLog.clear();
+                  }}
+                  className="flex items-center gap-1.5 rounded-lg border border-red-400/50 bg-red-950/60 px-3 py-2 text-xs font-bold text-red-100 hover:border-red-300"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{t.clearFinishedBtn}</span>
+                </button>
+              </div>
+
+              <pre className="max-h-72 overflow-auto rounded-xl border border-sky-300/25 bg-black/80 p-3 font-mono text-[11px] leading-relaxed text-slate-200 whitespace-pre">
+                {logText || t.emptyLogPlaceholder}
+              </pre>
             </div>
           ) : (
             <div className="space-y-4">
@@ -195,20 +276,38 @@ export function LanguageCreditsModal({
         </div>
 
         {view === 'language' && (
-          <div className="shrink-0 border-t border-sky-300/20 bg-[#020a1f] px-5 py-3.5">
+          <div className="shrink-0 space-y-2.5 border-t border-sky-300/20 bg-[#020a1f] px-5 py-3.5">
+            <button
+              type="button"
+              onClick={() => {
+                sa1Audio.play('confirm');
+                setView('logs');
+              }}
+              className="flex w-full items-center justify-between gap-3 rounded-xl border border-emerald-400/40 bg-[#051a44] px-4 py-2.5 text-left transition-colors hover:border-emerald-300/80 hover:bg-[#07235c]"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <FileText className="h-5 w-5 shrink-0 text-emerald-400" />
+                <span className="min-w-0">
+                  <span className="block text-sm font-extrabold text-white">{t.diagnosticLogsBtn}</span>
+                  <span className="block truncate text-xs text-sky-200/75">{t.diagnosticLogsSubtitle}</span>
+                </span>
+              </span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-sky-300" />
+            </button>
+
             <button
               type="button"
               onClick={() => {
                 sa1Audio.play('confirm');
                 setView('credits');
               }}
-              className="flex w-full items-center justify-between gap-3 rounded-xl border border-sky-300/45 bg-[#061c52] px-4 py-3 text-left transition-colors hover:border-sky-300/80 hover:bg-[#082468]"
+              className="flex w-full items-center justify-between gap-3 rounded-xl border border-sky-300/45 bg-[#061c52] px-4 py-2.5 text-left transition-colors hover:border-sky-300/80 hover:bg-[#082468]"
             >
-              <span className="flex items-center gap-3">
+              <span className="flex items-center gap-3 min-w-0">
                 <Info className="h-5 w-5 shrink-0 text-sky-300" />
-                <span>
+                <span className="min-w-0">
                   <span className="block text-sm font-extrabold text-white">{t.creditsBtn}</span>
-                  <span className="block text-xs text-sky-200/75">ChaosLoaderiOS v1.0.0 · hiperema</span>
+                  <span className="block truncate text-xs text-sky-200/75">ChaosLoaderiOS v1.0.0 · hiperema</span>
                 </span>
               </span>
               <ChevronRight className="h-4 w-4 shrink-0 text-sky-300" />

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct SA1RootContainerView: View {
@@ -1510,31 +1511,60 @@ private struct LanguageAndCreditsSheet: View {
             }
             .background(SA1Palette.abyss.ignoresSafeArea())
             .safeAreaInset(edge: .bottom) {
-                NavigationLink {
-                    ProjectCreditsView()
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "info.circle.fill")
-                            .font(.title3.weight(.bold))
-                            .foregroundColor(SA1Palette.cyanGlow)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L10n.creditsBtn)
-                                .font(.headline.weight(.bold))
-                                .foregroundColor(.white)
-                            Text("ChaosLoaderiOS v1.0.0 · hiperema")
-                                .font(.caption)
-                                .foregroundColor(SA1Palette.mutedSky)
+                VStack(spacing: 10) {
+                    NavigationLink {
+                        DiagnosticLogsView()
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "doc.text.magnifyingglass")
+                                .font(.title3.weight(.bold))
+                                .foregroundColor(SA1Palette.emerald)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(L10n.diagnosticLogsBtn)
+                                    .font(.headline.weight(.bold))
+                                    .foregroundColor(.white)
+                                Text(L10n.diagnosticLogsSubtitle)
+                                    .font(.caption)
+                                    .foregroundColor(SA1Palette.mutedSky)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.bold))
+                                .foregroundColor(SA1Palette.cyanGlow)
                         }
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.bold))
-                            .foregroundColor(SA1Palette.cyanGlow)
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .sa1Panel()
                     }
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .sa1Panel()
+                    .buttonStyle(.plain)
+
+                    NavigationLink {
+                        ProjectCreditsView()
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "info.circle.fill")
+                                .font(.title3.weight(.bold))
+                                .foregroundColor(SA1Palette.cyanGlow)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(L10n.creditsBtn)
+                                    .font(.headline.weight(.bold))
+                                    .foregroundColor(.white)
+                                Text("ChaosLoaderiOS v1.0.0 · hiperema")
+                                    .font(.caption)
+                                    .foregroundColor(SA1Palette.mutedSky)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.bold))
+                                .foregroundColor(SA1Palette.cyanGlow)
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .sa1Panel()
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 12)
@@ -1589,6 +1619,136 @@ private struct LanguageAndCreditsSheet: View {
             )
         }
         .buttonStyle(.plain)
+    }
+}
+
+private struct DiagnosticLogsView: View {
+    @ObservedObject private var languageSettings = LanguageSettings.shared
+    @State private var logText: String = ""
+    @State private var fileSize: String = "0 B"
+    @State private var copiedRecently: Bool = false
+
+    var body: some View {
+        VStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(AppDiagnosticLogger.fileName)
+                        .font(.system(.subheadline, design: .monospaced).weight(.bold))
+                        .foregroundColor(SA1Palette.cyanGlow)
+                    Spacer()
+                    Text(fileSize)
+                        .font(.system(.caption, design: .monospaced).weight(.bold))
+                        .foregroundColor(SA1Palette.emerald)
+                }
+                Text(L10n.diagnosticLogsSubtitle)
+                    .font(.caption2)
+                    .foregroundColor(SA1Palette.mutedSky)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .sa1Panel()
+
+            ShareLink(item: AppDiagnosticLogger.shared.logFileURL) {
+                HStack(spacing: 8) {
+                    Image(systemName: "square.and.arrow.up")
+                    Text(L10n.shareLogBtn)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(SA1GoldButtonStyle())
+
+            HStack(spacing: 8) {
+                Button {
+                    UIPasteboard.general.string = logText
+                    SA1Feedback.confirm()
+                    copiedRecently = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                        copiedRecently = false
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: copiedRecently ? "checkmark" : "doc.on.doc")
+                        Text(copiedRecently ? L10n.copiedLogBtn : L10n.copyLogBtn)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(SA1CobaltButtonStyle(compact: true))
+
+                Button {
+                    SA1Feedback.move()
+                    reloadLog()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.clockwise")
+                        Text(L10n.refreshLogBtn)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(SA1CobaltButtonStyle(compact: true))
+
+                Button {
+                    SA1Feedback.move()
+                    AppDiagnosticLogger.shared.clearLog()
+                    reloadLog()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "trash")
+                        Text(L10n.clearFinishedBtn)
+                    }
+                }
+                .font(.caption.weight(.bold))
+                .foregroundColor(.white)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 38)
+                .background(Color.red.opacity(0.45))
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(Color.red.opacity(0.65), lineWidth: 1)
+                )
+            }
+
+            ScrollViewReader { proxy in
+                ScrollView([.vertical, .horizontal]) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(logText.isEmpty ? L10n.emptyLogPlaceholder : logText)
+                            .font(.system(size: 11, weight: .regular, design: .monospaced))
+                            .foregroundColor(SA1Palette.chromeLight)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Color.clear
+                            .frame(height: 1)
+                            .id("log-bottom")
+                    }
+                    .padding(12)
+                }
+                .background(Color.black.opacity(0.75))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(SA1Palette.borderSky, lineWidth: 1)
+                )
+                .onChange(of: logText) { _, _ in
+                    proxy.scrollTo("log-bottom", anchor: .bottom)
+                }
+                .onAppear {
+                    reloadLog()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        proxy.scrollTo("log-bottom", anchor: .bottom)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .id(languageSettings.selectedCode)
+        .background(SA1Palette.abyss.ignoresSafeArea())
+        .navigationTitle(L10n.diagnosticLogsBtn)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func reloadLog() {
+        logText = AppDiagnosticLogger.shared.readLogText()
+        fileSize = AppDiagnosticLogger.shared.fileSizeDescription()
     }
 }
 
@@ -1677,4 +1837,5 @@ private struct ProjectCreditsView: View {
         .padding(.vertical, 2)
     }
 }
+
 

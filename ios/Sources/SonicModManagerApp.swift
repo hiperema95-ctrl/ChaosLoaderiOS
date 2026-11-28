@@ -7,6 +7,7 @@ final class SonicModAppDelegate: NSObject, UIApplicationDelegate {
         handleEventsForBackgroundURLSession identifier: String,
         completionHandler: @escaping () -> Void
     ) {
+        AppDiagnosticLogger.shared.log("URLSESSION", "AppDelegate handleEventsForBackgroundURLSession id=\(identifier)")
         BackgroundModDownloader.shared.registerBackgroundCompletionHandler(completionHandler)
     }
 }
@@ -23,6 +24,7 @@ struct SonicModManagerApp: App {
                 .environmentObject(store)
                 .preferredColorScheme(.dark)
                 .onAppear {
+                    AppDiagnosticLogger.shared.logLaunchHeader()
                     SA1BackgroundMusic.shared.start()
                 }
                 .onOpenURL { url in

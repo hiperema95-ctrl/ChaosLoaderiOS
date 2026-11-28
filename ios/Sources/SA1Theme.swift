@@ -249,7 +249,13 @@ final class SA1BackgroundMusic: ObservableObject {
                 ensureStarted()
             }
         case .background, .inactive:
-            player?.pause()
+            if player?.isPlaying == true {
+                player?.pause()
+                AppDiagnosticLogger.shared.log(
+                    "AUDIO",
+                    "SA1BackgroundMusic paused for phase=\(phase == .background ? "background" : "inactive") keepAliveActive=\(BackgroundDownloadKeepAlive.shared.isActive)"
+                )
+            }
         @unknown default:
             break
         }
@@ -258,7 +264,8 @@ final class SA1BackgroundMusic: ObservableObject {
     private func ensureStarted() {
         if let existing = player {
             if !existing.isPlaying {
-                existing.play()
+                let played = existing.play()
+                AppDiagnosticLogger.shared.log("AUDIO", "SA1BackgroundMusic resumed played=\(played)")
             }
             return
         }
@@ -268,8 +275,9 @@ final class SA1BackgroundMusic: ObservableObject {
             let category: AVAudioSession.Category = BackgroundDownloadKeepAlive.shared.isActive ? .playback : .ambient
             try session.setCategory(category, mode: .default, options: [.mixWithOthers])
             try session.setActive(true)
+            AppDiagnosticLogger.shared.log("AUDIO", "SA1BackgroundMusic setCategory=\(category.rawValue) ok")
         } catch {
-            // Continue attempting playback even if audio session configuration is restricted
+            AppDiagnosticLogger.shared.log("AUDIO", "SA1BackgroundMusic setCategory failed: \(error.localizedDescription)")
         }
 
         guard let url = Bundle.main.url(forResource: "bgm_menu", withExtension: "mp3") else {
@@ -285,6 +293,7 @@ final class SA1BackgroundMusic: ObservableObject {
             self.player = audioPlayer
         } catch {
             self.player = nil
+            AppDiagnosticLogger.shared.log("AUDIO", "SA1BackgroundMusic player init failed: \(error.localizedDescription)")
         }
     }
 }
