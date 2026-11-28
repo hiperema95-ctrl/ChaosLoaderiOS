@@ -125,9 +125,17 @@ final class DownloadLiveActivityManager {
     static let shared = DownloadLiveActivityManager()
 
     #if canImport(ActivityKit)
-    private static let minBackgroundInterval: CFTimeInterval = 7.0
-    private static let minForegroundInterval: CFTimeInterval = 5.0
-    private static let minSceneTransitionInterval: CFTimeInterval = 1.5
+    private static let budgetStorageKey = "chaosloader.liveActivity.budgetTimestamps.v1"
+    private static let minSceneTransitionInterval: CFTimeInterval = 1.0
+    private static let minTimerBootstrapInterval: CFTimeInterval = 3.0
+
+    private struct BudgetPolicy {
+        let used15m: Int
+        let used60m: Int
+        let tier: String
+        let minInterval: CFTimeInterval
+        let minPercentStep: Int
+    }
 
     private var currentActivity: Activity<ModDownloadActivityAttributes>?
     private var lastUpdateTime: CFAbsoluteTime = 0
@@ -136,11 +144,14 @@ final class DownloadLiveActivityManager {
     private var lastReportedModName: String = ""
     private var lastReportedCount: Int = 0
     private var lastReportedPaused: Bool = false
+    private var lastReportedHasTimer: Bool = false
     private var lastSkipLogTime: CFAbsoluteTime = 0
     private var updateSeq: Int = 0
     private var updateInFlight: Bool = false
     private var pendingForcedQueue: [DownloadQueueItem]?
     private var endingActivityIds: Set<String> = []
+    private var budgetTimestamps: [TimeInterval] = []
+    private var budgetLoaded: Bool = false
     #endif
 
     private var heartbeatTimer: Timer?
@@ -179,6 +190,12 @@ final class DownloadLiveActivityManager {
             return
         }
 
+        let isActivelyDownloading = queue.contains { $0.status == .downloading }
+        let estimatedWindow = Self.computeEstimatedWindow(
+            summary: summary,
+            isActivelyDownloading: isActivelyDownloading
+        )
+
         let state = ModDownloadActivityAttributes.ContentState(
             activeModName: summary.primaryModName,
             filename: summary.primaryFilename,
@@ -191,7 +208,9 @@ final class DownloadLiveActivityManager {
             totalCount: summary.totalBatchCount,
             isPaused: summary.isAllPaused,
             isFinished: summary.isAllFinished,
-            hasError: summary.hasError
+            hasError: summary.hasError,
+            estimatedStartDate: estimatedWindow?.start,
+            estimatedEndDate: estimatedWindow?.end
         )
 
         if summary.isAllFinished {
@@ -200,6 +219,8 @@ final class DownloadLiveActivityManager {
             let actId = activity.id
             guard !endingActivityIds.contains(actId) else { return }
             endingActivityIds.insert(actId)
+            recordBudgetEvent()
+            let budget = currentBudgetPolicy()
             let preState = AppDiagnosticLogger.activityStateLabel(activity.activityState)
             currentActivity = nil
             let policy: ActivityUIDismissalPolicy = summary.hasError
@@ -207,7 +228,7 @@ final class DownloadLiveActivityManager {
                 : .after(Date().addingTimeInterval(6))
             AppDiagnosticLogger.shared.log(
                 "ACTIVITY",
-                "end(finished) id=\(actId) preState=\(preState) hasError=\(summary.hasError) pct=\(summary.averagePercent)%"
+                "end(finished) id=\(actId) preState=\(preState) hasError=\(summary.hasError) pct=\(summary.averagePercent)% budget15m=\(budget.used15m) budget60m=\(budget.used60m)"
             )
             Task {
                 await activity.end(ActivityContent(state: state, staleDate: nil), dismissalPolicy: policy)
@@ -247,10 +268,12 @@ final class DownloadLiveActivityManager {
                         pushType: nil
                     )
                     currentActivity = created
-                    recordSnapshot(summary: summary)
+                    recordBudgetEvent()
+                    recordSnapshot(summary: summary, hasTimer: estimatedWindow != nil)
+                    let budget = currentBudgetPolicy()
                     AppDiagnosticLogger.shared.log(
                         "ACTIVITY",
-                        "request OK id=\(created.id) state=\(AppDiagnosticLogger.activityStateLabel(created.activityState)) frequentPushes=\(authInfo.frequentPushesEnabled) pct=\(summary.averagePercent)% active=\(summary.activeCount)/\(summary.totalBatchCount) mod=\(summary.primaryModName)"
+                        "request OK id=\(created.id) state=\(AppDiagnosticLogger.activityStateLabel(created.activityState)) frequentPushes=\(authInfo.frequentPushesEnabled) pct=\(summary.averagePercent)% active=\(summary.activeCount)/\(summary.totalBatchCount) mod=\(summary.primaryModName) budget15m=\(budget.used15m) budget60m=\(budget.used60m) tier=\(budget.tier)"
                     )
                     return
                 } catch {
@@ -268,61 +291,86 @@ final class DownloadLiveActivityManager {
         let now = CFAbsoluteTimeGetCurrent()
         let dt = now - lastUpdateTime
         let pct = summary.averagePercent
-        let isBackground = UIApplication.shared.applicationState == .background
+        let appState = UIApplication.shared.applicationState
+        let isForegroundActive = (appState == .active) && !isSceneTransition
+        let budget = currentBudgetPolicy()
 
         let metadataChanged =
             summary.primaryPhase != lastReportedPhase
             || summary.primaryModName != lastReportedModName
             || summary.activeCount != lastReportedCount
             || summary.isAllPaused != lastReportedPaused
+        let pctDelta = abs(pct - lastReportedPercent)
         let pctChanged = pct != lastReportedPercent
+        let hasTimerNow = estimatedWindow != nil
 
-        // Budget-safe update cadence:
-        // - Never burn Live Activity budget on speed-only jitter when % hasn't changed.
-        // - Never fire duplicate updates back-to-back on scene transitions or when an update is already in flight.
-        // - In background, space progress updates >= 7.0s (~8 updates/min) so iOS `liveactivitiesd`
-        //   never trips its silent rendering throttle even on long multi-minute downloads.
-        // - In foreground, space progress updates >= 5.0s so foreground doesn't exhaust the shared budget
-        //   before the user leaves the app.
-        let minInterval = isBackground ? Self.minBackgroundInterval : Self.minForegroundInterval
+        // Foreground suppression: while the user is actively looking inside the app, Dynamic Island
+        // is hidden behind our own UI — never burn iOS's ~38-update rolling Live Activity budget on
+        // foreground progress ticks. One crisp `scene` snapshot fires the instant they swipe home.
+        if isForegroundActive {
+            return
+        }
+
+        // Background adaptive budget governor:
+        // - iOS `liveactivitiesd` enforces a persistent per-app rolling render budget (~35-38 renders)
+        //   across app launches.
+        // - Native SwiftUI `ProgressView(timerInterval:)` + live ETA countdown animate smoothly at 1Hz
+        //   inside Dynamic Island with ZERO budget cost between `activity.update()` resyncs.
+        // - `activity.update()` only fires on:
+        //     1. Discrete state changes (pause/resume, extraction start, next mod, 100%).
+        //     2. One `scene` snapshot right as the app enters background.
+        //     3. One `timer` bootstrap once real download speed stabilizes (if initial state lacked ETA).
+        //     4. Budget-tiered milestones (`18s/4%` -> `25s/6%` -> `35s/10%` -> `60s/15%`).
         let discreteStateChange = metadataChanged || (pct >= 100 && pctChanged)
-        let sceneSnapshotTrigger = isSceneTransition && (pctChanged || metadataChanged) && dt >= Self.minSceneTransitionInterval
-        let budgetSafePctTrigger = pctChanged && dt >= minInterval
-        let explicitForceTrigger = force && (pctChanged || metadataChanged)
+        let sceneSnapshotTrigger = isSceneTransition && (pctChanged || metadataChanged || (hasTimerNow && !lastReportedHasTimer)) && dt >= Self.minSceneTransitionInterval
+        let timerBootstrapTrigger = !lastReportedHasTimer && hasTimerNow && dt >= Self.minTimerBootstrapInterval
+        let budgetSafePctTrigger = pctDelta >= budget.minPercentStep && dt >= budget.minInterval
+        let explicitForceTrigger = force && discreteStateChange
 
         if updateInFlight {
-            if discreteStateChange || explicitForceTrigger {
+            if discreteStateChange || explicitForceTrigger || sceneSnapshotTrigger {
                 pendingForcedQueue = queue
             }
             return
         }
 
-        let shouldUpdate = discreteStateChange || explicitForceTrigger || sceneSnapshotTrigger || budgetSafePctTrigger
+        let shouldUpdate = discreteStateChange || explicitForceTrigger || sceneSnapshotTrigger || timerBootstrapTrigger || budgetSafePctTrigger
 
         guard shouldUpdate else {
-            if pctChanged && (now - lastSkipLogTime >= 10.0) {
+            if pctChanged && (now - lastSkipLogTime >= 15.0) {
                 lastSkipLogTime = now
                 AppDiagnosticLogger.shared.log(
                     "ACTIVITY",
-                    "budget hold pct=\(pct)% lastPct=\(lastReportedPercent)% dt=\(String(format: "%.1fs", dt)) min=\(String(format: "%.0fs", minInterval))"
+                    "budget hold pct=\(pct)% lastPct=\(lastReportedPercent)% dt=\(String(format: "%.1fs", dt)) min=\(String(format: "%.0fs", budget.minInterval)) step=\(budget.minPercentStep)% tier=\(budget.tier) budget15m=\(budget.used15m)"
                 )
             }
             return
         }
 
-        let reason = discreteStateChange
-            ? "state"
-            : (explicitForceTrigger ? "force" : (sceneSnapshotTrigger ? "scene" : "pct"))
+        let reason: String
+        if discreteStateChange {
+            reason = "state"
+        } else if sceneSnapshotTrigger {
+            reason = "scene"
+        } else if timerBootstrapTrigger {
+            reason = "timer"
+        } else {
+            reason = "pct"
+        }
+
         updateSeq += 1
         let seq = updateSeq
         let actId = activity.id
         let preState = AppDiagnosticLogger.activityStateLabel(activity.activityState)
         updateInFlight = true
-        recordSnapshot(summary: summary)
+        recordBudgetEvent()
+        recordSnapshot(summary: summary, hasTimer: hasTimerNow)
+        let updatedBudget = currentBudgetPolicy()
 
+        let etaSec = estimatedWindow.map { Int(max(0, $0.end.timeIntervalSinceNow).rounded()) } ?? -1
         AppDiagnosticLogger.shared.log(
             "ACTIVITY",
-            "update#\(seq) dispatch reason=\(reason) id=\(actId) preState=\(preState) pct=\(pct)% phase=\(summary.primaryPhase) active=\(summary.activeCount)/\(summary.totalBatchCount) paused=\(summary.isAllPaused) speed=\(ModIniParser.formatSpeed(summary.totalBytesPerSecond))"
+            "update#\(seq) dispatch reason=\(reason) id=\(actId) preState=\(preState) pct=\(pct)% phase=\(summary.primaryPhase) active=\(summary.activeCount)/\(summary.totalBatchCount) paused=\(summary.isAllPaused) speed=\(ModIniParser.formatSpeed(summary.totalBytesPerSecond)) eta=\(etaSec)s tier=\(updatedBudget.tier) budget15m=\(updatedBudget.used15m) budget60m=\(updatedBudget.used60m)"
         )
 
         Task {
@@ -366,6 +414,7 @@ final class DownloadLiveActivityManager {
         for act in activitiesToEnd {
             endingActivityIds.insert(act.id)
         }
+        recordBudgetEvent()
         let ids = activitiesToEnd.map(\.id).joined(separator: ",")
         AppDiagnosticLogger.shared.log("ACTIVITY", "cancel ending \(activitiesToEnd.count) activity(s) ids=[\(ids)]")
 
@@ -381,7 +430,9 @@ final class DownloadLiveActivityManager {
             totalCount: 0,
             isPaused: false,
             isFinished: true,
-            hasError: false
+            hasError: false,
+            estimatedStartDate: nil,
+            estimatedEndDate: nil
         )
         Task {
             for activity in activitiesToEnd {
@@ -431,7 +482,8 @@ final class DownloadLiveActivityManager {
         let actState = currentActivity.map { AppDiagnosticLogger.activityStateLabel($0.activityState) } ?? "nil"
         let totalActs = Activity<ModDownloadActivityAttributes>.activities.count
         let updAge = lastUpdateTime > 0 ? String(format: "%.1fs", now - lastUpdateTime) : "never"
-        actDesc = "id=\(actId) state=\(actState) count=\(totalActs) lastPct=\(lastReportedPercent)% updAge=\(updAge)"
+        let budget = currentBudgetPolicy()
+        actDesc = "id=\(actId) state=\(actState) count=\(totalActs) lastPct=\(lastReportedPercent)% updAge=\(updAge) b15=\(budget.used15m) tier=\(budget.tier)"
         #endif
 
         AppDiagnosticLogger.shared.log(
@@ -441,13 +493,81 @@ final class DownloadLiveActivityManager {
     }
 
     #if canImport(ActivityKit)
-    private func recordSnapshot(summary: DownloadAggregateSummary) {
+    private func recordSnapshot(summary: DownloadAggregateSummary, hasTimer: Bool) {
         lastUpdateTime = CFAbsoluteTimeGetCurrent()
         lastReportedPercent = summary.averagePercent
         lastReportedPhase = summary.primaryPhase
         lastReportedModName = summary.primaryModName
         lastReportedCount = summary.activeCount
         lastReportedPaused = summary.isAllPaused
+        lastReportedHasTimer = hasTimer
+    }
+
+    private func ensureBudgetLoaded() {
+        guard !budgetLoaded else { return }
+        budgetLoaded = true
+        if let saved = UserDefaults.standard.array(forKey: Self.budgetStorageKey) as? [TimeInterval] {
+            budgetTimestamps = saved
+        }
+        pruneBudgetTimestamps()
+    }
+
+    private func pruneBudgetTimestamps(now: TimeInterval = Date().timeIntervalSince1970) {
+        let cutoff = now - 3600.0
+        if budgetTimestamps.contains(where: { $0 < cutoff }) {
+            budgetTimestamps.removeAll { $0 < cutoff }
+        }
+    }
+
+    private func recordBudgetEvent() {
+        ensureBudgetLoaded()
+        let now = Date().timeIntervalSince1970
+        budgetTimestamps.append(now)
+        pruneBudgetTimestamps(now: now)
+        UserDefaults.standard.set(budgetTimestamps, forKey: Self.budgetStorageKey)
+    }
+
+    private func currentBudgetPolicy() -> BudgetPolicy {
+        ensureBudgetLoaded()
+        let now = Date().timeIntervalSince1970
+        pruneBudgetTimestamps(now: now)
+        let cutoff15m = now - 900.0
+        let used15m = budgetTimestamps.filter { $0 >= cutoff15m }.count
+        let used60m = budgetTimestamps.count
+
+        if used15m < 10 && used60m < 20 {
+            return BudgetPolicy(used15m: used15m, used60m: used60m, tier: "fresh", minInterval: 18.0, minPercentStep: 4)
+        } else if used15m < 18 && used60m < 30 {
+            return BudgetPolicy(used15m: used15m, used60m: used60m, tier: "moderate", minInterval: 25.0, minPercentStep: 6)
+        } else if used15m < 26 && used60m < 38 {
+            return BudgetPolicy(used15m: used15m, used60m: used60m, tier: "conserve", minInterval: 35.0, minPercentStep: 10)
+        } else {
+            return BudgetPolicy(used15m: used15m, used60m: used60m, tier: "reserve", minInterval: 60.0, minPercentStep: 15)
+        }
+    }
+
+    private static func computeEstimatedWindow(
+        summary: DownloadAggregateSummary,
+        isActivelyDownloading: Bool
+    ) -> (start: Date, end: Date)? {
+        guard isActivelyDownloading,
+              !summary.isAllPaused,
+              !summary.isAllFinished,
+              !summary.hasError,
+              summary.totalBytes > 0,
+              summary.totalBytesPerSecond >= 2048.0 else {
+            return nil
+        }
+
+        let remainingBytes = max(Int64(0), summary.totalBytes - summary.downloadedBytes)
+        guard remainingBytes > 0 else { return nil }
+
+        let rawRemainingSec = Double(remainingBytes) / summary.totalBytesPerSecond
+        let remainingSec = min(max(rawRemainingSec * 1.08, 2.0), 7200.0)
+        let clampedProgress = min(max(summary.averageProgress, 0.01), 0.92)
+        let elapsedEquivalent = remainingSec * (clampedProgress / max(0.01, 1.0 - clampedProgress))
+        let now = Date()
+        return (now.addingTimeInterval(-elapsedEquivalent), now.addingTimeInterval(remainingSec))
     }
     #endif
 }

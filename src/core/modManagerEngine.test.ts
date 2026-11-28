@@ -554,9 +554,19 @@ test('iOS diagnostic logger and web diagnostic log utilities capture Dynamic Isl
   assert.ok(liveManager.includes('"ACTIVITY"'), 'DownloadLiveActivityManager must trace ActivityKit request/update/end');
   assert.ok(liveManager.includes('"KEEPALIVE"'), 'BackgroundDownloadKeepAlive must log activate/deactivate and silent player state');
   assert.ok(liveManager.includes('activeTaskDiagnosticSnapshot'), 'Heartbeat must include URLSession active task snapshot');
-  assert.ok(liveManager.includes('minBackgroundInterval'), 'Must enforce budget-safe background update interval so iOS liveactivitiesd does not freeze rendering');
+  assert.ok(liveManager.includes('budgetStorageKey'), 'Must persist rolling Live Activity budget ledger across launches to avoid iOS liveactivitiesd ~38-update wall');
+  assert.ok(liveManager.includes('currentBudgetPolicy'), 'Must adapt background update intervals by rolling 15m/60m budget tier');
+  assert.ok(liveManager.includes('isForegroundActive'), 'Must suppress routine Dynamic Island updates while app is active in foreground');
+  assert.ok(liveManager.includes('computeEstimatedWindow'), 'Must compute estimatedStartDate/estimatedEndDate for zero-budget SwiftUI timerInterval animation');
   assert.equal(liveManager.includes('speedTrigger'), false, 'Must not waste Dynamic Island update budget on speed-only jitter');
   assert.ok(liveManager.includes('endingActivityIds'), 'Must deduplicate activity.end calls during cancel');
+
+  const attrsSwift = fs.readFileSync('ios/Shared/ModDownloadActivityAttributes.swift', 'utf8');
+  assert.ok(attrsSwift.includes('estimatedStartDate') && attrsSwift.includes('estimatedEndDate'), 'ContentState must carry optional estimatedStartDate and estimatedEndDate');
+
+  const widgetSwift = fs.readFileSync('ios/WidgetExtension/ChaosLoaderLiveActivity.swift', 'utf8');
+  assert.ok(widgetSwift.includes('ProgressView(timerInterval: range, countsDown: false)'), 'Live Activity widget must use zero-budget native ProgressView(timerInterval:)');
+  assert.ok(widgetSwift.includes('Text(timerInterval: range, countsDown: true)'), 'Live Activity widget must render native live ETA countdown');
 
   // Verify ModManagerStore & SonicModManagerApp instrumentation
   const storeSwift = fs.readFileSync('ios/Sources/ModManagerStore.swift', 'utf8');

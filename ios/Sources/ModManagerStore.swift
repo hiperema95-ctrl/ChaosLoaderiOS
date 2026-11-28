@@ -521,8 +521,12 @@ final class ModManagerStore: ObservableObject {
         downloadQueue.append(newItem)
         AppDiagnosticLogger.shared.log("QUEUE", "enqueue mod=\(summary.name) file=\(file.filename) size=\(ModIniParser.formatBytes(Int64(file.filesize))) queueCount=\(downloadQueue.count)")
         SA1Feedback.move()
-        syncLiveActivity(force: true)
+        let wasIdle = activeDownloadItemId == nil
         pumpDownloadQueue()
+        if !wasIdle {
+            // Only sync when queueing behind an already-running download (if idle, pumpDownloadQueue already requested the Live Activity directly in .downloading state)
+            syncLiveActivity(force: true)
+        }
     }
 
     func pauseDownload(id: UUID) {
@@ -1195,7 +1199,8 @@ final class ModManagerStore: ObservableObject {
                 resumeData: existingResumeData
             ) { [weak self] written, expected, speed in
                 let total = expected > 0 ? expected : expectedTotal
-                let frac = total > 0 ? min(0.99, Double(written) / Double(total)) : 0.25
+                // Map network transfer to 0%..92% so extraction (92%..99%) never jumps backward
+                let frac = total > 0 ? min(0.92, (Double(written) / Double(total)) * 0.92) : 0.15
                 Task { @MainActor [weak self] in
                     guard let self = self,
                           !self.cancelledItemIds.contains(id),
@@ -1203,7 +1208,7 @@ final class ModManagerStore: ObservableObject {
                           let idx = self.downloadQueue.firstIndex(where: { $0.id == id }) else { return }
                     self.downloadQueue[idx].status = .downloading
                     self.downloadQueue[idx].phase = L10n.phaseDownloading
-                    self.downloadQueue[idx].progress = frac
+                    self.downloadQueue[idx].progress = max(self.downloadQueue[idx].progress, frac)
                     self.downloadQueue[idx].downloadedBytes = written
                     self.downloadQueue[idx].totalBytes = max(total, written)
                     self.downloadQueue[idx].bytesPerSecond = speed
@@ -1222,7 +1227,7 @@ final class ModManagerStore: ObservableObject {
             if let idx = downloadQueue.firstIndex(where: { $0.id == id }) {
                 downloadQueue[idx].status = .extracting
                 downloadQueue[idx].phase = extractPhaseLabel
-                downloadQueue[idx].progress = max(downloadQueue[idx].progress, 0.90)
+                downloadQueue[idx].progress = max(downloadQueue[idx].progress, 0.92)
                 downloadQueue[idx].bytesPerSecond = 0
                 syncLiveActivity(force: true)
             }
@@ -1243,8 +1248,9 @@ final class ModManagerStore: ObservableObject {
                               let idx = self.downloadQueue.firstIndex(where: { $0.id == id }) else { return }
                         self.downloadQueue[idx].status = .extracting
                         self.downloadQueue[idx].phase = extractPhaseLabel
-                        // Map extraction to 90%..99% so overall progress never jumps backward in Dynamic Island
-                        self.downloadQueue[idx].progress = 0.90 + (0.09 * max(0.0, min(1.0, extractFrac)))
+                        // Map extraction to 92%..99% monotonically so Dynamic Island never moves backward
+                        let mapped = 0.92 + (0.07 * max(0.0, min(1.0, extractFrac)))
+                        self.downloadQueue[idx].progress = max(self.downloadQueue[idx].progress, mapped)
                         self.downloadQueue[idx].bytesPerSecond = 0
                         self.syncLiveActivity(force: false)
                     }

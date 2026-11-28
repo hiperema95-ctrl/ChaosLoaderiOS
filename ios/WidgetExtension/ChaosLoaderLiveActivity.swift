@@ -62,8 +62,7 @@ struct ModDownloadLiveActivityWidget: Widget {
 
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 6) {
-                        ProgressView(value: min(max(state.progress, 0.0), 1.0))
-                            .tint(accent)
+                        progressBar(for: state, accent: accent)
 
                         HStack {
                             Text(bytesSummary(state: state))
@@ -73,12 +72,7 @@ struct ModDownloadLiveActivityWidget: Widget {
 
                             Spacer()
 
-                            if !state.isFinished && !state.hasError && !state.isPaused && state.bytesPerSecond > 0 {
-                                Text(formatSpeed(state.bytesPerSecond))
-                                    .font(.system(.caption2, design: .monospaced).weight(.bold))
-                                    .foregroundColor(Color(red: 0.220, green: 0.741, blue: 0.973))
-                                    .monospacedDigit()
-                            }
+                            speedAndEtaView(for: state)
                         }
                     }
                 }
@@ -140,17 +134,11 @@ struct ModDownloadLiveActivityWidget: Widget {
                         .font(.system(.title3, design: .rounded).weight(.black))
                         .foregroundColor(.white)
                         .monospacedDigit()
-                    if !state.isFinished && !state.hasError && !state.isPaused && state.bytesPerSecond > 0 {
-                        Text(formatSpeed(state.bytesPerSecond))
-                            .font(.system(.caption2, design: .monospaced).weight(.bold))
-                            .foregroundColor(Color(red: 0.220, green: 0.741, blue: 0.973))
-                            .monospacedDigit()
-                    }
+                    speedAndEtaView(for: state)
                 }
             }
 
-            ProgressView(value: min(max(state.progress, 0.0), 1.0))
-                .tint(accent)
+            progressBar(for: state, accent: accent)
 
             Text(bytesSummary(state: state))
                 .font(.system(.caption2, design: .monospaced))
@@ -158,6 +146,61 @@ struct ModDownloadLiveActivityWidget: Widget {
                 .lineLimit(1)
         }
         .padding(14)
+    }
+
+    private func liveTimerRange(for state: ModDownloadActivityAttributes.ContentState) -> ClosedRange<Date>? {
+        guard !state.isPaused,
+              !state.isFinished,
+              !state.hasError,
+              let start = state.estimatedStartDate,
+              let end = state.estimatedEndDate,
+              end > start.addingTimeInterval(1.0) else {
+            return nil
+        }
+        return start...end
+    }
+
+    @ViewBuilder
+    private func progressBar(for state: ModDownloadActivityAttributes.ContentState, accent: Color) -> some View {
+        if let range = liveTimerRange(for: state) {
+            ProgressView(timerInterval: range, countsDown: false) {
+                EmptyView()
+            } currentValueLabel: {
+                EmptyView()
+            }
+            .tint(accent)
+        } else {
+            ProgressView(value: min(max(state.progress, 0.0), 1.0))
+                .tint(accent)
+        }
+    }
+
+    @ViewBuilder
+    private func speedAndEtaView(for state: ModDownloadActivityAttributes.ContentState) -> some View {
+        if !state.isFinished && !state.hasError && !state.isPaused {
+            let range = liveTimerRange(for: state)
+            HStack(spacing: 4) {
+                if state.bytesPerSecond > 0 {
+                    Text(formatSpeed(state.bytesPerSecond))
+                        .font(.system(.caption2, design: .monospaced).weight(.bold))
+                        .foregroundColor(Color(red: 0.220, green: 0.741, blue: 0.973))
+                        .monospacedDigit()
+                }
+                if let range, range.upperBound > Date() {
+                    if state.bytesPerSecond > 0 {
+                        Text("·")
+                            .font(.caption2.weight(.bold))
+                            .foregroundColor(.white.opacity(0.45))
+                    }
+                    Text(timerInterval: range, countsDown: true)
+                        .font(.system(.caption2, design: .monospaced).weight(.semibold))
+                        .foregroundColor(.white.opacity(0.85))
+                        .monospacedDigit()
+                        .multilineTextAlignment(.trailing)
+                        .frame(minWidth: 32, alignment: .trailing)
+                }
+            }
+        }
     }
 
     private func expandedTitle(for state: ModDownloadActivityAttributes.ContentState) -> String {
