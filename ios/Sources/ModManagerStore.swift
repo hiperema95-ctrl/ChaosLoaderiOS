@@ -477,6 +477,7 @@ final class ModManagerStore: ObservableObject {
         )
         switch phase {
         case .active:
+            BackgroundDownloadKeepAlive.shared.deactivate()
             syncLiveActivity(force: false)
         case .background:
             if isDownloadingOrExtracting {

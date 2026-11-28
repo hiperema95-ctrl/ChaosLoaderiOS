@@ -5,78 +5,231 @@ import UIKit
 import ActivityKit
 #endif
 
-/// Runs a zero-amplitude, mix-with-others silent audio loop ONLY while a download is actively transferring.
-/// This prevents iOS from suspending the app process after ~30 seconds in background, allowing
-/// `URLSessionDownloadDelegate.didWriteData` to keep updating the Dynamic Island Live Activity smoothly
-/// from 0% to 100% without interrupting Spotify, Apple Music, or calls.
+/// Short-lived `UIBackgroundTask` wrapper (matching `XITRIX/iTorrent`'s `LiveActivityBackgroundTask`)
+/// that protects asynchronous `Activity.end(...)` calls from being cut off when the app finishes
+/// or cancels a download while in the background.
+private final class LiveActivityBackgroundTask: @unchecked Sendable {
+    private let lock = NSLock()
+    private var identifier: UIBackgroundTaskIdentifier = .invalid
+    private var hasEnded = false
+
+    @MainActor
+    init(name: String = "LiveActivityUpdate") {
+        let taskId = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            self?.end()
+        }
+        lock.lock()
+        if hasEnded {
+            lock.unlock()
+            if taskId != .invalid {
+                UIApplication.shared.endBackgroundTask(taskId)
+            }
+        } else {
+            identifier = taskId
+            lock.unlock()
+        }
+    }
+
+    func end() {
+        lock.lock()
+        hasEnded = true
+        let taskId = identifier
+        identifier = .invalid
+        lock.unlock()
+        guard taskId != .invalid else { return }
+        DispatchQueue.main.async {
+            UIApplication.shared.endBackgroundTask(taskId)
+        }
+    }
+}
+
+/// Implements the proven `XITRIX/iTorrent` `AudioBackgroundService` pulse architecture:
+///
+/// On iOS, playing continuous background audio causes `liveactivitiesd` / `runningboardd` to
+/// suppress background `Activity.update(...)` UI refreshes once the initial `UIBackgroundTask`
+/// expires. Instead of holding `AVAudioPlayer.play()` continuously, this service pulses a silent
+/// `.playback` + `.mixWithOthers` audio player for ~1 ms every 10 seconds solely to acquire a
+/// brand-new 30-second `UIApplication.beginBackgroundTask` assertion, then IMMEDIATELY stops audio.
+///
+/// Between pulses, audio is stopped (`isSilentPlayerPlaying == false`) while a fresh high-priority
+/// `UIBackgroundTask` remains active — allowing `URLSession` downloads and real-time Dynamic Island
+/// `activity.update(...)` calls to render continuously in the background without ever interrupting
+/// Spotify, Apple Music, or phone calls.
 @MainActor
 final class BackgroundDownloadKeepAlive {
     static let shared = BackgroundDownloadKeepAlive()
 
+    private static let pulseIntervalSeconds: UInt64 = 10
+
     private var silentPlayer: AVAudioPlayer?
+    private var renewedBackgroundTaskId: UIBackgroundTaskIdentifier = .invalid
+    private var renewalLoopTask: Task<Void, Never>?
+    private var interruptionObserver: NSObjectProtocol?
     private(set) var isActive: Bool = false
+    private(set) var pulseCount: Int = 0
 
     var isSilentPlayerPlaying: Bool {
         silentPlayer?.isPlaying == true
     }
 
+    var activeBackgroundTaskRawValue: Int {
+        renewedBackgroundTaskId == .invalid ? -1 : renewedBackgroundTaskId.rawValue
+    }
+
     private init() {}
 
     func activate() {
-        let session = AVAudioSession.sharedInstance()
-        if isActive {
-            if silentPlayer?.isPlaying == false {
-                var catErr = "ok"
-                do {
-                    try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-                    try session.setActive(true)
-                } catch {
-                    catErr = error.localizedDescription
+        guard !isActive else { return }
+        isActive = true
+        pulseCount = 0
+
+        if interruptionObserver == nil {
+            interruptionObserver = NotificationCenter.default.addObserver(
+                forName: AVAudioSession.interruptionNotification,
+                object: AVAudioSession.sharedInstance(),
+                queue: .main
+            ) { [weak self] notification in
+                guard let typeValue = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                      let type = AVAudioSession.InterruptionType(rawValue: typeValue) else {
+                    return
                 }
-                let played = silentPlayer?.play() ?? false
-                AppDiagnosticLogger.shared.log(
-                    "KEEPALIVE",
-                    "reactivate silentPlayer played=\(played) isPlaying=\(isSilentPlayerPlaying) sessionErr=\(catErr) cat=\(session.category.rawValue)"
-                )
+                Task { @MainActor [weak self] in
+                    self?.handleAudioInterruption(type)
+                }
             }
-            return
         }
 
-        var sessionStatus = "ok"
+        AppDiagnosticLogger.shared.log("KEEPALIVE", "activate (iTorrent 10s pulse -> beginBackgroundTask -> stopAudio mode)")
+        restartRenewalLoop()
+    }
+
+    func deactivate() {
+        guard isActive || renewedBackgroundTaskId != .invalid || renewalLoopTask != nil else { return }
+        isActive = false
+        if let obs = interruptionObserver {
+            NotificationCenter.default.removeObserver(obs)
+            interruptionObserver = nil
+        }
+        renewalLoopTask?.cancel()
+        renewalLoopTask = nil
+        stopPulseAudio()
+        endRenewedBackgroundTask()
+        AppDiagnosticLogger.shared.log("KEEPALIVE", "deactivate pulses=\(pulseCount)")
+    }
+
+    private func handleAudioInterruption(_ type: AVAudioSession.InterruptionType) {
+        guard isActive else { return }
+        switch type {
+        case .began:
+            break
+        case .ended:
+            do {
+                try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
+                try AVAudioSession.sharedInstance().setActive(true)
+            } catch {
+                AppDiagnosticLogger.shared.log("KEEPALIVE", "interruption reactivate failed: \(error.localizedDescription)")
+            }
+            restartRenewalLoop()
+        @unknown default:
+            break
+        }
+    }
+
+    private func restartRenewalLoop() {
+        guard isActive else { return }
+        renewalLoopTask?.cancel()
+        renewalLoopTask = Task { @MainActor [weak self] in
+            await self?.runRenewalLoop()
+        }
+    }
+
+    private func runRenewalLoop() async {
+        while !Task.isCancelled && isActive {
+            // Exact XITRIX/iTorrent AudioBackgroundService sequence:
+            // 1. Briefly start silent audio (.playback + .mixWithOthers, volume 0.01 on zero PCM)
+            // 2. End the old UIBackgroundTask while audio holds background execution
+            // 3. Begin a brand-new 30-second UIBackgroundTask
+            // 4. Immediately stop audio so liveactivitiesd renders Activity.update() without audio-mode throttling
+            let played = playPulseAudio()
+            endRenewedBackgroundTask()
+
+            let newTaskId = UIApplication.shared.beginBackgroundTask(withName: "ChaosLoaderKeepAlive") { [weak self] in
+                Task { @MainActor [weak self] in
+                    guard let self, self.isActive else { return }
+                    AppDiagnosticLogger.shared.log("KEEPALIVE", "backgroundTask timeout -> immediate pulse renew")
+                    self.restartRenewalLoop()
+                }
+            }
+            renewedBackgroundTaskId = newTaskId
+            stopPulseAudio()
+
+            guard !Task.isCancelled && isActive else {
+                endRenewedBackgroundTask()
+                return
+            }
+
+            if newTaskId == .invalid {
+                AppDiagnosticLogger.shared.log("KEEPALIVE", "pulse beginBackgroundTask returned .invalid (played=\(played)) -> retry 250ms")
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                continue
+            }
+
+            pulseCount += 1
+            if pulseCount <= 3 || pulseCount % 6 == 0 {
+                let bgRem = AppDiagnosticLogger.formatBackgroundTimeRemaining(UIApplication.shared.backgroundTimeRemaining)
+                AppDiagnosticLogger.shared.log(
+                    "KEEPALIVE",
+                    "pulse#\(pulseCount) ok bgTaskId=\(newTaskId.rawValue) played=\(played) audioStopped=\(!isSilentPlayerPlaying) bgRem=\(bgRem)"
+                )
+            }
+
+            do {
+                try await Task.sleep(nanoseconds: Self.pulseIntervalSeconds * 1_000_000_000)
+            } catch {
+                return
+            }
+        }
+    }
+
+    @discardableResult
+    private func playPulseAudio() -> Bool {
+        let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
             try session.setActive(true)
         } catch {
-            sessionStatus = "err(\(error.localizedDescription))"
+            AppDiagnosticLogger.shared.log("KEEPALIVE", "AVAudioSession error: \(error.localizedDescription)")
         }
 
         if silentPlayer == nil {
-            let wavData = Self.makeSilentWavData(durationSeconds: 2.0, sampleRate: 8000)
+            let wavData = Self.makeSilentWavData(durationSeconds: 1.0, sampleRate: 8000)
             do {
                 let player = try AVAudioPlayer(data: wavData, fileTypeHint: AVFileType.wav.rawValue)
                 player.numberOfLoops = -1
-                player.volume = 0.0
+                // Non-zero volume (0.01) on all-zero PCM samples: 100% silent to human ears,
+                // while ensuring iOS mediaserverd recognizes an active playback pulse.
+                player.volume = 0.01
                 player.prepareToPlay()
                 silentPlayer = player
             } catch {
                 AppDiagnosticLogger.shared.log("KEEPALIVE", "AVAudioPlayer init failed: \(error.localizedDescription)")
+                return false
             }
         }
 
-        let played = silentPlayer?.play() ?? false
-        isActive = true
-        AppDiagnosticLogger.shared.log(
-            "KEEPALIVE",
-            "activate played=\(played) isPlaying=\(isSilentPlayerPlaying) session=\(sessionStatus) cat=\(session.category.rawValue) otherAudio=\(session.isOtherAudioPlaying)"
-        )
+        return silentPlayer?.play() ?? false
     }
 
-    func deactivate() {
-        guard isActive else { return }
-        let wasPlaying = isSilentPlayerPlaying
+    private func stopPulseAudio() {
         silentPlayer?.stop()
-        isActive = false
-        AppDiagnosticLogger.shared.log("KEEPALIVE", "deactivate wasPlaying=\(wasPlaying)")
+    }
+
+    private func endRenewedBackgroundTask() {
+        if renewedBackgroundTaskId != .invalid {
+            let oldId = renewedBackgroundTaskId
+            renewedBackgroundTaskId = .invalid
+            UIApplication.shared.endBackgroundTask(oldId)
+        }
     }
 
     /// Generates an in-memory 16-bit mono PCM WAV buffer filled with zeros (completely silent).
@@ -117,41 +270,33 @@ final class BackgroundDownloadKeepAlive {
     }
 }
 
-/// Safely drives iOS Dynamic Island & Lock Screen Live Activities for single or multi-download queues.
-/// Computes aggregate average progress across active downloads and respects iOS `liveactivitiesd`
-/// background update budgets so Dynamic Island keeps updating smoothly from 0% to 100% without throttling.
+/// Real-time Dynamic Island & Lock Screen Live Activity manager modeled after `XITRIX/iTorrent`'s
+/// production `LiveActivityService`:
+/// - Updates every 4 seconds in real time whenever progress changes (matching iTorrent's 5s throttle)
+///   and immediately on discrete transitions (pause, resume, extraction, mod switch, finish, cancel).
+/// - Always iterates `Activity<ModDownloadActivityAttributes>.activities` and supplies short `staleDate`
+///   (+20s) + explicit `relevanceScore` + distinct `updatedAt` timestamp on every `ActivityContent`.
+/// - Pairs with `BackgroundDownloadKeepAlive`'s 10s `playAudio -> beginBackgroundTask -> stopAudio`
+///   pulse so iOS keeps delivering real-time background Dynamic Island updates from 0% to 100%.
 @MainActor
 final class DownloadLiveActivityManager {
     static let shared = DownloadLiveActivityManager()
 
     #if canImport(ActivityKit)
-    private static let budgetStorageKey = "chaosloader.liveActivity.budgetTimestamps.v1"
-    private static let minSceneTransitionInterval: CFTimeInterval = 1.0
-    private static let minTimerBootstrapInterval: CFTimeInterval = 3.0
+    private static let throttleDuration: CFTimeInterval = 4.0
+    private static let minSceneTransitionInterval: CFTimeInterval = 0.8
+    private static let staleWindowSeconds: TimeInterval = 20.0
 
-    private struct BudgetPolicy {
-        let used15m: Int
-        let used60m: Int
-        let tier: String
-        let minInterval: CFTimeInterval
-        let minPercentStep: Int
-    }
-
-    private var currentActivity: Activity<ModDownloadActivityAttributes>?
     private var lastUpdateTime: CFAbsoluteTime = 0
     private var lastReportedPercent: Int = -1
     private var lastReportedPhase: String = ""
     private var lastReportedModName: String = ""
     private var lastReportedCount: Int = 0
     private var lastReportedPaused: Bool = false
-    private var lastReportedHasTimer: Bool = false
-    private var lastSkipLogTime: CFAbsoluteTime = 0
     private var updateSeq: Int = 0
     private var updateInFlight: Bool = false
     private var pendingForcedQueue: [DownloadQueueItem]?
     private var endingActivityIds: Set<String> = []
-    private var budgetTimestamps: [TimeInterval] = []
-    private var budgetLoaded: Bool = false
     #endif
 
     private var heartbeatTimer: Timer?
@@ -170,8 +315,11 @@ final class DownloadLiveActivityManager {
         }
 
         let hasActiveTransfer = queue.contains { $0.status == .downloading || $0.status == .extracting }
+        let isForeground = UIApplication.shared.applicationState == .active
         if hasActiveTransfer {
-            BackgroundDownloadKeepAlive.shared.activate()
+            if !isForeground {
+                BackgroundDownloadKeepAlive.shared.activate()
+            }
             startHeartbeatIfNeeded()
         } else {
             stopHeartbeat()
@@ -190,11 +338,13 @@ final class DownloadLiveActivityManager {
             return
         }
 
-        let isActivelyDownloading = queue.contains { $0.status == .downloading }
-        let estimatedWindow = Self.computeEstimatedWindow(
-            summary: summary,
-            isActivelyDownloading: isActivelyDownloading
-        )
+        let isExtracting = queue.contains { $0.status == .extracting }
+        let relevanceScore: Double = {
+            if summary.isAllFinished || summary.hasError { return 0.0 }
+            if summary.isAllPaused { return 1.0 }
+            if isExtracting { return 3.0 }
+            return 5.0
+        }()
 
         let state = ModDownloadActivityAttributes.ContentState(
             activeModName: summary.primaryModName,
@@ -209,123 +359,84 @@ final class DownloadLiveActivityManager {
             isPaused: summary.isAllPaused,
             isFinished: summary.isAllFinished,
             hasError: summary.hasError,
-            estimatedStartDate: estimatedWindow?.start,
-            estimatedEndDate: estimatedWindow?.end
+            updatedAt: Date()
         )
+
+        let activeActivities = Activity<ModDownloadActivityAttributes>.activities.filter {
+            ($0.activityState == .active || $0.activityState == .stale) && !endingActivityIds.contains($0.id)
+        }
 
         if summary.isAllFinished {
             pendingForcedQueue = nil
-            guard let activity = currentActivity else { return }
-            let actId = activity.id
-            guard !endingActivityIds.contains(actId) else { return }
-            endingActivityIds.insert(actId)
-            recordBudgetEvent()
-            let budget = currentBudgetPolicy()
-            let preState = AppDiagnosticLogger.activityStateLabel(activity.activityState)
-            currentActivity = nil
+            guard !activeActivities.isEmpty else { return }
+            let ids = activeActivities.map(\.id)
+            for id in ids { endingActivityIds.insert(id) }
             let policy: ActivityUIDismissalPolicy = summary.hasError
                 ? .after(Date().addingTimeInterval(4))
                 : .after(Date().addingTimeInterval(6))
+            let bgTask = LiveActivityBackgroundTask(name: "LiveActivityFinish")
             AppDiagnosticLogger.shared.log(
                 "ACTIVITY",
-                "end(finished) id=\(actId) preState=\(preState) hasError=\(summary.hasError) pct=\(summary.averagePercent)% budget15m=\(budget.used15m) budget60m=\(budget.used60m)"
+                "end(finished) ids=[\(ids.joined(separator: ","))] hasError=\(summary.hasError) pct=\(summary.averagePercent)%"
             )
             Task {
-                await activity.end(ActivityContent(state: state, staleDate: nil), dismissalPolicy: policy)
-                await MainActor.run {
-                    self.endingActivityIds.remove(actId)
+                defer { bgTask.end() }
+                for activity in activeActivities {
+                    await activity.end(
+                        ActivityContent(state: state, staleDate: nil, relevanceScore: 0.0),
+                        dismissalPolicy: policy
+                    )
                 }
-                AppDiagnosticLogger.shared.log("ACTIVITY", "end(finished) completed id=\(actId)")
+                await MainActor.run {
+                    for id in ids { self.endingActivityIds.remove(id) }
+                }
+                AppDiagnosticLogger.shared.log("ACTIVITY", "end(finished) completed ids=[\(ids.joined(separator: ","))]")
             }
             return
         }
 
-        if let existingCurrent = currentActivity,
-           existingCurrent.activityState == .ended || existingCurrent.activityState == .dismissed {
-            AppDiagnosticLogger.shared.log(
-                "ACTIVITY",
-                "currentActivity id=\(existingCurrent.id) became \(AppDiagnosticLogger.activityStateLabel(existingCurrent.activityState)) — clearing handle"
-            )
-            currentActivity = nil
-        }
-
-        if currentActivity == nil {
-            // Re-attach to any active session if one exists, otherwise request a new Live Activity
-            if let existing = Activity<ModDownloadActivityAttributes>.activities.first(where: {
-                ($0.activityState == .active || $0.activityState == .stale) && !endingActivityIds.contains($0.id)
-            }) {
-                currentActivity = existing
+        if activeActivities.isEmpty {
+            let attributes = ModDownloadActivityAttributes(sessionId: UUID().uuidString)
+            do {
+                let created = try Activity<ModDownloadActivityAttributes>.request(
+                    attributes: attributes,
+                    content: ActivityContent(
+                        state: state,
+                        staleDate: Date().addingTimeInterval(Self.staleWindowSeconds),
+                        relevanceScore: relevanceScore
+                    ),
+                    pushType: nil
+                )
+                recordSnapshot(summary: summary)
                 AppDiagnosticLogger.shared.log(
                     "ACTIVITY",
-                    "reattached id=\(existing.id) state=\(AppDiagnosticLogger.activityStateLabel(existing.activityState)) frequentPushes=\(authInfo.frequentPushesEnabled)"
+                    "request OK id=\(created.id) state=\(AppDiagnosticLogger.activityStateLabel(created.activityState)) frequentPushes=\(authInfo.frequentPushesEnabled) pct=\(summary.averagePercent)% active=\(summary.activeCount)/\(summary.totalBatchCount) mod=\(summary.primaryModName)"
                 )
-            } else {
-                let attributes = ModDownloadActivityAttributes(sessionId: UUID().uuidString)
-                do {
-                    let created = try Activity<ModDownloadActivityAttributes>.request(
-                        attributes: attributes,
-                        content: ActivityContent(state: state, staleDate: Date().addingTimeInterval(3600)),
-                        pushType: nil
-                    )
-                    currentActivity = created
-                    recordBudgetEvent()
-                    recordSnapshot(summary: summary, hasTimer: estimatedWindow != nil)
-                    let budget = currentBudgetPolicy()
-                    AppDiagnosticLogger.shared.log(
-                        "ACTIVITY",
-                        "request OK id=\(created.id) state=\(AppDiagnosticLogger.activityStateLabel(created.activityState)) frequentPushes=\(authInfo.frequentPushesEnabled) pct=\(summary.averagePercent)% active=\(summary.activeCount)/\(summary.totalBatchCount) mod=\(summary.primaryModName) budget15m=\(budget.used15m) budget60m=\(budget.used60m) tier=\(budget.tier)"
-                    )
-                    return
-                } catch {
-                    currentActivity = nil
-                    AppDiagnosticLogger.shared.log(
-                        "ACTIVITY",
-                        "request FAILED err=\(error.localizedDescription) detail=\(String(describing: error))"
-                    )
-                    return
-                }
+                return
+            } catch {
+                AppDiagnosticLogger.shared.log(
+                    "ACTIVITY",
+                    "request FAILED err=\(error.localizedDescription) detail=\(String(describing: error))"
+                )
+                return
             }
         }
 
-        guard let activity = currentActivity else { return }
         let now = CFAbsoluteTimeGetCurrent()
         let dt = now - lastUpdateTime
         let pct = summary.averagePercent
-        let appState = UIApplication.shared.applicationState
-        let isForegroundActive = (appState == .active) && !isSceneTransition
-        let budget = currentBudgetPolicy()
 
         let metadataChanged =
             summary.primaryPhase != lastReportedPhase
             || summary.primaryModName != lastReportedModName
             || summary.activeCount != lastReportedCount
             || summary.isAllPaused != lastReportedPaused
-        let pctDelta = abs(pct - lastReportedPercent)
         let pctChanged = pct != lastReportedPercent
-        let hasTimerNow = estimatedWindow != nil
 
-        // Foreground suppression: while the user is actively looking inside the app, Dynamic Island
-        // is hidden behind our own UI — never burn iOS's ~38-update rolling Live Activity budget on
-        // foreground progress ticks. One crisp `scene` snapshot fires the instant they swipe home.
-        if isForegroundActive {
-            return
-        }
-
-        // Background adaptive budget governor:
-        // - iOS `liveactivitiesd` enforces a persistent per-app rolling render budget (~35-38 renders)
-        //   across app launches.
-        // - Native SwiftUI `ProgressView(timerInterval:)` + live ETA countdown animate smoothly at 1Hz
-        //   inside Dynamic Island with ZERO budget cost between `activity.update()` resyncs.
-        // - `activity.update()` only fires on:
-        //     1. Discrete state changes (pause/resume, extraction start, next mod, 100%).
-        //     2. One `scene` snapshot right as the app enters background.
-        //     3. One `timer` bootstrap once real download speed stabilizes (if initial state lacked ETA).
-        //     4. Budget-tiered milestones (`18s/4%` -> `25s/6%` -> `35s/10%` -> `60s/15%`).
         let discreteStateChange = metadataChanged || (pct >= 100 && pctChanged)
-        let sceneSnapshotTrigger = isSceneTransition && (pctChanged || metadataChanged || (hasTimerNow && !lastReportedHasTimer)) && dt >= Self.minSceneTransitionInterval
-        let timerBootstrapTrigger = !lastReportedHasTimer && hasTimerNow && dt >= Self.minTimerBootstrapInterval
-        let budgetSafePctTrigger = pctDelta >= budget.minPercentStep && dt >= budget.minInterval
-        let explicitForceTrigger = force && discreteStateChange
+        let sceneSnapshotTrigger = isSceneTransition && (pctChanged || metadataChanged) && dt >= Self.minSceneTransitionInterval
+        let periodicProgressTrigger = pctChanged && dt >= Self.throttleDuration
+        let explicitForceTrigger = force && (pctChanged || metadataChanged)
 
         if updateInFlight {
             if discreteStateChange || explicitForceTrigger || sceneSnapshotTrigger {
@@ -334,52 +445,46 @@ final class DownloadLiveActivityManager {
             return
         }
 
-        let shouldUpdate = discreteStateChange || explicitForceTrigger || sceneSnapshotTrigger || timerBootstrapTrigger || budgetSafePctTrigger
-
-        guard shouldUpdate else {
-            if pctChanged && (now - lastSkipLogTime >= 15.0) {
-                lastSkipLogTime = now
-                AppDiagnosticLogger.shared.log(
-                    "ACTIVITY",
-                    "budget hold pct=\(pct)% lastPct=\(lastReportedPercent)% dt=\(String(format: "%.1fs", dt)) min=\(String(format: "%.0fs", budget.minInterval)) step=\(budget.minPercentStep)% tier=\(budget.tier) budget15m=\(budget.used15m)"
-                )
-            }
-            return
-        }
+        let shouldUpdate = discreteStateChange || explicitForceTrigger || sceneSnapshotTrigger || periodicProgressTrigger
+        guard shouldUpdate else { return }
 
         let reason: String
         if discreteStateChange {
             reason = "state"
         } else if sceneSnapshotTrigger {
             reason = "scene"
-        } else if timerBootstrapTrigger {
-            reason = "timer"
+        } else if explicitForceTrigger {
+            reason = "force"
         } else {
             reason = "pct"
         }
 
         updateSeq += 1
         let seq = updateSeq
-        let actId = activity.id
-        let preState = AppDiagnosticLogger.activityStateLabel(activity.activityState)
         updateInFlight = true
-        recordBudgetEvent()
-        recordSnapshot(summary: summary, hasTimer: hasTimerNow)
-        let updatedBudget = currentBudgetPolicy()
+        recordSnapshot(summary: summary)
 
-        let etaSec = estimatedWindow.map { Int(max(0, $0.end.timeIntervalSinceNow).rounded()) } ?? -1
+        let ids = activeActivities.map(\.id).joined(separator: ",")
+        let preState = activeActivities.first.map { AppDiagnosticLogger.activityStateLabel($0.activityState) } ?? "nil"
         AppDiagnosticLogger.shared.log(
             "ACTIVITY",
-            "update#\(seq) dispatch reason=\(reason) id=\(actId) preState=\(preState) pct=\(pct)% phase=\(summary.primaryPhase) active=\(summary.activeCount)/\(summary.totalBatchCount) paused=\(summary.isAllPaused) speed=\(ModIniParser.formatSpeed(summary.totalBytesPerSecond)) eta=\(etaSec)s tier=\(updatedBudget.tier) budget15m=\(updatedBudget.used15m) budget60m=\(updatedBudget.used60m)"
+            "update#\(seq) dispatch reason=\(reason) ids=[\(ids)] preState=\(preState) pct=\(pct)% phase=\(summary.primaryPhase) active=\(summary.activeCount)/\(summary.totalBatchCount) paused=\(summary.isAllPaused) speed=\(ModIniParser.formatSpeed(summary.totalBytesPerSecond)) audioPlaying=\(BackgroundDownloadKeepAlive.shared.isSilentPlayerPlaying) bgTask=\(BackgroundDownloadKeepAlive.shared.activeBackgroundTaskRawValue)"
         )
 
+        let staleDate = Date().addingTimeInterval(Self.staleWindowSeconds)
         Task {
             let t0 = CFAbsoluteTimeGetCurrent()
-            await activity.update(
-                ActivityContent(state: state, staleDate: Date().addingTimeInterval(3600))
-            )
+            for activity in activeActivities {
+                await activity.update(
+                    ActivityContent(
+                        state: state,
+                        staleDate: staleDate,
+                        relevanceScore: relevanceScore
+                    )
+                )
+            }
             let elapsedMs = Int(((CFAbsoluteTimeGetCurrent() - t0) * 1000.0).rounded())
-            let postState = AppDiagnosticLogger.activityStateLabel(activity.activityState)
+            let postState = activeActivities.first.map { AppDiagnosticLogger.activityStateLabel($0.activityState) } ?? "nil"
             AppDiagnosticLogger.shared.log(
                 "ACTIVITY",
                 "update#\(seq) done ms=\(elapsedMs) postState=\(postState) pct=\(pct)%"
@@ -401,22 +506,15 @@ final class DownloadLiveActivityManager {
         #if canImport(ActivityKit)
         pendingForcedQueue = nil
         updateInFlight = false
-        let candidateActivities: [Activity<ModDownloadActivityAttributes>]
-        if let current = currentActivity {
-            candidateActivities = [current]
-        } else {
-            candidateActivities = Activity<ModDownloadActivityAttributes>.activities
+        let activitiesToEnd = Activity<ModDownloadActivityAttributes>.activities.filter {
+            !endingActivityIds.contains($0.id)
         }
-        currentActivity = nil
-        let activitiesToEnd = candidateActivities.filter { !endingActivityIds.contains($0.id) }
         guard !activitiesToEnd.isEmpty else { return }
 
-        for act in activitiesToEnd {
-            endingActivityIds.insert(act.id)
-        }
-        recordBudgetEvent()
-        let ids = activitiesToEnd.map(\.id).joined(separator: ",")
-        AppDiagnosticLogger.shared.log("ACTIVITY", "cancel ending \(activitiesToEnd.count) activity(s) ids=[\(ids)]")
+        let ids = activitiesToEnd.map(\.id)
+        for id in ids { endingActivityIds.insert(id) }
+        let bgTask = LiveActivityBackgroundTask(name: "LiveActivityCancel")
+        AppDiagnosticLogger.shared.log("ACTIVITY", "cancel ending \(activitiesToEnd.count) activity(s) ids=[\(ids.joined(separator: ","))]")
 
         let state = ModDownloadActivityAttributes.ContentState(
             activeModName: "",
@@ -431,19 +529,20 @@ final class DownloadLiveActivityManager {
             isPaused: false,
             isFinished: true,
             hasError: false,
-            estimatedStartDate: nil,
-            estimatedEndDate: nil
+            updatedAt: Date()
         )
         Task {
+            defer { bgTask.end() }
             for activity in activitiesToEnd {
-                await activity.end(ActivityContent(state: state, staleDate: nil), dismissalPolicy: .immediate)
+                await activity.end(
+                    ActivityContent(state: state, staleDate: nil, relevanceScore: 0.0),
+                    dismissalPolicy: .immediate
+                )
             }
             await MainActor.run {
-                for activity in activitiesToEnd {
-                    self.endingActivityIds.remove(activity.id)
-                }
+                for id in ids { self.endingActivityIds.remove(id) }
             }
-            AppDiagnosticLogger.shared.log("ACTIVITY", "cancel completed ids=[\(ids)]")
+            AppDiagnosticLogger.shared.log("ACTIVITY", "cancel completed ids=[\(ids.joined(separator: ","))]")
         }
         #endif
     }
@@ -472,103 +571,35 @@ final class DownloadLiveActivityManager {
         let bgRem = AppDiagnosticLogger.formatBackgroundTimeRemaining(UIApplication.shared.backgroundTimeRemaining)
         let keepAlive = BackgroundDownloadKeepAlive.shared.isActive
         let silentPlaying = BackgroundDownloadKeepAlive.shared.isSilentPlayerPlaying
+        let pulses = BackgroundDownloadKeepAlive.shared.pulseCount
+        let bgTaskId = BackgroundDownloadKeepAlive.shared.activeBackgroundTaskRawValue
         let audioCat = AVAudioSession.sharedInstance().category.rawValue
         let dlSnap = BackgroundModDownloader.shared.activeTaskDiagnosticSnapshot()
         let syncAge = lastSyncCallTime > 0 ? String(format: "%.1fs", now - lastSyncCallTime) : "never"
 
         var actDesc = "unavailable"
         #if canImport(ActivityKit)
-        let actId = currentActivity?.id ?? "none"
-        let actState = currentActivity.map { AppDiagnosticLogger.activityStateLabel($0.activityState) } ?? "nil"
-        let totalActs = Activity<ModDownloadActivityAttributes>.activities.count
+        let acts = Activity<ModDownloadActivityAttributes>.activities
+        let actId = acts.first?.id ?? "none"
+        let actState = acts.first.map { AppDiagnosticLogger.activityStateLabel($0.activityState) } ?? "nil"
         let updAge = lastUpdateTime > 0 ? String(format: "%.1fs", now - lastUpdateTime) : "never"
-        let budget = currentBudgetPolicy()
-        actDesc = "id=\(actId) state=\(actState) count=\(totalActs) lastPct=\(lastReportedPercent)% updAge=\(updAge) b15=\(budget.used15m) tier=\(budget.tier)"
+        actDesc = "id=\(actId) state=\(actState) count=\(acts.count) lastPct=\(lastReportedPercent)% updAge=\(updAge)"
         #endif
 
         AppDiagnosticLogger.shared.log(
             "HEARTBEAT",
-            "bgRem=\(bgRem) keepAlive=\(keepAlive) silentPlaying=\(silentPlaying) audioCat=\(audioCat) syncAge=\(syncAge) | DL(\(dlSnap)) | ACT(\(actDesc))"
+            "bgRem=\(bgRem) keepAlive=\(keepAlive) pulses=\(pulses) bgTask=\(bgTaskId) silentPlaying=\(silentPlaying) audioCat=\(audioCat) syncAge=\(syncAge) | DL(\(dlSnap)) | ACT(\(actDesc))"
         )
     }
 
     #if canImport(ActivityKit)
-    private func recordSnapshot(summary: DownloadAggregateSummary, hasTimer: Bool) {
+    private func recordSnapshot(summary: DownloadAggregateSummary) {
         lastUpdateTime = CFAbsoluteTimeGetCurrent()
         lastReportedPercent = summary.averagePercent
         lastReportedPhase = summary.primaryPhase
         lastReportedModName = summary.primaryModName
         lastReportedCount = summary.activeCount
         lastReportedPaused = summary.isAllPaused
-        lastReportedHasTimer = hasTimer
-    }
-
-    private func ensureBudgetLoaded() {
-        guard !budgetLoaded else { return }
-        budgetLoaded = true
-        if let saved = UserDefaults.standard.array(forKey: Self.budgetStorageKey) as? [TimeInterval] {
-            budgetTimestamps = saved
-        }
-        pruneBudgetTimestamps()
-    }
-
-    private func pruneBudgetTimestamps(now: TimeInterval = Date().timeIntervalSince1970) {
-        let cutoff = now - 3600.0
-        if budgetTimestamps.contains(where: { $0 < cutoff }) {
-            budgetTimestamps.removeAll { $0 < cutoff }
-        }
-    }
-
-    private func recordBudgetEvent() {
-        ensureBudgetLoaded()
-        let now = Date().timeIntervalSince1970
-        budgetTimestamps.append(now)
-        pruneBudgetTimestamps(now: now)
-        UserDefaults.standard.set(budgetTimestamps, forKey: Self.budgetStorageKey)
-    }
-
-    private func currentBudgetPolicy() -> BudgetPolicy {
-        ensureBudgetLoaded()
-        let now = Date().timeIntervalSince1970
-        pruneBudgetTimestamps(now: now)
-        let cutoff15m = now - 900.0
-        let used15m = budgetTimestamps.filter { $0 >= cutoff15m }.count
-        let used60m = budgetTimestamps.count
-
-        if used15m < 10 && used60m < 20 {
-            return BudgetPolicy(used15m: used15m, used60m: used60m, tier: "fresh", minInterval: 18.0, minPercentStep: 4)
-        } else if used15m < 18 && used60m < 30 {
-            return BudgetPolicy(used15m: used15m, used60m: used60m, tier: "moderate", minInterval: 25.0, minPercentStep: 6)
-        } else if used15m < 26 && used60m < 38 {
-            return BudgetPolicy(used15m: used15m, used60m: used60m, tier: "conserve", minInterval: 35.0, minPercentStep: 10)
-        } else {
-            return BudgetPolicy(used15m: used15m, used60m: used60m, tier: "reserve", minInterval: 60.0, minPercentStep: 15)
-        }
-    }
-
-    private static func computeEstimatedWindow(
-        summary: DownloadAggregateSummary,
-        isActivelyDownloading: Bool
-    ) -> (start: Date, end: Date)? {
-        guard isActivelyDownloading,
-              !summary.isAllPaused,
-              !summary.isAllFinished,
-              !summary.hasError,
-              summary.totalBytes > 0,
-              summary.totalBytesPerSecond >= 2048.0 else {
-            return nil
-        }
-
-        let remainingBytes = max(Int64(0), summary.totalBytes - summary.downloadedBytes)
-        guard remainingBytes > 0 else { return nil }
-
-        let rawRemainingSec = Double(remainingBytes) / summary.totalBytesPerSecond
-        let remainingSec = min(max(rawRemainingSec * 1.08, 2.0), 7200.0)
-        let clampedProgress = min(max(summary.averageProgress, 0.01), 0.92)
-        let elapsedEquivalent = remainingSec * (clampedProgress / max(0.01, 1.0 - clampedProgress))
-        let now = Date()
-        return (now.addingTimeInterval(-elapsedEquivalent), now.addingTimeInterval(remainingSec))
     }
     #endif
 }
-

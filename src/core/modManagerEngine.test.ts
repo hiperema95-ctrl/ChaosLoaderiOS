@@ -506,7 +506,8 @@ test('iOS Dynamic Island background keep-alive and multi-download queue plumbing
   const liveManager = fs.readFileSync('ios/Sources/DownloadLiveActivityManager.swift', 'utf8');
   assert.ok(liveManager.includes('BackgroundDownloadKeepAlive'), 'Must include BackgroundDownloadKeepAlive to prevent iOS suspension during background downloads');
   assert.ok(liveManager.includes('.mixWithOthers'), 'Silent keep-alive audio session must use .mixWithOthers');
-  assert.ok(liveManager.includes('player.volume = 0.0'), 'Silent keep-alive audio must be completely silent (volume 0.0)');
+  assert.ok(liveManager.includes('player.volume = 0.01'), 'Pulse keep-alive audio must use 0.01 volume on all-zero PCM (XITRIX/iTorrent pattern)');
+  assert.ok(liveManager.includes('stopPulseAudio()'), 'Must immediately stop audio after renewing UIBackgroundTask so liveactivitiesd does not suppress background Activity.update()');
   assert.ok(liveManager.includes('DownloadQueueAggregator.summarize'), 'Dynamic Island manager must compute aggregate average across queued/active downloads');
 
   const widgetSwift = fs.readFileSync('ios/WidgetExtension/ChaosLoaderLiveActivity.swift', 'utf8');
@@ -554,19 +555,17 @@ test('iOS diagnostic logger and web diagnostic log utilities capture Dynamic Isl
   assert.ok(liveManager.includes('"ACTIVITY"'), 'DownloadLiveActivityManager must trace ActivityKit request/update/end');
   assert.ok(liveManager.includes('"KEEPALIVE"'), 'BackgroundDownloadKeepAlive must log activate/deactivate and silent player state');
   assert.ok(liveManager.includes('activeTaskDiagnosticSnapshot'), 'Heartbeat must include URLSession active task snapshot');
-  assert.ok(liveManager.includes('budgetStorageKey'), 'Must persist rolling Live Activity budget ledger across launches to avoid iOS liveactivitiesd ~38-update wall');
-  assert.ok(liveManager.includes('currentBudgetPolicy'), 'Must adapt background update intervals by rolling 15m/60m budget tier');
-  assert.ok(liveManager.includes('isForegroundActive'), 'Must suppress routine Dynamic Island updates while app is active in foreground');
-  assert.ok(liveManager.includes('computeEstimatedWindow'), 'Must compute estimatedStartDate/estimatedEndDate for zero-budget SwiftUI timerInterval animation');
-  assert.equal(liveManager.includes('speedTrigger'), false, 'Must not waste Dynamic Island update budget on speed-only jitter');
+  assert.ok(liveManager.includes('runRenewalLoop'), 'Must run XITRIX/iTorrent 10s pulse -> beginBackgroundTask -> stopAudio renewal loop');
+  assert.ok(liveManager.includes('LiveActivityBackgroundTask'), 'Must protect Live Activity finish/cancel dismissal with LiveActivityBackgroundTask');
+  assert.ok(liveManager.includes('throttleDuration: CFTimeInterval = 4.0'), 'Must push real-time Dynamic Island updates every 4s (matching iTorrent 5s throttle)');
+  assert.ok(liveManager.includes('relevanceScore: relevanceScore'), 'Must provide explicit relevanceScore on ActivityContent');
   assert.ok(liveManager.includes('endingActivityIds'), 'Must deduplicate activity.end calls during cancel');
 
   const attrsSwift = fs.readFileSync('ios/Shared/ModDownloadActivityAttributes.swift', 'utf8');
-  assert.ok(attrsSwift.includes('estimatedStartDate') && attrsSwift.includes('estimatedEndDate'), 'ContentState must carry optional estimatedStartDate and estimatedEndDate');
+  assert.ok(attrsSwift.includes('var updatedAt: Date'), 'ContentState must include updatedAt timestamp for distinct ActivityKit updates');
 
   const widgetSwift = fs.readFileSync('ios/WidgetExtension/ChaosLoaderLiveActivity.swift', 'utf8');
-  assert.ok(widgetSwift.includes('ProgressView(timerInterval: range, countsDown: false)'), 'Live Activity widget must use zero-budget native ProgressView(timerInterval:)');
-  assert.ok(widgetSwift.includes('Text(timerInterval: range, countsDown: true)'), 'Live Activity widget must render native live ETA countdown');
+  assert.ok(widgetSwift.includes('ProgressView(value: min(max(state.progress, 0.0), 1.0))'), 'Live Activity widget must display exact real-time progress value');
 
   // Verify ModManagerStore & SonicModManagerApp instrumentation
   const storeSwift = fs.readFileSync('ios/Sources/ModManagerStore.swift', 'utf8');

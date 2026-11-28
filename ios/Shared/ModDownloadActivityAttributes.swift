@@ -16,8 +16,7 @@ struct ModDownloadActivityAttributes: ActivityAttributes {
         var isPaused: Bool
         var isFinished: Bool
         var hasError: Bool
-        var estimatedStartDate: Date? = nil
-        var estimatedEndDate: Date? = nil
+        var updatedAt: Date = Date()
     }
 
     var sessionId: String
