@@ -737,7 +737,7 @@ struct GameBananaScreen: View {
                 .foregroundColor(.white)
 
             Picker("Hub GameBanana", selection: $store.catalogGameId) {
-                Text("ShadowRecomp PC (26416)").tag(26416)
+                Text("ShadowRecomp").tag(26416)
                 Text(L10n.classicHub).tag(6218)
             }
             .pickerStyle(.segmented)

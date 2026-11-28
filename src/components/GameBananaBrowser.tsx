@@ -568,7 +568,7 @@ export function GameBananaBrowser({
                 gameId === 26416 ? 'bg-sky-400 text-slate-950' : 'text-sky-100/80 hover:text-white'
               }`}
             >
-              ShadowRecomp PC (26416)
+              ShadowRecomp
             </button>
             <button
               type="button"

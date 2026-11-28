@@ -195,6 +195,9 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   }
 
   const yml = fs.readFileSync('.github/workflows/build-ios-ipa.yml', 'utf8');
+  assert.ok(yml.includes('APP_NAME: "ChaosLoaderiOS"'), 'Workflow must build ChaosLoaderiOS');
+  assert.ok(yml.includes('BUNDLE_ID: "com.hiperema.chaosloader.ios"'), 'Workflow must use com.hiperema.chaosloader.ios');
+  assert.ok(yml.includes('APP_VERSION: "1.0.0"'), 'Workflow must be reset to version 1.0.0');
   assert.ok(yml.includes('PLzmaSDK'), 'Workflow must fetch PLzmaSDK for native .7z extraction');
   assert.ok(yml.includes('Unrar.swift'), 'Workflow must fetch Unrar.swift for native .rar extraction');
   assert.ok(yml.includes('bgm_lofi.mp3'), 'Workflow must ensure bgm_lofi.mp3 is bundled');
@@ -202,6 +205,9 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   assert.ok(yml.includes('plutil -replace CFBundleExecutable'));
 
   const projectYml = fs.readFileSync('ios/project.yml', 'utf8');
+  assert.ok(projectYml.includes('PRODUCT_NAME: ChaosLoaderiOS'));
+  assert.ok(projectYml.includes('PRODUCT_BUNDLE_IDENTIFIER: com.hiperema.chaosloader.ios'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "1.0.0"'));
   assert.ok(projectYml.includes('PLzmaSDK'));
   assert.ok(projectYml.includes('Unrar'));
   assert.ok(projectYml.includes('Resources'));
@@ -230,6 +236,8 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   assert.equal(storeSwift.includes('UIApplication.shared.open'), false);
   assert.equal(storeSwift.includes('Sonic Adventure DX'), false);
   assert.equal(storeSwift.includes('UnleashedRecomp'), false);
+  assert.equal(storeSwift.includes('Mozilla/5.0'), false, 'Must not impersonate Mozilla/5.0 UA (triggers Cloudflare HTTP 403 on GameBanana)');
+  assert.ok(storeSwift.includes('ChaosLoaderiOS/1.0 (+EdgyiOS)'), 'Downloader must use clean native ChaosLoaderiOS User-Agent');
   assert.ok(storeSwift.includes('URLSessionConfiguration.background'), 'iOS downloader must use background URLSession so downloads survive screen lock/backgrounding');
   assert.ok(storeSwift.includes('isDiscretionary = false'), 'Background URLSession must be non-discretionary for full speed');
   assert.ok(storeSwift.includes('beginBackgroundTask'), 'iOS installer must request UIBackgroundTask execution time');
@@ -248,6 +256,7 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   assert.ok(themeSwift.includes('AVAudioPlayer'), 'SA1Theme must play bundled Lo-fi BGM via AVAudioPlayer');
   assert.ok(themeSwift.includes('bgm_lofi'), 'SA1Theme must load bgm_lofi.mp3');
   assert.equal(themeSwift.includes('AudioServicesPlaySystemSound(1025)'), false, 'Save system chime (1025) must be removed');
+  assert.equal(themeSwift.includes('.tracking(0.6)'), false, 'SA1GoldButtonStyle must not apply .tracking() which clips button text on iOS');
 
   const viewsSwift = fs.readFileSync('ios/Sources/SA1Views.swift', 'utf8');
   assert.ok(viewsSwift.includes('Sonic06GameSelectScreen'));

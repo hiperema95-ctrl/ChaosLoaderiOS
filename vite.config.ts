@@ -15,9 +15,9 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
-          name: 'Sonic iOS Mod Manager',
-          short_name: 'SonicModiOS',
-          description: 'Mod Manager stile Sonic Adventure 1 per EdgyiOS e i porting Sonic su iOS tramite LiveContainer.',
+          name: 'ChaosLoaderiOS',
+          short_name: 'ChaosLoaderiOS',
+          description: 'Mod Manager stile Sonic 06 per EdgyiOS su iOS tramite LiveContainer e Feather.',
           theme_color: '#07194A',
           background_color: '#06142E',
           display: 'standalone',

@@ -119,11 +119,11 @@ struct SA1GoldButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(.body, design: .rounded).weight(.heavy))
-            .tracking(0.6)
+            .multilineTextAlignment(.center)
             .lineLimit(1)
-            .minimumScaleFactor(0.82)
+            .minimumScaleFactor(0.75)
             .foregroundColor(.white)
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 18)
             .padding(.vertical, 13)
             .frame(minHeight: 48)
             .background(
@@ -199,7 +199,7 @@ extension View {
 @MainActor
 final class SA1BackgroundMusic: ObservableObject {
     static let shared = SA1BackgroundMusic()
-    private static let mutedPrefKey = "sonicmodios_bgm_muted"
+    private static let mutedPrefKey = "chaosloaderios_bgm_muted"
 
     @Published var isMuted: Bool {
         didSet {

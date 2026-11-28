@@ -23,7 +23,7 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
     private var smoothedSpeed: Double = 0
 
     private lazy var backgroundSession: URLSession = {
-        let bundleId = Bundle.main.bundleIdentifier ?? "com.hiperema.sonicmodios.ios"
+        let bundleId = Bundle.main.bundleIdentifier ?? "com.hiperema.chaosloader.ios"
         let config = URLSessionConfiguration.background(withIdentifier: "\(bundleId).bgdownload.v1")
         config.isDiscretionary = false
         config.sessionSendsLaunchEvents = true
@@ -58,9 +58,7 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
             var req = URLRequest(url: url)
             req.cachePolicy = .reloadIgnoringLocalCacheData
             req.timeoutInterval = 120
-            req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) SonicModiOS/1.7", forHTTPHeaderField: "User-Agent")
-            req.setValue("*/*", forHTTPHeaderField: "Accept")
-            req.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+            req.setValue("ChaosLoaderiOS/1.0 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
 
             let task = backgroundSession.downloadTask(with: req)
             task.priority = URLSessionTask.highPriority
@@ -205,9 +203,7 @@ final class BackgroundModDownloader: NSObject, URLSessionDownloadDelegate {
                 var req = URLRequest(url: url)
                 req.cachePolicy = .reloadIgnoringLocalCacheData
                 req.timeoutInterval = 120
-                req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) SonicModiOS/1.7", forHTTPHeaderField: "User-Agent")
-                req.setValue("*/*", forHTTPHeaderField: "Accept")
-                req.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+                req.setValue("ChaosLoaderiOS/1.0 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
                 let restarted = session.downloadTask(with: req)
                 restarted.priority = URLSessionTask.highPriority
                 activeTaskId = restarted.taskIdentifier
@@ -525,7 +521,7 @@ final class ModManagerStore: ObservableObject {
             if let directURL = URL(string: directURLStr) {
                 do {
                     var req = URLRequest(url: directURL)
-                    req.setValue("SonicModiOS/1.5 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
+                    req.setValue("ChaosLoaderiOS/1.0 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
                     let (data, _) = try await URLSession.shared.data(for: req)
                     if let raw = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                        let name = raw["_sName"] as? String {
@@ -567,7 +563,7 @@ final class ModManagerStore: ObservableObject {
         guard let url = URL(string: urlString) else { return }
         do {
             var request = URLRequest(url: url)
-            request.setValue("SonicModiOS/1.5 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
+            request.setValue("ChaosLoaderiOS/1.0 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
             let (data, _) = try await URLSession.shared.data(for: request)
             guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let records = json["_aRecords"] as? [[String: Any]] else {
@@ -656,7 +652,7 @@ final class ModManagerStore: ObservableObject {
         }
         do {
             var req = URLRequest(url: url)
-            req.setValue("SonicModiOS/1.6 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
+            req.setValue("ChaosLoaderiOS/1.0 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
             let (data, _) = try await URLSession.shared.data(for: req)
             guard let raw = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 return GBModDetail(summary: summary, descriptionText: L10n.detailsUnavailable, screenshots: fallbackImages, files: [])
@@ -861,7 +857,7 @@ final class ModManagerStore: ObservableObject {
                 name: fallbackName,
                 author: author,
                 version: "1.0",
-                descriptionText: "Installata tramite SonicModiOS per EdgyiOS.",
+                descriptionText: "Installata tramite ChaosLoaderiOS per EdgyiOS.",
                 category: category,
                 modId: gameBananaId == 741459 ? "shthr.reloaded" : nil,
                 gameBananaId: gameBananaId
