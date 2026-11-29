@@ -589,4 +589,55 @@ test('iOS diagnostic logger and web diagnostic log utilities capture Dynamic Isl
   assert.equal(webModal.includes('ChaosLoaderiOS v1.0.0 · hiperema'), false, 'Web Project Credits button must not display redundant subtitle text');
 });
 
+test('GitHub README.md, LEGAL.md, .gitignore, asset hygiene, and complete credits pass legal & attribution checks', async () => {
+  const fs = await import('node:fs');
+  const crypto = await import('node:crypto');
+
+  assert.ok(fs.existsSync('README.md'), 'README.md must exist at repo root');
+  assert.ok(fs.existsSync('LEGAL.md'), 'LEGAL.md must exist at repo root');
+
+  const readme = fs.readFileSync('README.md', 'utf8');
+  assert.ok(readme.includes('ios/AppIcon.jpg'), 'README must feature the ChaosLoaderiOS icon');
+  assert.ok(readme.includes('hiperema95-ctrl/edgyios'), 'README must link and credit hiperema/EdgyiOS');
+  assert.ok(readme.includes('XITRIX/iTorrent'), 'README must credit XITRIX/iTorrent');
+  assert.ok(readme.includes('Google Flow Music'), 'README must disclose Google Flow Music BGM');
+  assert.ok(readme.includes('Google AI Studio'), 'README must disclose Google AI Studio co-development');
+  assert.ok(readme.includes('LEGAL.md'), 'README must link to LEGAL.md');
+  assert.ok(readme.includes('build-ios-ipa.yml'), 'README Cloud Build must reference actual GitHub Actions workflow');
+
+  const legal = fs.readFileSync('LEGAL.md', 'utf8');
+  assert.ok(legal.includes('Zero Copyrighted Assets'), 'LEGAL.md must include Zero Copyrighted Assets policy');
+  assert.ok(legal.includes('Google Flow Music'), 'LEGAL.md must document Google Flow Music audio provenance');
+  assert.ok(legal.includes('MIT License'), 'LEGAL.md must license original code under MIT for UnRAR compatibility');
+  assert.ok(legal.includes('RARLAB Freeware UnRAR License'), 'LEGAL.md must include mandatory RARLAB UnRAR decompression-only notice');
+  assert.ok(legal.includes('must NOT be used to re-create the RAR compression algorithm'), 'LEGAL.md must state RARLAB non-compression clause');
+  assert.ok(legal.includes('hiperema95-ctrl/edgyios'), 'LEGAL.md must credit hiperema/EdgyiOS');
+  assert.ok(legal.includes('XITRIX/iTorrent'), 'LEGAL.md must credit XITRIX/iTorrent clean-room inspiration');
+
+  // Verify ios/Resources/bgm_menu.mp3 matches Google Flow Music track & no unused Suno/debug files remain
+  const aistudioFiles = fs.readdirSync('public/assets/aistudio');
+  assert.deepEqual(aistudioFiles, ['Cyber_Menu_Ambient_Beat_91bb735b.mp3'], 'public/assets/aistudio must contain only the active Google Flow Music BGM');
+  const iosBgmHash = crypto.createHash('sha256').update(fs.readFileSync('ios/Resources/bgm_menu.mp3')).digest('hex');
+  const webBgmHash = crypto.createHash('sha256').update(fs.readFileSync('public/assets/aistudio/Cyber_Menu_Ambient_Beat_91bb735b.mp3')).digest('hex');
+  assert.equal(iosBgmHash, webBgmHash, 'iOS bgm_menu.mp3 must match Google Flow Music Cyber_Menu_Ambient_Beat track');
+
+  // Verify .gitignore blocks copyrighted game/mod extensions and vendored packages
+  const gitignore = fs.readFileSync('.gitignore', 'utf8');
+  for (const rule of ['*.xbe', '*.iso', '*.xiso', '*.7z', '*.rar', '*.zip', 'ios/Vendor/', '*.ipa']) {
+    assert.ok(gitignore.includes(rule), `.gitignore must block ${rule}`);
+  }
+
+  // Verify in-app credits on both iOS and Web credit hiperema/EdgyiOS, XITRIX/iTorrent, and Google Flow Music
+  const viewsSwift = fs.readFileSync('ios/Sources/SA1Views.swift', 'utf8');
+  assert.ok(viewsSwift.includes('hiperema / EdgyiOS'), 'iOS credits must include hiperema / EdgyiOS');
+  assert.ok(viewsSwift.includes('XITRIX / iTorrent'), 'iOS credits must include XITRIX / iTorrent');
+  assert.ok(viewsSwift.includes('Google Flow Music'), 'iOS credits must include Google Flow Music');
+
+  const webModal = fs.readFileSync('src/components/LanguageCreditsModal.tsx', 'utf8');
+  assert.ok(webModal.includes('hiperema / EdgyiOS'), 'Web credits must include hiperema / EdgyiOS');
+  assert.ok(webModal.includes('XITRIX / iTorrent'), 'Web credits must include XITRIX / iTorrent');
+  assert.ok(webModal.includes('Google Flow Music'), 'Web credits must include Google Flow Music');
+});
+
+
 

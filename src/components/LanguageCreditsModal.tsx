@@ -234,12 +234,20 @@ export function LanguageCreditsModal({
               <div className="space-y-2.5 rounded-xl border border-sky-300/20 bg-[#041133] p-4">
                 <h4 className="text-sm font-extrabold text-white">{t.creditsReposTitle}</h4>
                 <div>
+                  <p className="font-mono text-xs font-bold text-sky-300">hiperema / EdgyiOS</p>
+                  <p className="text-xs text-sky-100/75">{t.creditsRepoEdgyiOS}</p>
+                </div>
+                <div>
                   <p className="font-mono text-xs font-bold text-sky-300">FoxWorkshop / ShadowRecomp</p>
                   <p className="text-xs text-sky-100/75">{t.creditsRepoShadowRecomp}</p>
                 </div>
                 <div>
                   <p className="font-mono text-xs font-bold text-sky-300">X-Hax / SA-Mod-Manager</p>
                   <p className="text-xs text-sky-100/75">{t.creditsRepoSAModManager}</p>
+                </div>
+                <div>
+                  <p className="font-mono text-xs font-bold text-sky-300">XITRIX / iTorrent</p>
+                  <p className="text-xs text-sky-100/75">{t.creditsRepoITorrent}</p>
                 </div>
                 <div>
                   <p className="font-mono text-xs font-bold text-sky-300">GameBanana API v11</p>
@@ -254,7 +262,7 @@ export function LanguageCreditsModal({
                   <p className="text-xs text-sky-100/75">{t.creditsLibPlzma}</p>
                 </div>
                 <div>
-                  <p className="font-mono text-xs font-bold text-sky-300">mtgto / Unrar.swift</p>
+                  <p className="font-mono text-xs font-bold text-sky-300">mtgto / Unrar.swift (RARLAB)</p>
                   <p className="text-xs text-sky-100/75">{t.creditsLibUnrar}</p>
                 </div>
                 <div>
@@ -262,7 +270,7 @@ export function LanguageCreditsModal({
                   <p className="text-xs text-sky-100/75">{t.creditsLibAppleFrameworks}</p>
                 </div>
                 <div>
-                  <p className="font-mono text-xs font-bold text-sky-300">AVFoundation · XcodeGen · GitHub Actions</p>
+                  <p className="font-mono text-xs font-bold text-sky-300">Google Flow Music · Google AI Studio · XcodeGen</p>
                   <p className="text-xs text-sky-100/75">{t.creditsLibBuildTools}</p>
                 </div>
               </div>

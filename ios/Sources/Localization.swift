@@ -838,6 +838,20 @@ enum L10n {
             ru: "Репозитории и базовые проекты"
         )
     }
+    static var creditsRepoEdgyiOS: String {
+        pick(
+            it: "Port nativo iOS di Shadow The Hedgehog creato da hiperema (app companion di ChaosLoaderiOS)",
+            en: "Native iOS port of Shadow The Hedgehog created by hiperema (ChaosLoaderiOS companion app)",
+            es: "Port nativo de iOS de Shadow The Hedgehog creado por hiperema (app compañera de ChaosLoaderiOS)",
+            fr: "Portage iOS natif de Shadow The Hedgehog créé par hiperema (application compagnon de ChaosLoaderiOS)",
+            de: "Nativer iOS-Port von Shadow The Hedgehog von hiperema (Begleit-App für ChaosLoaderiOS)",
+            pt: "Port nativo de iOS de Shadow The Hedgehog criado por hiperema (app companheiro do ChaosLoaderiOS)",
+            ja: "hiperema 制作の Shadow The Hedgehog ネイティブ iOS ポート（ChaosLoaderiOS 連携アプリ）",
+            zh: "由 hiperema 打造的 Shadow The Hedgehog 原生 iOS 移植版（ChaosLoaderiOS 配套应用）",
+            ko: "hiperema가 제작한 Shadow The Hedgehog 네이티브 iOS 포트 (ChaosLoaderiOS 연동 앱)",
+            ru: "Нативный iOS-порт Shadow The Hedgehog от hiperema (основное приложение для ChaosLoaderiOS)"
+        )
+    }
     static var creditsRepoShadowRecomp: String {
         pick(
             it: "Motore EdgyiOS e formato profili ShadowRecomp (profiles.json, Default.json, ModsConfig.toml)",
@@ -864,6 +878,20 @@ enum L10n {
             zh: "mod.ini、configschema.xml、config.ini 标准与 shthrmm: 一键协议",
             ko: "mod.ini, configschema.xml, config.ini 표준 및 shthrmm: 1-Click 프로토콜",
             ru: "Стандарты mod.ini, configschema.xml, config.ini и протокол 1-Click shthrmm:"
+        )
+    }
+    static var creditsRepoITorrent: String {
+        pick(
+            it: "Ispirazione architetturale per il keep-alive in background e aggiornamenti Dynamic Island in tempo reale",
+            en: "Architectural inspiration for background download keep-alive & real-time Dynamic Island updates",
+            es: "Inspiración arquitectónica para mantener descargas en segundo plano y Dynamic Island en tiempo real",
+            fr: "Inspiration architecturale pour le maintien en arrière-plan et Dynamic Island en temps réel",
+            de: "Architektur-Inspiration für Hintergrund-Keep-Alive & Echtzeit-Dynamic-Island-Updates",
+            pt: "Inspiração arquitetural para keep-alive em segundo plano e Dynamic Island em tempo real",
+            ja: "バックグラウンド継続処理およびリアルタイム Dynamic Island 更新の設計着想",
+            zh: "后台下载保活与灵动岛实时进度更新架构灵感来源",
+            ko: "백그라운드 다운로드 유지 및 실시간 Dynamic Island 업데이트 아키텍처 영감",
+            ru: "Архитектурная идея фонового keep-alive и обновлений Dynamic Island в реальном времени"
         )
     }
     static var creditsRepoGameBanana: String {
@@ -910,16 +938,16 @@ enum L10n {
     }
     static var creditsLibUnrar: String {
         pick(
-            it: "Decompressione nativa archivi .rar (RAR4 / RAR5) su iOS",
-            en: "Native .rar (RAR4 / RAR5) archive decompression on iOS",
-            es: "Descompresión nativa de archivos .rar (RAR4 / RAR5) en iOS",
-            fr: "Décompression native des archives .rar (RAR4 / RAR5) sur iOS",
-            de: "Native .rar-Archiv-Entpackung (RAR4 / RAR5) auf iOS",
-            pt: "Descompressão nativa de arquivos .rar (RAR4 / RAR5) no iOS",
-            ja: "iOS 向けネイティブ .rar (RAR4 / RAR5) 解凍ライブラリ",
-            zh: "iOS 原生 .rar (RAR4 / RAR5) 压缩包解压",
-            ko: "iOS 네이티브 .rar (RAR4 / RAR5) 압축 해제",
-            ru: "Нативная распаковка архивов .rar (RAR4 / RAR5) на iOS"
+            it: "Decompressione nativa archivi .rar (RAR4 / RAR5) su iOS (sola decompressione)",
+            en: "Native .rar (RAR4 / RAR5) archive decompression on iOS (decompression-only)",
+            es: "Descompresión nativa de archivos .rar (RAR4 / RAR5) en iOS (solo descompresión)",
+            fr: "Décompression native des archives .rar (RAR4 / RAR5) sur iOS (décompression seule)",
+            de: "Native .rar-Entpackung (RAR4 / RAR5) auf iOS (nur Dekompression)",
+            pt: "Descompressão nativa de arquivos .rar (RAR4 / RAR5) no iOS (apenas descompressão)",
+            ja: "iOS 向けネイティブ .rar (RAR4 / RAR5) 解凍（展開専用）",
+            zh: "iOS 原生 .rar (RAR4 / RAR5) 压缩包解压（仅限解压）",
+            ko: "iOS 네이티브 .rar (RAR4 / RAR5) 압축 해제 (압축 해제 전용)",
+            ru: "Нативная распаковка .rar (RAR4 / RAR5) на iOS (только распаковка)"
         )
     }
     static var creditsLibAppleFrameworks: String {
@@ -938,16 +966,16 @@ enum L10n {
     }
     static var creditsLibBuildTools: String {
         pick(
-            it: "Audio di sottofondo integrato e compilazione automatizzata IPA",
-            en: "Built-in background audio & automated IPA builds",
-            es: "Audio de fondo integrado y compilación automatizada de IPA",
-            fr: "Musique de fond intégrée et compilation automatisée IPA",
-            de: "Integrierte Hintergrundmusik & automatisierte IPA-Builds",
-            pt: "Áudio de fundo integrado e compilação automatizada de IPA",
-            ja: "内蔵バックグラウンド音楽および自動 IPA ビルド",
-            zh: "内置背景音乐与自动化 IPA 构建流程",
-            ko: "내장 배경 음악 및 자동화된 IPA 빌드",
-            ru: "Встроенная фоновая музыка и автоматическая сборка IPA"
+            it: "Musica menu originale (Google Flow Music), sviluppo assistito (Google AI Studio) e build cloud IPA",
+            en: "Original menu music (Google Flow Music), AI-assisted development (Google AI Studio) & cloud IPA builds",
+            es: "Música original del menú (Google Flow Music), desarrollo con Google AI Studio y compilación IPA en la nube",
+            fr: "Musique originale du menu (Google Flow Music), développement avec Google AI Studio et builds IPA cloud",
+            de: "Originale Menümusik (Google Flow Music), Entwicklung mit Google AI Studio & Cloud-IPA-Builds",
+            pt: "Música original do menu (Google Flow Music), desenvolvimento com Google AI Studio e builds IPA na nuvem",
+            ja: "オリジナルBGM（Google Flow Music）・Google AI Studio 共同開発・クラウド IPA ビルド",
+            zh: "原创菜单配乐（Google Flow Music）、Google AI Studio 协作开发与云端 IPA 构建",
+            ko: "오리지널 메뉴 BGM (Google Flow Music), Google AI Studio 협업 개발 및 클라우드 IPA 빌드",
+            ru: "Оригинальная музыка меню (Google Flow Music), разработка с Google AI Studio и облачная сборка IPA"
         )
     }
     static var creditsFooter: String {

@@ -1773,8 +1773,10 @@ private struct ProjectCreditsView: View {
                     Text(L10n.creditsReposTitle)
                         .font(.headline.weight(.bold))
                         .foregroundColor(.white)
+                    creditItem(title: "hiperema / EdgyiOS", detail: L10n.creditsRepoEdgyiOS)
                     creditItem(title: "FoxWorkshop / ShadowRecomp", detail: L10n.creditsRepoShadowRecomp)
                     creditItem(title: "X-Hax / SA-Mod-Manager", detail: L10n.creditsRepoSAModManager)
+                    creditItem(title: "XITRIX / iTorrent", detail: L10n.creditsRepoITorrent)
                     creditItem(title: "GameBanana API v11", detail: L10n.creditsRepoGameBanana)
                 }
                 .padding(16)
@@ -1786,9 +1788,9 @@ private struct ProjectCreditsView: View {
                         .font(.headline.weight(.bold))
                         .foregroundColor(.white)
                     creditItem(title: "OlehKulykov / PLzmaSDK", detail: L10n.creditsLibPlzma)
-                    creditItem(title: "mtgto / Unrar.swift", detail: L10n.creditsLibUnrar)
+                    creditItem(title: "mtgto / Unrar.swift (RARLAB)", detail: L10n.creditsLibUnrar)
                     creditItem(title: "SwiftUI · ActivityKit · WidgetKit", detail: L10n.creditsLibAppleFrameworks)
-                    creditItem(title: "AVFoundation · XcodeGen · GitHub Actions", detail: L10n.creditsLibBuildTools)
+                    creditItem(title: "Google Flow Music · Google AI Studio · XcodeGen", detail: L10n.creditsLibBuildTools)
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
