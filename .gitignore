@@ -32,3 +32,8 @@ Payload/
 *.dll
 private/
 
+# Exclude temporary chat uploads/screenshots while keeping active Google Flow Music BGM
+public/assets/aistudio/*
+!public/assets/aistudio/Cyber_Menu_Ambient_Beat_91bb735b.mp3
+
+

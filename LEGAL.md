@@ -9,12 +9,12 @@
 
 ## 1. Zero Copyrighted Assets & Anti-Piracy Policy
 
-This GitHub repository and any `.ipa` package produced by its CI workflow **do not contain any copyrighted game data** from *Shadow the Hedgehog (2005)*, any other commercial video game, or any third-party mod author. Specifically, the following materials are **never included, hosted, or distributed**:
+This GitHub repository and any `.ipa` package produced by its CI workflow **do not contain any copyrighted game data** from *Shadow the Hedgehog (2005)*, any other commercial video game, or any third-party mod author. Specifically, the following materials are **never included in this repository, bundled inside the `.ipa`, or hosted/re-distributed by ChaosLoaderiOS**:
 
 - Original console executables (`default.xbe`);
 - Disc images (`*.iso`, `*.xiso`);
 - Commercial game archives, textures, 3D models, level geometry, voice lines, official soundtracks, or video cutscenes (`*.afs`, `*.one`, `*.txd`, `*.adx`, `*.sfd`, etc.);
-- Third-party community mod archives (`*.zip`, `*.7z`, `*.rar`) or mod binaries (`*.dll`).
+- Third-party community mod archives (`*.zip`, `*.7z`, `*.rar`) or mod binaries (`*.dll`). *(When a user browses the in-app catalog, ChaosLoaderiOS acts solely as an independent client — like a web browser or SA Mod Manager — initiating a direct download from GameBanana's servers on the user's behalf; see Section 3.)*
 
 The repository `.gitignore` explicitly blocks these file extensions as well as vendored packages (`ios/Vendor/`), build outputs, and diagnostic log files to prevent accidental commits.
 

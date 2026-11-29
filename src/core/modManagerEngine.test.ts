@@ -614,17 +614,19 @@ test('GitHub README.md, LEGAL.md, .gitignore, asset hygiene, and complete credit
   assert.ok(legal.includes('hiperema95-ctrl/edgyios'), 'LEGAL.md must credit hiperema/EdgyiOS');
   assert.ok(legal.includes('XITRIX/iTorrent'), 'LEGAL.md must credit XITRIX/iTorrent clean-room inspiration');
 
-  // Verify ios/Resources/bgm_menu.mp3 matches Google Flow Music track & no unused Suno/debug files remain
-  const aistudioFiles = fs.readdirSync('public/assets/aistudio');
-  assert.deepEqual(aistudioFiles, ['Cyber_Menu_Ambient_Beat_91bb735b.mp3'], 'public/assets/aistudio must contain only the active Google Flow Music BGM');
+  assert.ok(legal.includes('acts solely as an independent client'), 'LEGAL.md must clarify ChaosLoaderiOS acts as a direct client for GameBanana downloads');
+
+  // Verify ios/Resources/bgm_menu.mp3 matches Google Flow Music track & no legacy Suno MP3 is shipped
+  const aistudioMp3s = fs.readdirSync('public/assets/aistudio').filter((f) => f.toLowerCase().endsWith('.mp3'));
+  assert.deepEqual(aistudioMp3s, ['Cyber_Menu_Ambient_Beat_91bb735b.mp3'], 'Only the active Google Flow Music MP3 should be present in public/assets/aistudio');
   const iosBgmHash = crypto.createHash('sha256').update(fs.readFileSync('ios/Resources/bgm_menu.mp3')).digest('hex');
   const webBgmHash = crypto.createHash('sha256').update(fs.readFileSync('public/assets/aistudio/Cyber_Menu_Ambient_Beat_91bb735b.mp3')).digest('hex');
   assert.equal(iosBgmHash, webBgmHash, 'iOS bgm_menu.mp3 must match Google Flow Music Cyber_Menu_Ambient_Beat track');
 
-  // Verify .gitignore blocks copyrighted game/mod extensions and vendored packages
+  // Verify .gitignore blocks copyrighted game/mod extensions, vendored packages, and temporary chat uploads
   const gitignore = fs.readFileSync('.gitignore', 'utf8');
-  for (const rule of ['*.xbe', '*.iso', '*.xiso', '*.7z', '*.rar', '*.zip', 'ios/Vendor/', '*.ipa']) {
-    assert.ok(gitignore.includes(rule), `.gitignore must block ${rule}`);
+  for (const rule of ['*.xbe', '*.iso', '*.xiso', '*.7z', '*.rar', '*.zip', 'ios/Vendor/', '*.ipa', 'public/assets/aistudio/*', '!public/assets/aistudio/Cyber_Menu_Ambient_Beat_91bb735b.mp3']) {
+    assert.ok(gitignore.includes(rule), `.gitignore must block/allow ${rule}`);
   }
 
   // Verify in-app credits on both iOS and Web credit hiperema/EdgyiOS, XITRIX/iTorrent, and Google Flow Music
