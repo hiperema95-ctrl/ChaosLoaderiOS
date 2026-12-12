@@ -397,31 +397,45 @@ private enum EdgyIOError: Error, LocalizedError {
 
 @MainActor
 final class ModManagerStore: ObservableObject {
-    static let edgyLogoURL = URL(string: "https://raw.githubusercontent.com/hiperema95-ctrl/edgyios/main/ios/AppIcon.jpg")
+    static let edgyLogoURL = ManagedGameID.edgyios.logoURL
+    static let kronosLogoURL = ManagedGameID.kronosios.logoURL
 
     static let supportedGames: [GamePortInfo] = [
         GamePortInfo(
             id: "edgyios",
+            gameId: .edgyios,
             title: "EdgyiOS",
-            subtitle: "Shadow The Hedgehog Recompiled (iOS)",
+            subtitle: "Shadow The Hedgehog Recompiled · iOS",
             engine: "FoxWorkshop/ShadowRecomp · SA Mod Manager",
             isActive: true,
             gameBananaId: 26416,
-            liveContainerPathHint: "Area Persistente (Feather & LiveContainer)"
+            liveContainerPathHint: "EdgyiOS → ShadowRecomp (Feather & LiveContainer)"
+        ),
+        GamePortInfo(
+            id: "kronosios",
+            gameId: .kronosios,
+            title: "KronosiOS",
+            subtitle: "Sonic '06 Recompiled (MarathonRecomp) · iOS",
+            engine: "sonicnext-dev/MarathonRecomp · Mod Loader",
+            isActive: true,
+            gameBananaId: 23176,
+            liveContainerPathHint: "KronosiOS → MarathonRecomp (Feather & LiveContainer)"
         )
     ]
 
-    // Direct 2-step flow: Game Select -> EdgyiOS Menu (auto persistent area) -> Mods / Catalog
+    // Direct 2-step flow: Game Select (EdgyiOS / KronosiOS) -> Mod Manager / GameBanana Catalog
+    @Published var activeGame: ManagedGameID = .edgyios
     @Published var flowStep: AppFlowStep = .gameSelect
     @Published var gameFolderURL: URL?
     @Published var mods: [InstalledModRecord] = []
 
-    // Real hidden ShadowRecomp codes from FoxWorkshop/ShadowRecomp/ShadowRecomp/user/config_def.h (localized by iPhone region)
-    @Published var codes: [ShadowCodeRecord] = L10n.defaultShadowCodes()
+    // Real engine codes from ShadowRecomp / MarathonRecomp config_def.h (localized by iPhone region)
+    @Published var codes: [ShadowCodeRecord] = L10n.defaultCodes(for: .edgyios)
 
-    // GameBanana Catalog & Real-Time Download/Extraction Progress (ShadowRecomp 26416 only)
+    // GameBanana Catalog & Real-Time Download/Extraction Progress (per active game)
     @Published var catalogMods: [GBModSummary] = []
-    let catalogGameId: Int = 26416
+    var catalogGameIds: [Int] { activeGame.catalogGameIds }
+    var catalogGameId: Int { activeGame.primaryGameBananaId }
     @Published var catalogSort: String = "Generic_MostDownloaded"
     @Published var catalogPage: Int = 1
     @Published var catalogTotalCount: Int = 0
@@ -444,12 +458,12 @@ final class ModManagerStore: ObservableObject {
     private var cancelledItemIds: Set<UUID> = []
 
     init() {
-        connectLocalExportWorkspace(navigateToHub: false)
+        connectLocalExportWorkspace(for: .edgyios, navigateToHub: false)
     }
 
     func refreshLocalizedCodes() {
         let enabledMap = Dictionary(uniqueKeysWithValues: codes.map { ($0.id, $0.enabled) })
-        codes = L10n.defaultShadowCodes().map { item in
+        codes = L10n.defaultCodes(for: activeGame).map { item in
             var copy = item
             copy.enabled = enabledMap[item.id] ?? false
             return copy
@@ -465,8 +479,8 @@ final class ModManagerStore: ObservableObject {
     }
 
     func queueItem(forModId modId: Int) -> DownloadQueueItem? {
-        downloadQueue.first(where: { $0.summary.id == modId && !$0.isFinished })
-            ?? downloadQueue.first(where: { $0.summary.id == modId })
+        downloadQueue.first(where: { $0.targetGame == activeGame && $0.summary.id == modId && !$0.isFinished })
+            ?? downloadQueue.first(where: { $0.targetGame == activeGame && $0.summary.id == modId })
     }
 
     func handleScenePhase(_ phase: ScenePhase) {
@@ -495,20 +509,22 @@ final class ModManagerStore: ObservableObject {
         DownloadLiveActivityManager.shared.sync(queue: downloadQueue, force: force)
     }
 
-    func enqueueGameBananaMod(summary: GBModSummary, file: GBModFile) {
-        if let existing = downloadQueue.first(where: { $0.summary.id == summary.id && $0.file.id == file.id && !$0.isFinished }) {
-            AppDiagnosticLogger.shared.log("QUEUE", "enqueue duplicate mod=\(summary.name) status=\(existing.status.rawValue)")
+    func enqueueGameBananaMod(summary: GBModSummary, file: GBModFile, targetGame: ManagedGameID? = nil) {
+        let destinationGame = targetGame ?? activeGame
+        if let existing = downloadQueue.first(where: { $0.targetGame == destinationGame && $0.summary.id == summary.id && $0.file.id == file.id && !$0.isFinished }) {
+            AppDiagnosticLogger.shared.log("QUEUE", "enqueue duplicate game=\(destinationGame.rawValue) mod=\(summary.name) status=\(existing.status.rawValue)")
             if existing.status == .paused {
                 resumeOrStartDownload(id: existing.id)
             }
             return
         }
 
-        // Remove any previous finished/failed entry for the exact same mod+file before re-queueing
-        downloadQueue.removeAll { $0.summary.id == summary.id && $0.file.id == file.id && $0.isFinished }
+        // Remove any previous finished/failed entry for the exact same game+mod+file before re-queueing
+        downloadQueue.removeAll { $0.targetGame == destinationGame && $0.summary.id == summary.id && $0.file.id == file.id && $0.isFinished }
 
         let newItem = DownloadQueueItem(
             id: UUID(),
+            targetGame: destinationGame,
             summary: summary,
             file: file,
             status: .queued,
@@ -520,7 +536,7 @@ final class ModManagerStore: ObservableObject {
             errorMessage: nil
         )
         downloadQueue.append(newItem)
-        AppDiagnosticLogger.shared.log("QUEUE", "enqueue mod=\(summary.name) file=\(file.filename) size=\(ModIniParser.formatBytes(Int64(file.filesize))) queueCount=\(downloadQueue.count)")
+        AppDiagnosticLogger.shared.log("QUEUE", "enqueue game=\(destinationGame.rawValue) mod=\(summary.name) file=\(file.filename) size=\(ModIniParser.formatBytes(Int64(file.filesize))) queueCount=\(downloadQueue.count)")
         SA1Feedback.move()
         let wasIdle = activeDownloadItemId == nil
         pumpDownloadQueue()
@@ -698,14 +714,21 @@ final class ModManagerStore: ObservableObject {
         }
     }
 
-    /// Automatically activates the persistent local workspace inside SonicModiOS (`Documents/EdgyiOS_Workspace/ShadowRecomp`)
+    func workspaceURL(for game: ManagedGameID) -> URL? {
+        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return nil }
+        return docs.appendingPathComponent(game.workspaceSubpath, isDirectory: true)
+    }
+
+    /// Automatically activates the persistent local workspace inside ChaosLoaderiOS
+    /// (`Documents/EdgyiOS_Workspace/ShadowRecomp` or `Documents/KronosiOS_Workspace/MarathonRecomp`)
     /// which works reliably on both Feather and LiveContainer without folder-picker issues.
-    func connectLocalExportWorkspace(navigateToHub: Bool = true) {
+    func connectLocalExportWorkspace(for game: ManagedGameID? = nil, navigateToHub: Bool = true) {
+        let targetGame = game ?? activeGame
         let fm = FileManager.default
-        guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
-        let workspace = docs.appendingPathComponent("EdgyiOS_Workspace/ShadowRecomp", isDirectory: true)
+        guard let workspace = workspaceURL(for: targetGame) else { return }
         do {
             try fm.createDirectory(at: workspace.appendingPathComponent("mods", isDirectory: true), withIntermediateDirectories: true)
+            activeGame = targetGame
             gameFolderURL = workspace
             scanGameFolder()
             if navigateToHub {
@@ -720,13 +743,30 @@ final class ModManagerStore: ObservableObject {
         }
     }
 
-    func enterEdgyiOSHub() {
-        if gameFolderURL == nil {
-            connectLocalExportWorkspace(navigateToHub: true)
+    func selectGame(_ game: ManagedGameID) {
+        let didSwitch = (activeGame != game)
+        if didSwitch {
+            activeGame = game
+            catalogMods = []
+            catalogPage = 1
+            catalogTotalCount = 0
+            catalogIsComplete = true
+            mods = []
+            codes = L10n.defaultCodes(for: game)
+            pendingDeletedFolders.removeAll()
+            pendingConfigChanges.removeAll()
+            hasUnsavedChanges = false
+            connectLocalExportWorkspace(for: game, navigateToHub: true)
+        } else if gameFolderURL == nil {
+            connectLocalExportWorkspace(for: game, navigateToHub: true)
         } else {
             SA1Feedback.confirm()
             flowStep = .installedMods
         }
+    }
+
+    func enterEdgyiOSHub() {
+        selectGame(.edgyios)
     }
 
     func scanGameFolder(preserveUnsavedEdits: Bool = false) {
@@ -785,12 +825,21 @@ final class ModManagerStore: ObservableObject {
 
                 let allFiles = ModArchiveInstaller.collectRelativeFiles(in: folder)
                 let hasDllFile = allFiles.contains { $0.relativePath.lowercased().hasSuffix(".dll") } || (parsed.dllFile != nil)
+                let hasMarathonAssets = allFiles.contains { file in
+                    let rel = file.relativePath.lowercased()
+                    return rel.hasPrefix("xenon/") || rel.hasPrefix("disk/") || rel.hasPrefix("work/")
+                        || rel.hasSuffix(".arc") || rel.hasSuffix(".xma") || rel.hasSuffix(".wmv")
+                }
                 let hasAssets =
                     (parsed.modId != nil)
                     || lowerItems.contains("game")
+                    || lowerItems.contains("xenon")
+                    || lowerItems.contains("disk")
+                    || lowerItems.contains("work")
                     || lowerItems.contains("replace.ini")
                     || lowerItems.contains("colors.ini")
                     || lowerItems.contains("config.ini")
+                    || hasMarathonAssets
                     || rawIni.lowercased().contains("includedir")
                 let hasSchema = ModConfigSchemaIO.hasConfigSchema(in: folder)
 
@@ -805,7 +854,7 @@ final class ModManagerStore: ObservableObject {
                         name: parsed.name,
                         author: parsed.author,
                         version: parsed.version,
-                        descriptionText: parsed.descriptionText.isEmpty ? L10n.modReadyDefaultDesc : parsed.descriptionText,
+                        descriptionText: parsed.descriptionText.isEmpty ? L10n.modReadyDefaultDesc(for: activeGame) : parsed.descriptionText,
                         category: parsed.category,
                         modId: parsed.modId,
                         enabled: resolvedEnabled,
@@ -927,7 +976,7 @@ final class ModManagerStore: ObservableObject {
                         let bytes = try Data(contentsOf: item.sourceURL, options: .mappedIfSafe)
                         try bytes.write(to: targetFile, options: .atomic)
                     }
-                    try ensureModIniExists(in: dst, fallbackName: srcURL.lastPathComponent, author: "Locale", category: "Mod", gameBananaId: nil)
+                    try ensureModIniExists(in: dst, fallbackName: srcURL.lastPathComponent, author: "Locale", category: "Mod", gameBananaId: nil, targetGame: activeGame)
                     pendingDeletedFolders.remove(folderName)
                 } else {
                     let baseName = srcURL.deletingPathExtension().lastPathComponent
@@ -938,7 +987,7 @@ final class ModManagerStore: ObservableObject {
                         onProgress: { _ in }
                     )
                     let dst = modsDir.appendingPathComponent(result.folderName, isDirectory: true)
-                    try ensureModIniExists(in: dst, fallbackName: baseName, author: "Locale", category: "Mod", gameBananaId: nil)
+                    try ensureModIniExists(in: dst, fallbackName: baseName, author: "Locale", category: "Mod", gameBananaId: nil, targetGame: activeGame)
                     pendingDeletedFolders.remove(result.folderName)
                 }
             }
@@ -953,6 +1002,7 @@ final class ModManagerStore: ObservableObject {
     }
 
     func fetchGameBananaCatalog(search: String = "", page: Int = 1, append: Bool = false) async {
+        let requestedGame = activeGame
         isLoadingCatalog = true
         defer { isLoadingCatalog = false }
 
@@ -965,6 +1015,7 @@ final class ModManagerStore: ObservableObject {
                     var req = URLRequest(url: directURL)
                     req.setValue("ChaosLoaderiOS/1.0 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
                     let (data, _) = try await URLSession.shared.data(for: req)
+                    guard requestedGame == activeGame else { return }
                     if let raw = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                        let name = raw["_sName"] as? String {
                         let submitter = (raw["_aSubmitter"] as? [String: Any])?["_sName"] as? String ?? "Community"
@@ -995,62 +1046,92 @@ final class ModManagerStore: ObservableObject {
             }
         }
 
-        let urlString: String
-        if trimmed.count >= 2, let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
-            urlString = "https://gamebanana.com/apiv11/Util/Search/Results?_sSearchString=\(encoded)&_idGameRow=\(catalogGameId)&_nPage=\(page)&_nPerpage=50&_sModelName=Mod"
+        // Page 1 or search queries all catalog IDs for the active game (e.g. [23176, 6836] for KronosiOS);
+        // subsequent pages paginate the deepest catalog seamlessly.
+        let targetIds: [Int] = (append && page > 1 && requestedGame.catalogGameIds.count > 1)
+            ? [requestedGame.catalogGameIds.last!]
+            : requestedGame.catalogGameIds
+
+        var mergedParsed: [GBModSummary] = []
+        var seenIds = Set<Int>()
+        var combinedTotal = 0
+        var allComplete = true
+        var firstError: Error?
+
+        for gameId in targetIds {
+            let urlString: String
+            if trimmed.count >= 2, let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+                urlString = "https://gamebanana.com/apiv11/Util/Search/Results?_sSearchString=\(encoded)&_idGameRow=\(gameId)&_nPage=\(page)&_nPerpage=50&_sModelName=Mod"
+            } else {
+                urlString = "https://gamebanana.com/apiv11/Mod/Index?_nPage=\(page)&_nPerpage=50&_sSort=\(catalogSort)&_aFilters%5BGeneric_Game%5D=\(gameId)"
+            }
+
+            guard let url = URL(string: urlString) else { continue }
+            do {
+                var request = URLRequest(url: url)
+                request.setValue("ChaosLoaderiOS/1.0 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
+                let (data, _) = try await URLSession.shared.data(for: request)
+                guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let records = json["_aRecords"] as? [[String: Any]] else {
+                    continue
+                }
+
+                for rec in records {
+                    let model = (rec["_sModelName"] as? String) ?? "Mod"
+                    guard model == "Mod" || model == "Sound" else { continue }
+                    guard let id = rec["_idRow"] as? Int, let name = rec["_sName"] as? String else { continue }
+                    guard !seenIds.contains(id) else { continue }
+                    seenIds.insert(id)
+
+                    let submitter = (rec["_aSubmitter"] as? [String: Any])?["_sName"] as? String ?? "Community"
+                    let category = (rec["_aRootCategory"] as? [String: Any])?["_sName"] as? String ?? "Mod"
+                    let likes = (rec["_nLikeCount"] as? Int) ?? 0
+                    let profileUrl = (rec["_sProfileUrl"] as? String) ?? "https://gamebanana.com/mods/\(id)"
+                    let thumb = Self.extractPreviewImages(from: rec).first
+
+                    mergedParsed.append(
+                        GBModSummary(
+                            id: id,
+                            modelName: model,
+                            name: name,
+                            author: submitter,
+                            category: category,
+                            likes: likes,
+                            thumbnailUrl: thumb,
+                            profileUrl: profileUrl
+                        )
+                    )
+                }
+
+                if let meta = json["_aMetadata"] as? [String: Any] {
+                    combinedTotal += (meta["_nRecordCount"] as? Int) ?? records.count
+                    if ((meta["_bIsComplete"] as? Bool) ?? true) == false {
+                        allComplete = false
+                    }
+                } else {
+                    combinedTotal += records.count
+                }
+            } catch {
+                if firstError == nil { firstError = error }
+            }
+        }
+
+        guard requestedGame == activeGame else { return }
+
+        if mergedParsed.isEmpty, let err = firstError, !append {
+            lastErrorAlert = "Errore connessione GameBanana: \(err.localizedDescription)"
+            return
+        }
+
+        if append {
+            let existingIds = Set(catalogMods.map(\.id))
+            catalogMods.append(contentsOf: mergedParsed.filter { !existingIds.contains($0.id) })
         } else {
-            urlString = "https://gamebanana.com/apiv11/Mod/Index?_nPage=\(page)&_nPerpage=50&_sSort=\(catalogSort)&_aFilters%5BGeneric_Game%5D=\(catalogGameId)"
+            catalogMods = mergedParsed
         }
-
-        guard let url = URL(string: urlString) else { return }
-        do {
-            var request = URLRequest(url: url)
-            request.setValue("ChaosLoaderiOS/1.0 (+EdgyiOS)", forHTTPHeaderField: "User-Agent")
-            let (data, _) = try await URLSession.shared.data(for: request)
-            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let records = json["_aRecords"] as? [[String: Any]] else {
-                return
-            }
-
-            let parsed: [GBModSummary] = records.compactMap { rec -> GBModSummary? in
-                let model = (rec["_sModelName"] as? String) ?? "Mod"
-                guard model == "Mod" || model == "Sound" else { return nil }
-                guard let id = rec["_idRow"] as? Int, let name = rec["_sName"] as? String else { return nil }
-                let submitter = (rec["_aSubmitter"] as? [String: Any])?["_sName"] as? String ?? "Community"
-                let category = (rec["_aRootCategory"] as? [String: Any])?["_sName"] as? String ?? "Mod"
-                let likes = (rec["_nLikeCount"] as? Int) ?? 0
-                let profileUrl = (rec["_sProfileUrl"] as? String) ?? "https://gamebanana.com/mods/\(id)"
-                let thumb = Self.extractPreviewImages(from: rec).first
-
-                return GBModSummary(
-                    id: id,
-                    modelName: model,
-                    name: name,
-                    author: submitter,
-                    category: category,
-                    likes: likes,
-                    thumbnailUrl: thumb,
-                    profileUrl: profileUrl
-                )
-            }
-
-            if append {
-                let existingIds = Set(catalogMods.map(\.id))
-                catalogMods.append(contentsOf: parsed.filter { !existingIds.contains($0.id) })
-            } else {
-                catalogMods = parsed
-            }
-            catalogPage = page
-            if let meta = json["_aMetadata"] as? [String: Any] {
-                catalogTotalCount = (meta["_nRecordCount"] as? Int) ?? catalogMods.count
-                catalogIsComplete = (meta["_bIsComplete"] as? Bool) ?? true
-            } else {
-                catalogTotalCount = catalogMods.count
-                catalogIsComplete = true
-            }
-        } catch {
-            lastErrorAlert = "Errore connessione GameBanana: \(error.localizedDescription)"
-        }
+        catalogPage = page
+        catalogTotalCount = max(combinedTotal, catalogMods.count)
+        catalogIsComplete = allComplete
     }
 
     private static func extractPreviewImages(from raw: [String: Any]) -> [String] {
@@ -1133,7 +1214,7 @@ final class ModManagerStore: ObservableObject {
             }
             return GBModDetail(
                 summary: summary,
-                descriptionText: cleanDesc.isEmpty ? L10n.modReadyDefaultDesc : cleanDesc,
+                descriptionText: cleanDesc.isEmpty ? L10n.modReadyDefaultDesc(for: activeGame) : cleanDesc,
                 screenshots: screenshots,
                 files: files
             )
@@ -1154,18 +1235,22 @@ final class ModManagerStore: ObservableObject {
     }
 
     private func runDownloadItem(id: UUID) async {
-        if gameFolderURL == nil {
-            connectLocalExportWorkspace(navigateToHub: false)
-        }
-        guard let root = gameFolderURL,
-              let startIdx = downloadQueue.firstIndex(where: { $0.id == id }) else {
+        guard let startIdx = downloadQueue.firstIndex(where: { $0.id == id }) else {
             if activeDownloadItemId == id { activeDownloadItemId = nil }
             pumpDownloadQueue()
             return
         }
 
+        let targetGame = downloadQueue[startIdx].targetGame
         let summary = downloadQueue[startIdx].summary
         let file = downloadQueue[startIdx].file
+
+        guard let root = workspaceURL(for: targetGame) else {
+            if activeDownloadItemId == id { activeDownloadItemId = nil }
+            pumpDownloadQueue()
+            return
+        }
+        try? FileManager.default.createDirectory(at: root.appendingPathComponent("mods", isDirectory: true), withIntermediateDirectories: true)
 
         guard let dlURL = URL(string: file.downloadUrl) else {
             downloadQueue[startIdx].status = .failed
@@ -1270,17 +1355,20 @@ final class ModManagerStore: ObservableObject {
                 fallbackName: summary.name,
                 author: summary.author,
                 category: summary.category,
-                gameBananaId: summary.id
+                gameBananaId: summary.id,
+                targetGame: targetGame
             )
 
-            pendingDeletedFolders.remove(archiveResult.folderName)
-            scanGameFolder(preserveUnsavedEdits: true)
-            if let idx = mods.firstIndex(where: { $0.folderName == archiveResult.folderName }) {
-                mods[idx].enabled = true
+            if activeGame == targetGame {
+                pendingDeletedFolders.remove(archiveResult.folderName)
+                scanGameFolder(preserveUnsavedEdits: true)
+                if let idx = mods.firstIndex(where: { $0.folderName == archiveResult.folderName }) {
+                    mods[idx].enabled = true
+                }
+                hasUnsavedChanges = true
             }
-            hasUnsavedChanges = true
             SA1Feedback.confirm()
-            AppDiagnosticLogger.shared.log("QUEUE", "completed mod=\(summary.name) folder=\(archiveResult.folderName) files=\(archiveResult.copiedFiles)")
+            AppDiagnosticLogger.shared.log("QUEUE", "completed game=\(targetGame.rawValue) mod=\(summary.name) folder=\(archiveResult.folderName) files=\(archiveResult.copiedFiles)")
 
             if let idx = downloadQueue.firstIndex(where: { $0.id == id }) {
                 downloadQueue[idx].status = .completed
@@ -1333,11 +1421,11 @@ final class ModManagerStore: ObservableObject {
         pumpDownloadQueue()
     }
 
-    /// Handles `shthrmm:` 1-Click Install URLs launched from Safari on GameBanana
-    /// (e.g. `shthrmm:https://gamebanana.com/mmdl/1900841,gb_itemtype:Mod,gb_itemid:741459`).
-    /// Always enqueues into the multi-download queue even if another download is already running!
+    /// Handles `shthrmm:` (EdgyiOS), `sonic06mm:` and `hedgemm:` (KronosiOS) 1-Click Install URLs launched from Safari on GameBanana.
+    /// Switches to the target game workspace and enqueues into the multi-download queue even if another download is already running.
     func handleIncomingOneClickURL(_ url: URL) {
-        guard url.scheme?.lowercased() == "shthrmm" else { return }
+        let supportedSchemes = ["shthrmm", "sonic06mm", "hedgemm"]
+        guard let scheme = url.scheme?.lowercased(), supportedSchemes.contains(scheme) else { return }
 
         guard let parsed = OneClickInstallParser.parse(url.absoluteString) else {
             AppDiagnosticLogger.shared.log("ONECLICK", "invalid URL rejected")
@@ -1345,14 +1433,10 @@ final class ModManagerStore: ObservableObject {
             lastErrorAlert = L10n.oneClickInvalidLink
             return
         }
-        AppDiagnosticLogger.shared.log("ONECLICK", "received itemType=\(parsed.itemType) itemId=\(parsed.itemId ?? -1) fileId=\(parsed.fileId ?? -1)")
+        AppDiagnosticLogger.shared.log("ONECLICK", "received game=\(parsed.targetGame.rawValue) itemType=\(parsed.itemType) itemId=\(parsed.itemId ?? -1) fileId=\(parsed.fileId ?? -1)")
 
-        if gameFolderURL == nil {
-            connectLocalExportWorkspace(navigateToHub: false)
-        }
-        flowStep = .installedMods
+        selectGame(parsed.targetGame)
 
-        SA1Feedback.confirm()
         Task {
             await processOneClickInstall(parsed)
         }
@@ -1441,23 +1525,23 @@ final class ModManagerStore: ObservableObject {
             }
         }
 
-        enqueueGameBananaMod(summary: resolvedSummary, file: resolvedFile)
+        enqueueGameBananaMod(summary: resolvedSummary, file: resolvedFile, targetGame: link.targetGame)
     }
 
-    private func ensureModIniExists(in folder: URL, fallbackName: String, author: String, category: String, gameBananaId: Int?) throws {
+    private func ensureModIniExists(in folder: URL, fallbackName: String, author: String, category: String, gameBananaId: Int?, targetGame: ManagedGameID = .edgyios) throws {
         let fm = FileManager.default
         let items = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
         let hasExistingIni = items.contains { $0.lowercased() == "mod.ini" }
-        // NEVER overwrite a real extracted mod.ini (preserves ModID=shthr.reloaded, IncludeDir0, etc.)
+        // NEVER overwrite a real extracted mod.ini (preserves ModID=shthr.reloaded, IncludeDir0, [Desc] Title=, etc.)
         if !hasExistingIni {
             let iniURL = folder.appendingPathComponent("mod.ini")
             let text = ModIniParser.serialize(
                 name: fallbackName,
                 author: author,
                 version: "1.0",
-                descriptionText: "Installata tramite ChaosLoaderiOS per EdgyiOS.",
+                descriptionText: "Installata tramite ChaosLoaderiOS per \(targetGame.title).",
                 category: category,
-                modId: gameBananaId == 741459 ? "shthr.reloaded" : nil,
+                modId: (targetGame == .edgyios && gameBananaId == 741459) ? "shthr.reloaded" : nil,
                 gameBananaId: gameBananaId
             )
             try text.write(to: iniURL, atomically: true, encoding: .utf8)
@@ -1465,8 +1549,8 @@ final class ModManagerStore: ObservableObject {
     }
 
     /// Commits staged deletions & mod config changes (`config.ini` + `mod.ini` IncludeDir sync),
-    /// writes ShadowRecomp profiles (`profiles.json`, `Default.json`, `ModsConfig.toml`) inside the persistent workspace,
-    /// verifies files on disk, and prompts the user to export `mods/` into EdgyiOS -> ShadowRecomp.
+    /// writes ShadowRecomp / MarathonRecomp profiles (`profiles.json`, `Default.json`, `ModsConfig.toml`) inside the active workspace,
+    /// verifies files on disk, and prompts the user to export `mods/` into EdgyiOS or KronosiOS.
     func saveChanges() {
         if gameFolderURL == nil {
             connectLocalExportWorkspace(navigateToHub: false)
@@ -1544,7 +1628,7 @@ final class ModManagerStore: ObservableObject {
             hasUnsavedChanges = false
             SA1Feedback.save()
 
-            lastSaveSummary = L10n.saveSummary(mods: enabledMods.count, codes: enabledCodes.count)
+            lastSaveSummary = L10n.saveSummary(mods: enabledMods.count, codes: enabledCodes.count, game: activeGame)
             showSaveConfirmation = true
         } catch {
             SA1Feedback.error()
@@ -1553,7 +1637,7 @@ final class ModManagerStore: ObservableObject {
     }
 
     /// Exports the complete ready-to-play `mods/` folder directly via UIKit's root presenter (`forExporting:asCopy:true`)
-    /// so the user can save it into `Su iPhone -> EdgyiOS -> ShadowRecomp` in 1 tap on BOTH Feather and LiveContainer.
+    /// so the user can save it into `Su iPhone -> EdgyiOS -> ShadowRecomp` or `KronosiOS -> MarathonRecomp` in 1 tap.
     func exportModsFolderNow() {
         if gameFolderURL == nil {
             connectLocalExportWorkspace(navigateToHub: false)

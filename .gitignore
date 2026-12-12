@@ -19,6 +19,7 @@ Payload/
 
 # Never commit copyrighted game data or third-party mod archives
 *.xbe
+*.xex
 *.iso
 *.xiso
 *.afs
@@ -26,14 +27,16 @@ Payload/
 *.txd
 *.adx
 *.sfd
+*.arc
+*.xma
+*.wmv
 *.7z
 *.rar
 *.zip
 *.dll
 private/
 
-# Exclude temporary chat uploads/screenshots while keeping active Google Flow Music BGM
+# Exclude temporary chat uploads/screenshots (active Google Flow Music BGM lives at public/assets/bgm_menu.mp3)
 public/assets/aistudio/*
-!public/assets/aistudio/Cyber_Menu_Ambient_Beat_91bb735b.mp3
 
 

@@ -1,4 +1,4 @@
-export type GameId = 'edgyios';
+export type GameId = 'edgyios' | 'kronosios';
 
 export type AppFlowStep = 'game-select' | 'mods' | 'catalog';
 
@@ -13,10 +13,14 @@ export interface GameProfile {
   upstreamUrl: string;
   status: 'active' | 'coming-soon';
   gameBananaId: number;
+  gameBananaCatalogIds: number[];
   gameBananaAltId?: number;
   coverImage: string;
+  coverImageFallback: string;
   accentColor: string;
   defaultFolderName: string;
+  exportZipName: string;
+  oneClickSchemes: string[];
   liveContainerHint: string;
   sentinelFiles: string[];
   modLoaderFormat: 'sa-mod-manager' | 'hedgemodmanager';

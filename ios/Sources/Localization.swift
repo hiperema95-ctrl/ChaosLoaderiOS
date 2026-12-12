@@ -216,8 +216,23 @@ enum L10n {
     static var savedAlertTitle: String {
         pick(it: "Modifiche salvate", en: "Changes Saved", es: "Cambios guardados", fr: "Modifications enregistrées", de: "Änderungen gespeichert", pt: "Alterações salvas", ja: "変更を保存しました")
     }
+    static func exportToGame(_ game: ManagedGameID) -> String {
+        let name = game.title
+        return pick(
+            it: "Esporta in \(name)",
+            en: "Export to \(name)",
+            es: "Exportar a \(name)",
+            fr: "Exporter vers \(name)",
+            de: "Nach \(name) exportieren",
+            pt: "Exportar para \(name)",
+            ja: "\(name)へ書き出す",
+            zh: "导出至 \(name)",
+            ko: "\(name)(으)로 내보내기",
+            ru: "Экспорт в \(name)"
+        )
+    }
     static var exportToEdgyiOS: String {
-        pick(it: "Esporta in EdgyiOS", en: "Export to EdgyiOS", es: "Exportar a EdgyiOS", fr: "Exporter vers EdgyiOS", de: "Nach EdgyiOS exportieren", pt: "Exportar para EdgyiOS", ja: "EdgyiOSへ書き出す")
+        exportToGame(.edgyios)
     }
     static var exportModsFolderBtn: String {
         pick(it: "Esporta cartella mods/ in EdgyiOS", en: "Export mods/ folder to EdgyiOS", es: "Exportar carpeta mods/ a EdgyiOS", fr: "Exporter le dossier mods/ vers EdgyiOS", de: "Ordner mods/ nach EdgyiOS exportieren", pt: "Exportar pasta mods/ para EdgyiOS", ja: "mods/フォルダをEdgyiOSへ書き出す")
@@ -467,16 +482,23 @@ enum L10n {
     static var downloadAndInstallBtn: String {
         pick(it: "Scarica e Installa", en: "Download & Install", es: "Descargar e Instalar", fr: "Télécharger & Installer", de: "Herunterladen & Installieren", pt: "Baixar e Instalar", ja: "ダウンロード＆導入")
     }
-    static var readySaveExportBanner: String {
-        pick(
-            it: "Pronta! Premi SALVA ed esporta in EdgyiOS.",
-            en: "Ready! Tap SAVE and export to EdgyiOS.",
-            es: "¡Listo! Pulsa GUARDAR y exporta a EdgyiOS.",
-            fr: "Prêt ! Touchez SAUVER puis exportez vers EdgyiOS.",
-            de: "Fertig! Tippe auf SPEICHERN und exportiere nach EdgyiOS.",
-            pt: "Pronto! Toque em SALVAR e exporte para o EdgyiOS.",
-            ja: "完了！保存を押してEdgyiOSへ書き出してください。"
+    static func readySaveExportBanner(for game: ManagedGameID) -> String {
+        let name = game.title
+        return pick(
+            it: "Pronta! Premi SALVA ed esporta in \(name).",
+            en: "Ready! Tap SAVE and export to \(name).",
+            es: "¡Listo! Pulsa GUARDAR y exporta a \(name).",
+            fr: "Prêt ! Touchez SAUVER puis exportez vers \(name).",
+            de: "Fertig! Tippe auf SPEICHERN und exportiere nach \(name).",
+            pt: "Pronto! Toque em SALVAR e exporte para \(name).",
+            ja: "完了！保存を押して\(name)へ書き出してください。",
+            zh: "就绪！点击保存并导出到 \(name)。",
+            ko: "준비 완료! 저장을 눌러 \(name)(으)로 내보내세요.",
+            ru: "Готово! Нажмите СОХРАНИТЬ и экспортируйте в \(name)."
         )
+    }
+    static var readySaveExportBanner: String {
+        readySaveExportBanner(for: .edgyios)
     }
 
     // MARK: - Download Phases & Store Messages
@@ -503,19 +525,39 @@ enum L10n {
             ja: "完了 (\(fileCount) ファイル)"
         )
     }
-    static func saveSummary(mods: Int, codes: Int) -> String {
-        pick(
-            it: "Pacchetto mods/ pronto (\(mods) mod attive, \(codes) codici).\n\nTocca \"Esporta in EdgyiOS\" e salva dentro:\nSu iPhone → EdgyiOS → ShadowRecomp\n(se chiede di sostituire \"mods\", accetta).",
-            en: "mods/ package ready (\(mods) active mods, \(codes) codes).\n\nTap \"Export to EdgyiOS\" and save inside:\nOn My iPhone → EdgyiOS → ShadowRecomp\n(accept if asked to replace \"mods\").",
-            es: "Paquete mods/ listo (\(mods) mods activos, \(codes) códigos).\n\nToca \"Exportar a EdgyiOS\" y guarda en:\nEn mi iPhone → EdgyiOS → ShadowRecomp\n(acepta si pide reemplazar \"mods\").",
-            fr: "Paquet mods/ prêt (\(mods) mods actifs, \(codes) codes).\n\nTouchez « Exporter vers EdgyiOS » et enregistrez dans :\nSur mon iPhone → EdgyiOS → ShadowRecomp\n(acceptez de remplacer « mods »).",
-            de: "mods/-Paket bereit (\(mods) aktive Mods, \(codes) Codes).\n\nTippe auf „Nach EdgyiOS exportieren“ und speichere in:\nAuf meinem iPhone → EdgyiOS → ShadowRecomp\n(Ersetzen von „mods“ bestätigen).",
-            pt: "Pacote mods/ pronto (\(mods) mods ativos, \(codes) códigos).\n\nToque em \"Exportar para EdgyiOS\" e salve em:\nNo Meu iPhone → EdgyiOS → ShadowRecomp\n(aceite se pedir para substituir \"mods\").",
-            ja: "mods/パッケージ準備完了（MOD \(mods)件・コード \(codes)件）。\n\n「EdgyiOSへ書き出す」をタップして保存先を選択:\nこのiPhone内 → EdgyiOS → ShadowRecomp\n（「mods」の置き換えを求められたら許可）。"
+    static func saveSummary(mods: Int, codes: Int, game: ManagedGameID = .edgyios) -> String {
+        let name = game.title
+        let path = game.exportFolderPath
+        return pick(
+            it: "Pacchetto mods/ pronto (\(mods) mod attive, \(codes) codici).\n\nTocca \"Esporta in \(name)\" e salva dentro:\nSu iPhone → \(path)\n(se chiede di sostituire \"mods\", accetta).",
+            en: "mods/ package ready (\(mods) active mods, \(codes) codes).\n\nTap \"Export to \(name)\" and save inside:\nOn My iPhone → \(path)\n(accept if asked to replace \"mods\").",
+            es: "Paquete mods/ listo (\(mods) mods activos, \(codes) códigos).\n\nToca \"Exportar a \(name)\" y guarda en:\nEn mi iPhone → \(path)\n(acepta si pide reemplazar \"mods\").",
+            fr: "Paquet mods/ prêt (\(mods) mods actifs, \(codes) codes).\n\nTouchez « Exporter vers \(name) » et enregistrez dans :\nSur mon iPhone → \(path)\n(acceptez de remplacer « mods »).",
+            de: "mods/-Paket bereit (\(mods) aktive Mods, \(codes) Codes).\n\nTippe auf „Nach \(name) exportieren“ und speichere in:\nAuf meinem iPhone → \(path)\n(Ersetzen von „mods“ bestätigen).",
+            pt: "Pacote mods/ pronto (\(mods) mods ativos, \(codes) códigos).\n\nToque em \"Exportar para \(name)\" e salve em:\nNo Meu iPhone → \(path)\n(aceite se pedir para substituir \"mods\").",
+            ja: "mods/パッケージ準備完了（MOD \(mods)件・コード \(codes)件）。\n\n「\(name)へ書き出す」をタップして保存先を選択:\nこのiPhone内 → \(path)\n（「mods」の置き換えを求められたら許可）。",
+            zh: "mods/ 包已就绪（\(mods) 个已启用 Mod，\(codes) 个作弊码）。\n\n点击“导出至 \(name)”并保存到：\n我的 iPhone → \(path)\n（如提示替换“mods”，请确认）。",
+            ko: "mods/ 패키지 준비 완료 (활성 모드 \(mods)개, 코드 \(codes)개).\n\n\"\(name)(으)로 내보내기\"를 눌러 다음 위치에 저장하세요:\n나의 iPhone → \(path)\n(\"mods\" 덮어쓰기 안내가 나오면 허용).",
+            ru: "Пакет mods/ готов (активных модов: \(mods), кодов: \(codes)).\n\nНажмите «Экспорт в \(name)» и сохраните в:\nНа iPhone → \(path)\n(подтвердите замену «mods» при запросе)."
+        )
+    }
+    static func modReadyDefaultDesc(for game: ManagedGameID) -> String {
+        let name = game.title
+        return pick(
+            it: "Mod pronta per \(name).",
+            en: "Mod ready for \(name).",
+            es: "Mod listo para \(name).",
+            fr: "Mod prêt pour \(name).",
+            de: "Mod bereit für \(name).",
+            pt: "Mod pronto para \(name).",
+            ja: "\(name)用MOD。",
+            zh: "适用于 \(name) 的 Mod。",
+            ko: "\(name)용 모드.",
+            ru: "Мод готов для \(name)."
         )
     }
     static var modReadyDefaultDesc: String {
-        pick(it: "Mod pronta per EdgyiOS.", en: "Mod ready for EdgyiOS.", es: "Mod listo para EdgyiOS.", fr: "Mod prêt pour EdgyiOS.", de: "Mod bereit für EdgyiOS.", pt: "Mod pronto para EdgyiOS.", ja: "EdgyiOS用MOD。")
+        modReadyDefaultDesc(for: .edgyios)
     }
     static var detailsUnavailable: String {
         pick(it: "Dettagli non disponibili.", en: "Details unavailable.", es: "Detalles no disponibles.", fr: "Détails indisponibles.", de: "Details nicht verfügbar.", pt: "Detalhes indisponíveis.", ja: "詳細を取得できませんでした。")
@@ -812,16 +854,16 @@ enum L10n {
     }
     static var creditsHowBuiltBody: String {
         pick(
-            it: "ChaosLoaderiOS è un'app iOS nativa scritta in SwiftUI e Swift 5.9, generata con XcodeGen e compilata tramite GitHub Actions per l'installazione con Feather e LiveContainer. Integra download in background (URLSession), Dynamic Island tramite ActivityKit/WidgetKit, supporto 1-Click GameBanana (shthrmm:) e configurazione nativa configschema.xml.",
-            en: "ChaosLoaderiOS is a native iOS app written in SwiftUI & Swift 5.9, generated with XcodeGen and built via GitHub Actions for Feather and LiveContainer. It integrates background URLSession downloads, Dynamic Island Live Activities via ActivityKit/WidgetKit, GameBanana 1-Click (shthrmm:) links, and native configschema.xml editing.",
-            es: "ChaosLoaderiOS es una app nativa de iOS escrita en SwiftUI y Swift 5.9, compilada mediante XcodeGen y GitHub Actions para Feather y LiveContainer. Incluye descargas en segundo plano, Dynamic Island con ActivityKit/WidgetKit, soporte 1-Click de GameBanana (shthrmm:) y editor nativo configschema.xml.",
-            fr: "ChaosLoaderiOS est une application iOS native en SwiftUI et Swift 5.9, générée avec XcodeGen et compilée via GitHub Actions pour Feather et LiveContainer. Elle intègre les téléchargements en arrière-plan, Dynamic Island via ActivityKit/WidgetKit, le protocole 1-Click GameBanana (shthrmm:) et l'éditeur configschema.xml.",
-            de: "ChaosLoaderiOS ist eine native iOS-App in SwiftUI & Swift 5.9, erstellt mit XcodeGen und GitHub Actions für Feather und LiveContainer. Sie unterstützt Hintergrund-Downloads, Dynamic Island über ActivityKit/WidgetKit, GameBanana 1-Click (shthrmm:) und configschema.xml.",
-            pt: "ChaosLoaderiOS é um app iOS nativo em SwiftUI e Swift 5.9, compilado com XcodeGen e GitHub Actions para Feather e LiveContainer. Inclui downloads em segundo plano, Dynamic Island via ActivityKit/WidgetKit, 1-Click do GameBanana (shthrmm:) e editor configschema.xml.",
-            ja: "ChaosLoaderiOS は SwiftUI と Swift 5.9 で開発され、XcodeGen と GitHub Actions でビルドされたネイティブ iOS アプリです。バックグラウンドダウンロード、Dynamic Island、GameBanana 1-Click (shthrmm:)、configschema.xml 設定に対応しています。",
-            zh: "ChaosLoaderiOS 是使用 SwiftUI 和 Swift 5.9 开发的原生 iOS 应用，通过 XcodeGen 与 GitHub Actions 构建，支持后台下载、灵动岛实时活动、GameBanana 一键安装 (shthrmm:) 以及原生 configschema.xml 配置。",
-            ko: "ChaosLoaderiOS는 SwiftUI와 Swift 5.9로 제작된 네이티브 iOS 앱으로, XcodeGen과 GitHub Actions로 빌드됩니다. 백그라운드 다운로드, Dynamic Island, GameBanana 1-Click(shthrmm:), configschema.xml 설정을 지원합니다.",
-            ru: "ChaosLoaderiOS — нативное iOS-приложение на SwiftUI и Swift 5.9, собранное через XcodeGen и GitHub Actions для Feather и LiveContainer. Поддерживает фоновую загрузку, Dynamic Island, ссылки 1-Click GameBanana (shthrmm:) и редактор configschema.xml."
+            it: "ChaosLoaderiOS è un'app iOS nativa scritta in SwiftUI e Swift 5.9, generata con XcodeGen e compilata tramite GitHub Actions per l'installazione con Feather e LiveContainer. Gestisce mod e cheat per EdgyiOS (ShadowRecomp) e KronosiOS (MarathonRecomp) con download in background (URLSession), Dynamic Island (ActivityKit/WidgetKit), 1-Click GameBanana (shthrmm:, sonic06mm:, hedgemm:) ed editor nativo configschema.xml.",
+            en: "ChaosLoaderiOS is a native iOS app written in SwiftUI & Swift 5.9, generated with XcodeGen and built via GitHub Actions for Feather and LiveContainer. It manages mods and cheats for EdgyiOS (ShadowRecomp) and KronosiOS (MarathonRecomp) with background URLSession downloads, Dynamic Island Live Activities (ActivityKit/WidgetKit), GameBanana 1-Click (shthrmm:, sonic06mm:, hedgemm:), and native configschema.xml editing.",
+            es: "ChaosLoaderiOS es una app nativa de iOS en SwiftUI y Swift 5.9, compilada con XcodeGen y GitHub Actions para Feather y LiveContainer. Gestiona mods y trucos para EdgyiOS (ShadowRecomp) y KronosiOS (MarathonRecomp) con descargas en segundo plano, Dynamic Island, 1-Click de GameBanana (shthrmm:, sonic06mm:, hedgemm:) y editor configschema.xml.",
+            fr: "ChaosLoaderiOS est une app iOS native en SwiftUI et Swift 5.9, générée avec XcodeGen et compilée via GitHub Actions pour Feather et LiveContainer. Elle gère les mods et codes pour EdgyiOS (ShadowRecomp) et KronosiOS (MarathonRecomp) avec téléchargements en arrière-plan, Dynamic Island, 1-Click GameBanana (shthrmm:, sonic06mm:, hedgemm:) et éditeur configschema.xml.",
+            de: "ChaosLoaderiOS ist eine native iOS-App in SwiftUI & Swift 5.9, erstellt mit XcodeGen und GitHub Actions für Feather und LiveContainer. Sie verwaltet Mods & Cheats für EdgyiOS (ShadowRecomp) und KronosiOS (MarathonRecomp) mit Hintergrund-Downloads, Dynamic Island, GameBanana 1-Click (shthrmm:, sonic06mm:, hedgemm:) und configschema.xml.",
+            pt: "ChaosLoaderiOS é um app iOS nativo em SwiftUI e Swift 5.9, compilado com XcodeGen e GitHub Actions para Feather e LiveContainer. Gerencia mods e cheats para EdgyiOS (ShadowRecomp) e KronosiOS (MarathonRecomp) com downloads em segundo plano, Dynamic Island, 1-Click GameBanana (shthrmm:, sonic06mm:, hedgemm:) e editor configschema.xml.",
+            ja: "ChaosLoaderiOS は SwiftUI と Swift 5.9 で開発されたネイティブ iOS アプリです。EdgyiOS (ShadowRecomp) と KronosiOS (MarathonRecomp) のMOD・チート管理、バックグラウンドダウンロード、Dynamic Island、GameBanana 1-Click (shthrmm: / sonic06mm: / hedgemm:)、configschema.xml 設定に対応しています。",
+            zh: "ChaosLoaderiOS 是使用 SwiftUI 与 Swift 5.9 开发的原生 iOS 应用，支持管理 EdgyiOS (ShadowRecomp) 与 KronosiOS (MarathonRecomp) 的 Mod 与作弊码，并集成后台下载、灵动岛实时活动、GameBanana 一键安装 (shthrmm:、sonic06mm:、hedgemm:) 与原生 configschema.xml 配置。",
+            ko: "ChaosLoaderiOS는 SwiftUI와 Swift 5.9로 제작된 네이티브 iOS 앱으로, EdgyiOS(ShadowRecomp)와 KronosiOS(MarathonRecomp)의 모드 및 치트 관리, 백그라운드 다운로드, Dynamic Island, GameBanana 1-Click(shthrmm:, sonic06mm:, hedgemm:), configschema.xml 설정을 지원합니다.",
+            ru: "ChaosLoaderiOS — нативное iOS-приложение на SwiftUI и Swift 5.9 для управления модами и читами EdgyiOS (ShadowRecomp) и KronosiOS (MarathonRecomp) с фоновой загрузкой, Dynamic Island, ссылками 1-Click GameBanana (shthrmm:, sonic06mm:, hedgemm:) и редактором configschema.xml."
         )
     }
     static var creditsReposTitle: String {
@@ -852,6 +894,20 @@ enum L10n {
             ru: "Нативный iOS-порт Shadow The Hedgehog от hiperema (основное приложение для ChaosLoaderiOS)"
         )
     }
+    static var creditsRepoKronosiOS: String {
+        pick(
+            it: "Port nativo iOS di Sonic '06 (MarathonRecomp) creato da hiperema con bridge mod ChaosLoaderiOS",
+            en: "Native iOS port of Sonic '06 (MarathonRecomp) created by hiperema with ChaosLoaderiOS mod bridge",
+            es: "Port nativo de iOS de Sonic '06 (MarathonRecomp) creado por hiperema con soporte ChaosLoaderiOS",
+            fr: "Portage iOS natif de Sonic '06 (MarathonRecomp) créé par hiperema avec pont ChaosLoaderiOS",
+            de: "Nativer iOS-Port von Sonic '06 (MarathonRecomp) von hiperema mit ChaosLoaderiOS-Bridge",
+            pt: "Port nativo de iOS de Sonic '06 (MarathonRecomp) criado por hiperema com suporte ChaosLoaderiOS",
+            ja: "hiperema 制作の Sonic '06 (MarathonRecomp) ネイティブ iOS ポート（ChaosLoaderiOS 連携対応）",
+            zh: "由 hiperema 打造的 Sonic '06 (MarathonRecomp) 原生 iOS 移植版（支持 ChaosLoaderiOS）",
+            ko: "hiperema가 제작한 Sonic '06 (MarathonRecomp) 네이티브 iOS 포트 (ChaosLoaderiOS 연동)",
+            ru: "Нативный iOS-порт Sonic '06 (MarathonRecomp) от hiperema с поддержкой ChaosLoaderiOS"
+        )
+    }
     static var creditsRepoShadowRecomp: String {
         pick(
             it: "Motore EdgyiOS e formato profili ShadowRecomp (profiles.json, Default.json, ModsConfig.toml)",
@@ -866,18 +922,32 @@ enum L10n {
             ru: "Движок EdgyiOS и формат профилей ShadowRecomp (profiles.json, Default.json, ModsConfig.toml)"
         )
     }
+    static var creditsRepoMarathonRecomp: String {
+        pick(
+            it: "Motore KronosiOS (Sonic '06 Recompiled), mod loader e codici nativi MarathonRecomp",
+            en: "KronosiOS engine (Sonic '06 Recompiled), mod loader & native MarathonRecomp codes",
+            es: "Motor KronosiOS (Sonic '06 Recompiled), mod loader y códigos nativos MarathonRecomp",
+            fr: "Moteur KronosiOS (Sonic '06 Recompiled), mod loader et codes natifs MarathonRecomp",
+            de: "KronosiOS-Engine (Sonic '06 Recompiled), Mod-Loader & native MarathonRecomp-Codes",
+            pt: "Motor KronosiOS (Sonic '06 Recompiled), mod loader e códigos nativos MarathonRecomp",
+            ja: "KronosiOS エンジン (Sonic '06 Recompiled)・Modローダー・MarathonRecomp ネイティブコード",
+            zh: "KronosiOS 引擎 (Sonic '06 Recompiled)、Mod 加载器与原生 MarathonRecomp 代码",
+            ko: "KronosiOS 엔진 (Sonic '06 Recompiled), 모드 로더 및 네이티브 MarathonRecomp 코드",
+            ru: "Движок KronosiOS (Sonic '06 Recompiled), загрузчик модов и нативные коды MarathonRecomp"
+        )
+    }
     static var creditsRepoSAModManager: String {
         pick(
-            it: "Standard mod.ini, configschema.xml, config.ini e protocollo 1-Click shthrmm:",
-            en: "mod.ini, configschema.xml, config.ini standard & shthrmm: 1-Click protocol",
-            es: "Estándar mod.ini, configschema.xml, config.ini y protocolo 1-Click shthrmm:",
-            fr: "Standard mod.ini, configschema.xml, config.ini et protocole 1-Click shthrmm:",
-            de: "mod.ini-, configschema.xml-, config.ini-Standard & shthrmm: 1-Click-Protokoll",
-            pt: "Padrão mod.ini, configschema.xml, config.ini e protocolo 1-Click shthrmm:",
-            ja: "mod.ini・configschema.xml・config.ini 規格および shthrmm: 1-Click プロトコル",
-            zh: "mod.ini、configschema.xml、config.ini 标准与 shthrmm: 一键协议",
-            ko: "mod.ini, configschema.xml, config.ini 표준 및 shthrmm: 1-Click 프로토콜",
-            ru: "Стандарты mod.ini, configschema.xml, config.ini и протокол 1-Click shthrmm:"
+            it: "Standard mod.ini, configschema.xml, config.ini e protocolli 1-Click (shthrmm:, sonic06mm:, hedgemm:)",
+            en: "mod.ini, configschema.xml, config.ini standard & 1-Click protocols (shthrmm:, sonic06mm:, hedgemm:)",
+            es: "Estándar mod.ini, configschema.xml, config.ini y protocolos 1-Click (shthrmm:, sonic06mm:, hedgemm:)",
+            fr: "Standard mod.ini, configschema.xml, config.ini et protocoles 1-Click (shthrmm:, sonic06mm:, hedgemm:)",
+            de: "mod.ini-, configschema.xml-, config.ini-Standard & 1-Click-Protokolle (shthrmm:, sonic06mm:, hedgemm:)",
+            pt: "Padrão mod.ini, configschema.xml, config.ini e protocolos 1-Click (shthrmm:, sonic06mm:, hedgemm:)",
+            ja: "mod.ini・configschema.xml・config.ini 規格および 1-Click プロトコル (shthrmm: / sonic06mm: / hedgemm:)",
+            zh: "mod.ini、configschema.xml、config.ini 标准与一键协议 (shthrmm:、sonic06mm:、hedgemm:)",
+            ko: "mod.ini, configschema.xml, config.ini 표준 및 1-Click 프로토콜 (shthrmm:, sonic06mm:, hedgemm:)",
+            ru: "Стандарты mod.ini, configschema.xml, config.ini и протоколы 1-Click (shthrmm:, sonic06mm:, hedgemm:)"
         )
     }
     static var creditsRepoITorrent: String {
@@ -896,16 +966,16 @@ enum L10n {
     }
     static var creditsRepoGameBanana: String {
         pick(
-            it: "Catalogo live ShadowRecomp (26416), anteprime screenshot e download diretti",
-            en: "Live ShadowRecomp (26416) catalog, screenshot previews & direct downloads",
-            es: "Catálogo en vivo de ShadowRecomp (26416), capturas y descargas directas",
-            fr: "Catalogue en direct ShadowRecomp (26416), aperçus et téléchargements directs",
-            de: "Live-Katalog für ShadowRecomp (26416), Vorschau-Screenshots & Direkt-Downloads",
-            pt: "Catálogo ao vivo ShadowRecomp (26416), capturas de tela e downloads diretos",
-            ja: "ShadowRecomp (26416) ライブカタログ、スクリーンショットプレビュー、直接ダウンロード",
-            zh: "ShadowRecomp (26416) 实时目录、截图预览与直链下载",
-            ko: "ShadowRecomp (26416) 실시간 카탈로그, 스크린샷 미리보기 및 직접 다운로드",
-            ru: "Онлайн-каталог ShadowRecomp (26416), скриншоты и прямые загрузки"
+            it: "Cataloghi live ShadowRecomp (26416) e MarathonRecomp / Sonic '06 (23176, 6836), screenshot e download",
+            en: "Live ShadowRecomp (26416) & MarathonRecomp / Sonic '06 (23176, 6836) catalogs, previews & downloads",
+            es: "Catálogos en vivo ShadowRecomp (26416) y MarathonRecomp / Sonic '06 (23176, 6836), capturas y descargas",
+            fr: "Catalogues en direct ShadowRecomp (26416) et MarathonRecomp / Sonic '06 (23176, 6836), aperçus et téléchargements",
+            de: "Live-Kataloge für ShadowRecomp (26416) & MarathonRecomp / Sonic '06 (23176, 6836), Vorschauen & Downloads",
+            pt: "Catálogos ao vivo ShadowRecomp (26416) e MarathonRecomp / Sonic '06 (23176, 6836), capturas e downloads",
+            ja: "ShadowRecomp (26416) と MarathonRecomp / Sonic '06 (23176, 6836) ライブカタログ・ダウンロード",
+            zh: "ShadowRecomp (26416) 与 MarathonRecomp / Sonic '06 (23176, 6836) 实时目录、预览与下载",
+            ko: "ShadowRecomp (26416) 및 MarathonRecomp / Sonic '06 (23176, 6836) 실시간 카탈로그 및 다운로드",
+            ru: "Онлайн-каталоги ShadowRecomp (26416) и MarathonRecomp / Sonic '06 (23176, 6836), превью и загрузки"
         )
     }
     static var creditsLibrariesTitle: String {
@@ -1153,5 +1223,102 @@ enum L10n {
                 enabled: false
             )
         ]
+    }
+
+    // MARK: - MarathonRecomp (KronosiOS / Sonic '06) Built-in Codes from config_def.h
+    static func defaultMarathonCodes() -> [ShadowCodeRecord] {
+        [
+            ShadowCodeRecord(
+                id: "BootDirectlyToTitle",
+                name: pick(it: "Avvio Diretto al Titolo", en: "Boot Directly to Title", es: "Iniciar directo al Título", fr: "Démarrer directement au Titre", de: "Direkt zum Titelbildschirm", pt: "Iniciar direto no Título", ja: "タイトル画面へ直行", zh: "直接启动至标题画面", ko: "타이틀 화면으로 바로 시작", ru: "Сразу к титульному экрану"),
+                category: pick(it: "Qualità della vita", en: "Quality of Life", es: "Calidad de vida", fr: "Confort", de: "Komfort", pt: "Qualidade de vida", ja: "快適化"),
+                descriptionText: pick(it: "Salta i loghi iniziali e il filmato introduttivo all'avvio di Sonic '06.", en: "Skips startup logos and intro FMV straight to the Sonic '06 title screen.", es: "Omite los logos iniciales y el video introductorio de Sonic '06.", fr: "Passe les logos de démarrage et l'intro de Sonic '06.", de: "Überspringt Startlogos und Intro direkt zum Titelbildschirm.", pt: "Pula os logos iniciais e o vídeo de abertura de Sonic '06.", ja: "起動ロゴとイントロ映像をスキップします。"),
+                enabled: false
+            ),
+            ShadowCodeRecord(
+                id: "DisableLives",
+                name: pick(it: "Disattiva Vite (Vite Infinite)", en: "Disable Lives (Infinite Lives)", es: "Desactivar Vidas (Vidas Infinitas)", fr: "Désactiver les Vies (Vies Infinies)", de: "Leben deaktivieren (Unendlich Leben)", pt: "Desativar Vidas (Vidas Infinitas)", ja: "残機消費なし（残機無限）", zh: "禁用生命消耗（无限生命）", ko: "목숨 비활성화 (무한 목숨)", ru: "Отключить жизни (Бесконечные)"),
+                category: "Gameplay",
+                descriptionText: pick(it: "Rimuove il limite delle vite evitando Game Over durante gli stage.", en: "Disables the life counter so you never lose lives or hit Game Over.", es: "Desactiva el contador de vidas para evitar Game Over.", fr: "Désactive le compteur de vies pour éviter le Game Over.", de: "Deaktiviert den Lebenszähler für unbegrenzte Versuche.", pt: "Desativa o contador de vidas evitando Game Over.", ja: "残機が減らずゲームオーバーを防ぎます。"),
+                enabled: false
+            ),
+            ShadowCodeRecord(
+                id: "AlwaysHaveInvincibility",
+                name: pick(it: "Invincibilità Permanente", en: "Always Have Invincibility", es: "Invencibilidad Permanente", fr: "Invincibilité Permanente", de: "Dauerhafte Unverwundbarkeit", pt: "Invencibilidade Permanente", ja: "常時無敵"),
+                category: "Gameplay",
+                descriptionText: pick(it: "Mantiene attivo il power-up Invincibilità senza subire danni.", en: "Keeps the Invincibility power-up permanently active.", es: "Mantiene activo el potenciador de Invencibilidad.", fr: "Garde le bonus d'invincibilité actif en permanence.", de: "Hält das Unverwundbarkeits-Power-up dauerhaft aktiv.", pt: "Mantém o power-up de Invencibilidade sempre ativo.", ja: "無敵パワーアップを常時有効にします。"),
+                enabled: false
+            ),
+            ShadowCodeRecord(
+                id: "AlwaysHaveHighSpeed",
+                name: pick(it: "Speed Shoes Sempre Attive", en: "Always Have High Speed", es: "Velocidad Alta Permanente", fr: "Super Vitesse Permanente", de: "Dauerhafte Speed Shoes", pt: "Alta Velocidade Permanente", ja: "常時ハイスピード"),
+                category: "Gameplay",
+                descriptionText: pick(it: "Mantiene sempre attivo il boost di velocità delle Speed Shoes.", en: "Keeps the High Speed Shoes boost permanently active.", es: "Mantiene siempre activo el impulso de Speed Shoes.", fr: "Garde le boost de vitesse Speed Shoes actif.", de: "Hält den Speed-Shoes-Boost dauerhaft aktiv.", pt: "Mantém o bônus das Speed Shoes sempre ativo.", ja: "スピードシューズの加速を常時有効にします。"),
+                enabled: false
+            ),
+            ShadowCodeRecord(
+                id: "RestoreSonicActionGauge",
+                name: pick(it: "Ripristina Action Gauge di Sonic", en: "Restore Sonic Action Gauge", es: "Restaurar Barra de Acción de Sonic", fr: "Restaurer la Jauge d'Action de Sonic", de: "Sonics Aktionsleiste wiederherstellen", pt: "Restaurar Barra de Ação do Sonic", ja: "ソニックのアクションゲージ復元"),
+                category: "Gameplay",
+                descriptionText: pick(it: "Ripristina il comportamento originale della barra Action Gauge per le gemme di Sonic.", en: "Restores Sonic's original Action Gauge behavior for Chaos Gems.", es: "Restaura el comportamiento original de la barra de acción de Sonic.", fr: "Restaure le fonctionnement original de la jauge d'action de Sonic.", de: "Stellt Sonics ursprüngliche Aktionsleiste wieder her.", pt: "Restaura o comportamento original da barra de ação do Sonic.", ja: "ソニックのアクションゲージ仕様を復元します。"),
+                enabled: false
+            ),
+            ShadowCodeRecord(
+                id: "RestoreHomingSpam",
+                name: pick(it: "Ripristina Homing Attack Rapido", en: "Restore Homing Attack Spam", es: "Restaurar Homing Attack Rápido", fr: "Restaurer le Homing Attack Rapide", de: "Schnellen Homing Attack wiederherstellen", pt: "Restaurar Homing Attack Rápido", ja: "連続ホーミングアタック復元"),
+                category: "Gameplay",
+                descriptionText: pick(it: "Permette di concatenare rapidamente l'Homing Attack senza ritardo.", en: "Allows rapid consecutive Homing Attacks without cooldown.", es: "Permite encadenar Homing Attacks sin demora.", fr: "Permet d'enchaîner les Homing Attacks rapidement.", de: "Ermöglicht schnelle aufeinanderfolgende Homing Attacks.", pt: "Permite encadear Homing Attacks rapidamente.", ja: "ディレイなしで連続ホーミングアタック可能にします。"),
+                enabled: false
+            ),
+            ShadowCodeRecord(
+                id: "MidairControlForMachSpeed",
+                name: pick(it: "Controllo Aereo Mach Speed", en: "Midair Control for Mach Speed", es: "Control Aéreo en Mach Speed", fr: "Contrôle Aérien en Mach Speed", de: "Luftkontrolle im Mach Speed", pt: "Controle Aéreo no Mach Speed", ja: "マッハスピード空中制御"),
+                category: "Gameplay",
+                descriptionText: pick(it: "Consente di sterzare Sonic in aria durante le sezioni Mach Speed.", en: "Enables full midair steering during Sonic's Mach Speed sections.", es: "Permite maniobrar a Sonic en el aire durante Mach Speed.", fr: "Active le contrôle aérien pendant les sections Mach Speed.", de: "Ermöglicht volle Luftkontrolle in Mach-Speed-Abschnitten.", pt: "Permite controlar Sonic no ar durante seções Mach Speed.", ja: "マッハスピード区間での空中操作を有効にします。"),
+                enabled: false
+            ),
+            ShadowCodeRecord(
+                id: "UnlockSnowboardControl",
+                name: pick(it: "Controllo Snowboard Sbloccato", en: "Unlock Snowboard Control", es: "Desbloquear Control de Snowboard", fr: "Débloquer le Contrôle Snowboard", de: "Snowboard-Steuerung freischalten", pt: "Desbloquear Controle de Snowboard", ja: "スノーボード操作改善"),
+                category: "Gameplay",
+                descriptionText: pick(it: "Sblocca il controllo completo dello snowboard nelle discese di White Acropolis.", en: "Unlocks responsive full steering during snowboard segments.", es: "Desbloquea el control total durante las secciones de snowboard.", fr: "Débloque un contrôle complet en snowboard.", de: "Schaltet volle Kontrolle in Snowboard-Abschnitten frei.", pt: "Desbloqueia controle completo nos trechos de snowboard.", ja: "スノーボード区間の自由な操作を解放します。"),
+                enabled: false
+            ),
+            ShadowCodeRecord(
+                id: "IncreasedChaosBlastRange",
+                name: pick(it: "Raggio Chaos Blast Aumentato", en: "Increased Chaos Blast Range", es: "Mayor Alcance de Chaos Blast", fr: "Portée Chaos Blast Augmentée", de: "Erhöhte Chaos-Blast-Reichweite", pt: "Alcance do Chaos Blast Aumentado", ja: "カオスブラスト範囲拡大"),
+                category: "Gameplay",
+                descriptionText: pick(it: "Espande il raggio d'azione del Chaos Blast di Shadow contro i nemici.", en: "Expands Shadow's Chaos Blast radius against nearby enemies.", es: "Amplía el radio de explosión del Chaos Blast de Shadow.", fr: "Étend le rayon du Chaos Blast de Shadow.", de: "Vergrößert den Radius von Shadows Chaos Blast.", pt: "Aumenta o alcance do Chaos Blast do Shadow.", ja: "シャドウのカオスブラスト効果範囲を拡大します。"),
+                enabled: false
+            ),
+            ShadowCodeRecord(
+                id: "RestoreContextualHUDColors",
+                name: pick(it: "Colori HUD Contestuali", en: "Restore Contextual HUD Colors", es: "Restaurar Colores HUD Contextuales", fr: "Restaurer les Couleurs HUD Contextuelles", de: "Kontextuelle HUD-Farben wiederherstellen", pt: "Restaurar Cores Contextuais do HUD", ja: "HUDカラーの復元"),
+                category: pick(it: "Grafica & HUD", en: "Visual & HUD", es: "Gráficos y HUD", fr: "Visuel & HUD", de: "Grafik & HUD", pt: "Visual & HUD", ja: "表示・HUD"),
+                descriptionText: pick(it: "Ripristina i colori HUD dedicati per Sonic, Shadow e Silver.", en: "Restores character-specific HUD accent colors for Sonic, Shadow & Silver.", es: "Restaura los colores de HUD específicos por personaje.", fr: "Restaure les couleurs du HUD propres à chaque personnage.", de: "Stellt charakterspezifische HUD-Farben wieder her.", pt: "Restaura as cores do HUD para cada personagem.", ja: "キャラクター別のHUDカラーを復元します。"),
+                enabled: false
+            ),
+            ShadowCodeRecord(
+                id: "DisableTitleInputDelay",
+                name: pick(it: "Nessun Ritardo Schermata Titolo", en: "Disable Title Input Delay", es: "Sin Retraso en Pantalla de Título", fr: "Supprimer le Délai Écran Titre", de: "Titelbildschirm-Verzögerung deaktivieren", pt: "Remover Atraso na Tela de Título", ja: "タイトル入力遅延の無効化"),
+                category: pick(it: "Qualità della vita", en: "Quality of Life", es: "Calidad de vida", fr: "Confort", de: "Komfort", pt: "Qualidade de vida", ja: "快適化"),
+                descriptionText: pick(it: "Rimuove l'attesa forzata prima di poter premere Start nella schermata iniziale.", en: "Removes the forced wait before pressing Start on the title screen.", es: "Elimina la espera antes de poder pulsar Start.", fr: "Supprime l'attente avant d'appuyer sur Start.", de: "Entfernt die Wartezeit vor dem Drücken von Start.", pt: "Remove a espera antes de apertar Start na tela de título.", ja: "タイトル画面の入力待ち時間をなくします。"),
+                enabled: false
+            ),
+            ShadowCodeRecord(
+                id: "EnableDebugMode",
+                name: pick(it: "Modalità Debug (Stage Select)", en: "Enable Debug Mode", es: "Activar Modo Debug", fr: "Activer le Mode Debug", de: "Debug-Modus aktivieren", pt: "Ativar Modo Debug", ja: "デバッグモード有効化"),
+                category: "Debug",
+                descriptionText: pick(it: "Attiva i menu di debug e selezione rapida degli stage di MarathonRecomp.", en: "Enables MarathonRecomp developer debug overlays and stage tools.", es: "Activa las herramientas de depuración y selección de fases.", fr: "Active les menus de débogage et outils de stage.", de: "Aktiviert MarathonRecomp-Debug-Menüs und Stage-Tools.", pt: "Ativa menus de debug e seleção rápida de fases.", ja: "MarathonRecompのデバッグ機能を有効にします。"),
+                enabled: false
+            )
+        ]
+    }
+
+    static func defaultCodes(for game: ManagedGameID) -> [ShadowCodeRecord] {
+        switch game {
+        case .edgyios: return defaultShadowCodes()
+        case .kronosios: return defaultMarathonCodes()
+        }
     }
 }

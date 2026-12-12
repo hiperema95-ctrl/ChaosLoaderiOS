@@ -45,6 +45,26 @@
                 <string>shthrmm</string>
             </array>
         </dict>
+        <dict>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>CFBundleURLName</key>
+            <string>com.hiperema.chaosloader.ios.sonic06mm</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>sonic06mm</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>CFBundleURLName</key>
+            <string>com.hiperema.chaosloader.ios.hedgemm</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>hedgemm</string>
+            </array>
+        </dict>
     </array>
     <key>CFBundleIconName</key>
     <string>AppIcon</string>

@@ -179,14 +179,18 @@ export interface WebTranslations {
   priorityHeader: string;
   codesHeader: (active: number) => string;
   codesSubtitle: string;
+  codesSubtitleFor: (gameTitle: string) => string;
   unsavedChangesPending: string;
   undoChangesBtn: string;
   // Save modal
   savedTitle: string;
+  savedTitleFor: (gameTitle: string) => string;
   savedStats: (mods: number, codes: number) => string;
   profileUpdated: string;
+  profileUpdatedFor: (folderName: string) => string;
   manualLaunchTitle: string;
   manualLaunchBody: string;
+  manualLaunchBodyFor: (gameTitle: string) => string;
   exportZipBtn: string;
   preparingZipBtn: string;
   offlineBanner: string;
@@ -207,7 +211,9 @@ export interface WebTranslations {
   creditsHowBuiltBody: string;
   creditsReposTitle: string;
   creditsRepoEdgyiOS: string;
+  creditsRepoKronosiOS: string;
   creditsRepoShadowRecomp: string;
+  creditsRepoMarathonRecomp: string;
   creditsRepoSAModManager: string;
   creditsRepoITorrent: string;
   creditsRepoGameBanana: string;
@@ -283,13 +289,18 @@ const IT: WebTranslations = {
   priorityHeader: 'Ordine di priorità (le mod in alto prevalgono in caso di file duplicati)',
   codesHeader: (n) => `CHEAT (${n} ATTIVI)`,
   codesSubtitle: 'Codici ufficiali nativi integrati in EdgyiOS (scritti in Default.json → EnabledCodes)',
+  codesSubtitleFor: (game) => `Codici ufficiali nativi integrati in ${game} (scritti in Default.json → EnabledCodes)`,
   unsavedChangesPending: 'Modifiche non salvate: premi SALVA per confermare ed esportare.',
   undoChangesBtn: 'Annulla',
   savedTitle: 'MODIFICHE SALVATE SU EDGYIOS',
+  savedTitleFor: (game) => `MODIFICHE SALVATE SU ${game.toUpperCase()}`,
   savedStats: (m, c) => `${m} mod attive · ${c} codici attivi`,
   profileUpdated: 'Profilo ShadowRecomp aggiornato',
+  profileUpdatedFor: (folder) => `Profilo ${folder} aggiornato`,
   manualLaunchTitle: 'Avvio manuale:',
   manualLaunchBody: 'apri EdgyiOS direttamente dalla Home (Feather) oppure da LiveContainer per giocare con le mod salvate.',
+  manualLaunchBodyFor: (game) =>
+    `apri ${game} direttamente dalla Home (Feather) oppure da LiveContainer per giocare con le mod salvate.`,
   exportZipBtn: 'Esporta ZIP per File iOS',
   preparingZipBtn: 'Preparazione ZIP...',
   offlineBanner: 'Modalità offline — Dati locali e catalogo in cache attivi.',
@@ -308,13 +319,15 @@ const IT: WebTranslations = {
   creditsTitle: 'Crediti',
   creditsHowBuiltTitle: 'Come è stato sviluppato',
   creditsHowBuiltBody:
-    "ChaosLoaderiOS è un'app iOS nativa scritta in SwiftUI e Swift 5.9, generata con XcodeGen e compilata tramite GitHub Actions per Feather e LiveContainer. Integra download in background (URLSession), Dynamic Island (ActivityKit/WidgetKit), 1-Click GameBanana (shthrmm:) ed editor nativo configschema.xml.",
+    "ChaosLoaderiOS è un'app iOS nativa scritta in SwiftUI e Swift 5.9, generata con XcodeGen e compilata tramite GitHub Actions per Feather e LiveContainer. Supporta EdgyiOS e KronosiOS con download in background (URLSession), Dynamic Island (ActivityKit/WidgetKit), 1-Click GameBanana (shthrmm:, sonic06mm:, hedgemm:) ed editor nativo configschema.xml.",
   creditsReposTitle: 'Repository e Progetti di Riferimento',
   creditsRepoEdgyiOS: 'Port nativo iOS di Shadow The Hedgehog creato da hiperema (app companion di ChaosLoaderiOS)',
+  creditsRepoKronosiOS: "Port nativo iOS di Sonic the Hedgehog (2006) creato da hiperema (app companion di ChaosLoaderiOS)",
   creditsRepoShadowRecomp: 'Motore EdgyiOS e formato profili ShadowRecomp (profiles.json, Default.json, ModsConfig.toml)',
-  creditsRepoSAModManager: 'Standard mod.ini, configschema.xml, config.ini e protocollo 1-Click shthrmm:',
+  creditsRepoMarathonRecomp: "Motore KronosiOS (Sonic '06) e codici/mod MarathonRecomp compatibili con ChaosLoaderiOS",
+  creditsRepoSAModManager: 'Standard mod.ini, configschema.xml, config.ini e protocolli 1-Click (shthrmm:, sonic06mm:, hedgemm:)',
   creditsRepoITorrent: 'Ispirazione architetturale per il keep-alive in background e aggiornamenti Dynamic Island in tempo reale',
-  creditsRepoGameBanana: 'Catalogo live ShadowRecomp (26416), anteprime screenshot e download diretti',
+  creditsRepoGameBanana: "Cataloghi live ShadowRecomp (26416), MarathonRecomp (23176) e Sonic '06 (6836), anteprime e download diretti",
   creditsLibrariesTitle: 'Librerie e Tecnologie Utilizzate',
   creditsLibPlzma: 'Decompressione nativa archivi .7z (LZMA / LZMA2) su iOS',
   creditsLibUnrar: 'Decompressione nativa archivi .rar (RAR4 / RAR5) su iOS (sola decompressione)',
@@ -387,13 +400,18 @@ const EN: WebTranslations = {
   priorityHeader: 'Load priority order (higher mods override duplicate files)',
   codesHeader: (n) => `CHEAT (${n} ACTIVE)`,
   codesSubtitle: 'Official native codes built into EdgyiOS (written to Default.json → EnabledCodes)',
+  codesSubtitleFor: (game) => `Official native codes built into ${game} (written to Default.json → EnabledCodes)`,
   unsavedChangesPending: 'Unsaved changes: tap SAVE to apply and export.',
   undoChangesBtn: 'Undo',
   savedTitle: 'CHANGES SAVED FOR EDGYIOS',
+  savedTitleFor: (game) => `CHANGES SAVED FOR ${game.toUpperCase()}`,
   savedStats: (m, c) => `${m} active mods · ${c} active codes`,
   profileUpdated: 'ShadowRecomp profile updated',
+  profileUpdatedFor: (folder) => `${folder} profile updated`,
   manualLaunchTitle: 'Manual launch:',
   manualLaunchBody: 'open EdgyiOS directly from Home Screen (Feather) or via LiveContainer to play with your saved mods.',
+  manualLaunchBodyFor: (game) =>
+    `open ${game} directly from Home Screen (Feather) or via LiveContainer to play with your saved mods.`,
   exportZipBtn: 'Export ZIP for iOS Files',
   preparingZipBtn: 'Preparing ZIP...',
   offlineBanner: 'Offline mode — Local data and cached catalog active.',
@@ -412,13 +430,15 @@ const EN: WebTranslations = {
   creditsTitle: 'Credits',
   creditsHowBuiltTitle: 'How It Was Built',
   creditsHowBuiltBody:
-    'ChaosLoaderiOS is a native iOS app written in SwiftUI & Swift 5.9, generated with XcodeGen and built via GitHub Actions for Feather and LiveContainer. It integrates background URLSession downloads, Dynamic Island Live Activities via ActivityKit/WidgetKit, GameBanana 1-Click (shthrmm:) links, and native configschema.xml editing.',
+    'ChaosLoaderiOS is a native iOS app written in SwiftUI & Swift 5.9, generated with XcodeGen and built via GitHub Actions for Feather and LiveContainer. It supports EdgyiOS and KronosiOS with background URLSession downloads, Dynamic Island Live Activities (ActivityKit/WidgetKit), GameBanana 1-Click (shthrmm:, sonic06mm:, hedgemm:) links, and native configschema.xml editing.',
   creditsReposTitle: 'Repositories & Reference Projects',
   creditsRepoEdgyiOS: 'Native iOS port of Shadow The Hedgehog created by hiperema (ChaosLoaderiOS companion app)',
+  creditsRepoKronosiOS: "Native iOS port of Sonic the Hedgehog (2006) created by hiperema (ChaosLoaderiOS companion app)",
   creditsRepoShadowRecomp: 'EdgyiOS engine & ShadowRecomp profile format (profiles.json, Default.json, ModsConfig.toml)',
-  creditsRepoSAModManager: 'mod.ini, configschema.xml, config.ini standard & shthrmm: 1-Click protocol',
+  creditsRepoMarathonRecomp: "KronosiOS engine (Sonic '06) & MarathonRecomp native codes/mods compatibility",
+  creditsRepoSAModManager: 'mod.ini, configschema.xml, config.ini standard & 1-Click protocols (shthrmm:, sonic06mm:, hedgemm:)',
   creditsRepoITorrent: 'Architectural inspiration for background download keep-alive & real-time Dynamic Island updates',
-  creditsRepoGameBanana: 'Live ShadowRecomp (26416) catalog, screenshot previews & direct downloads',
+  creditsRepoGameBanana: "Live ShadowRecomp (26416), MarathonRecomp (23176) & Sonic '06 (6836) catalogs, previews & downloads",
   creditsLibrariesTitle: 'Libraries & Technologies Used',
   creditsLibPlzma: 'Native .7z (LZMA / LZMA2) archive decompression on iOS',
   creditsLibUnrar: 'Native .rar (RAR4 / RAR5) archive decompression on iOS (decompression-only)',
@@ -475,10 +495,12 @@ const ES: WebTranslations = {
     'ChaosLoaderiOS es una app nativa de iOS escrita en SwiftUI y Swift 5.9, generada con XcodeGen y compilada mediante GitHub Actions para Feather y LiveContainer. Integra descargas en segundo plano (URLSession), Dynamic Island con ActivityKit/WidgetKit, 1-Click de GameBanana (shthrmm:) y editor nativo configschema.xml.',
   creditsReposTitle: 'Repositorios y Proyectos de Referencia',
   creditsRepoEdgyiOS: 'Port nativo de iOS de Shadow The Hedgehog creado por hiperema (app compañera de ChaosLoaderiOS)',
+  creditsRepoKronosiOS: "Port nativo de iOS de Sonic the Hedgehog (2006) creado por hiperema (app compañera de ChaosLoaderiOS)",
   creditsRepoShadowRecomp: 'Motor EdgyiOS y formato de perfiles ShadowRecomp (profiles.json, Default.json, ModsConfig.toml)',
-  creditsRepoSAModManager: 'Estándar mod.ini, configschema.xml, config.ini y protocolo 1-Click shthrmm:',
+  creditsRepoMarathonRecomp: "Motor KronosiOS (Sonic '06) y compatibilidad nativa con mods y códigos de MarathonRecomp",
+  creditsRepoSAModManager: 'Estándar mod.ini, configschema.xml, config.ini y protocolos 1-Click (shthrmm:, sonic06mm:, hedgemm:)',
   creditsRepoITorrent: 'Inspiración arquitectónica para mantener descargas en segundo plano y Dynamic Island en tiempo real',
-  creditsRepoGameBanana: 'Catálogo en vivo de ShadowRecomp (26416), capturas y descargas directas',
+  creditsRepoGameBanana: "Catálogos en vivo ShadowRecomp (26416), MarathonRecomp (23176) y Sonic '06 (6836)",
   creditsLibrariesTitle: 'Librerías y Tecnologías Utilizadas',
   creditsLibPlzma: 'Descompresión nativa de archivos .7z (LZMA / LZMA2) en iOS',
   creditsLibUnrar: 'Descompresión nativa de archivos .rar (RAR4 / RAR5) en iOS (solo descompresión)',
@@ -535,10 +557,12 @@ const FR: WebTranslations = {
     "ChaosLoaderiOS est une application iOS native écrite en SwiftUI et Swift 5.9, générée avec XcodeGen et compilée via GitHub Actions pour Feather et LiveContainer. Elle intègre les téléchargements en arrière-plan (URLSession), Dynamic Island via ActivityKit/WidgetKit, le protocole 1-Click GameBanana (shthrmm:) et l'éditeur natif configschema.xml.",
   creditsReposTitle: 'Dépôts et Projets de Référence',
   creditsRepoEdgyiOS: 'Portage iOS natif de Shadow The Hedgehog créé par hiperema (application compagnon de ChaosLoaderiOS)',
+  creditsRepoKronosiOS: "Portage iOS natif de Sonic the Hedgehog (2006) créé par hiperema (application compagnon de ChaosLoaderiOS)",
   creditsRepoShadowRecomp: 'Moteur EdgyiOS et format de profils ShadowRecomp (profiles.json, Default.json, ModsConfig.toml)',
-  creditsRepoSAModManager: 'Standard mod.ini, configschema.xml, config.ini et protocole 1-Click shthrmm:',
+  creditsRepoMarathonRecomp: "Moteur KronosiOS (Sonic '06) et compatibilité native des mods et codes MarathonRecomp",
+  creditsRepoSAModManager: 'Standard mod.ini, configschema.xml, config.ini et protocoles 1-Click (shthrmm:, sonic06mm:, hedgemm:)',
   creditsRepoITorrent: 'Inspiration architecturale pour le maintien en arrière-plan et Dynamic Island en temps réel',
-  creditsRepoGameBanana: 'Catalogue en direct ShadowRecomp (26416), aperçus et téléchargements directs',
+  creditsRepoGameBanana: "Catalogues en direct ShadowRecomp (26416), MarathonRecomp (23176) et Sonic '06 (6836)",
   creditsLibrariesTitle: 'Bibliothèques et Technologies Utilisées',
   creditsLibPlzma: 'Décompression native des archives .7z (LZMA / LZMA2) sur iOS',
   creditsLibUnrar: 'Décompression native des archives .rar (RAR4 / RAR5) sur iOS (décompression seule)',
@@ -595,10 +619,12 @@ const DE: WebTranslations = {
     'ChaosLoaderiOS ist eine native iOS-App in SwiftUI & Swift 5.9, erstellt mit XcodeGen und gebaut über GitHub Actions für Feather und LiveContainer. Sie integriert Hintergrund-Downloads (URLSession), Dynamic Island über ActivityKit/WidgetKit, GameBanana 1-Click (shthrmm:) und nativen configschema.xml-Support.',
   creditsReposTitle: 'Repositories & Referenzprojekte',
   creditsRepoEdgyiOS: 'Nativer iOS-Port von Shadow The Hedgehog von hiperema (Begleit-App für ChaosLoaderiOS)',
+  creditsRepoKronosiOS: "Nativer iOS-Port von Sonic the Hedgehog (2006) von hiperema (Begleit-App für ChaosLoaderiOS)",
   creditsRepoShadowRecomp: 'EdgyiOS-Engine & ShadowRecomp-Profilformat (profiles.json, Default.json, ModsConfig.toml)',
-  creditsRepoSAModManager: 'mod.ini-, configschema.xml-, config.ini-Standard & shthrmm: 1-Click-Protokoll',
+  creditsRepoMarathonRecomp: "KronosiOS-Engine (Sonic '06) & native MarathonRecomp-Mod-/Code-Kompatibilität",
+  creditsRepoSAModManager: 'mod.ini-, configschema.xml-, config.ini-Standard & 1-Click-Protokolle (shthrmm:, sonic06mm:, hedgemm:)',
   creditsRepoITorrent: 'Architektur-Inspiration für Hintergrund-Keep-Alive & Echtzeit-Dynamic-Island-Updates',
-  creditsRepoGameBanana: 'Live-Katalog für ShadowRecomp (26416), Vorschau-Screenshots & Direkt-Downloads',
+  creditsRepoGameBanana: "Live-Kataloge für ShadowRecomp (26416), MarathonRecomp (23176) & Sonic '06 (6836)",
   creditsLibrariesTitle: 'Verwendete Bibliotheken & Technologien',
   creditsLibPlzma: 'Native .7z-Archiv-Entpackung (LZMA / LZMA2) auf iOS',
   creditsLibUnrar: 'Native .rar-Entpackung (RAR4 / RAR5) auf iOS (nur Dekompression)',
@@ -655,10 +681,12 @@ const PT: WebTranslations = {
     'ChaosLoaderiOS é um app iOS nativo escrito em SwiftUI e Swift 5.9, gerado com XcodeGen e compilado via GitHub Actions para Feather e LiveContainer. Integra downloads em segundo plano (URLSession), Dynamic Island com ActivityKit/WidgetKit, 1-Click do GameBanana (shthrmm:) e editor nativo configschema.xml.',
   creditsReposTitle: 'Repositórios e Projetos de Referência',
   creditsRepoEdgyiOS: 'Port nativo de iOS de Shadow The Hedgehog criado por hiperema (app companheiro do ChaosLoaderiOS)',
+  creditsRepoKronosiOS: "Port nativo de iOS de Sonic the Hedgehog (2006) criado por hiperema (app companheiro do ChaosLoaderiOS)",
   creditsRepoShadowRecomp: 'Motor EdgyiOS e formato de perfis ShadowRecomp (profiles.json, Default.json, ModsConfig.toml)',
-  creditsRepoSAModManager: 'Padrão mod.ini, configschema.xml, config.ini e protocolo 1-Click shthrmm:',
+  creditsRepoMarathonRecomp: "Motor KronosiOS (Sonic '06) e compatibilidade nativa com mods e códigos do MarathonRecomp",
+  creditsRepoSAModManager: 'Padrão mod.ini, configschema.xml, config.ini e protocolos 1-Click (shthrmm:, sonic06mm:, hedgemm:)',
   creditsRepoITorrent: 'Inspiração arquitetural para keep-alive em segundo plano e Dynamic Island em tempo real',
-  creditsRepoGameBanana: 'Catálogo ao vivo ShadowRecomp (26416), capturas de tela e downloads diretos',
+  creditsRepoGameBanana: "Catálogos ao vivo ShadowRecomp (26416), MarathonRecomp (23176) e Sonic '06 (6836)",
   creditsLibrariesTitle: 'Bibliotecas e Tecnologias Utilizadas',
   creditsLibPlzma: 'Descompressão nativa de arquivos .7z (LZMA / LZMA2) no iOS',
   creditsLibUnrar: 'Descompressão nativa de arquivos .rar (RAR4 / RAR5) no iOS (apenas descompressão)',
@@ -715,10 +743,12 @@ const JA: WebTranslations = {
     'ChaosLoaderiOS は SwiftUI と Swift 5.9 で開発され、XcodeGen と GitHub Actions でビルドされたネイティブ iOS アプリです。バックグラウンドダウンロード (URLSession)、Dynamic Island (ActivityKit/WidgetKit)、GameBanana 1-Click (shthrmm:)、ネイティブ configschema.xml 設定に対応しています。',
   creditsReposTitle: 'リポジトリ・参照プロジェクト',
   creditsRepoEdgyiOS: 'hiperema 制作の Shadow The Hedgehog ネイティブ iOS ポート（ChaosLoaderiOS 連携アプリ）',
+  creditsRepoKronosiOS: 'hiperema 制作の Sonic the Hedgehog (2006) ネイティブ iOS ポート（ChaosLoaderiOS 連携アプリ）',
   creditsRepoShadowRecomp: 'EdgyiOS エンジンおよび ShadowRecomp プロファイル形式 (profiles.json / Default.json / ModsConfig.toml)',
-  creditsRepoSAModManager: 'mod.ini・configschema.xml・config.ini 規格および shthrmm: 1-Click プロトコル',
+  creditsRepoMarathonRecomp: "KronosiOS エンジン (Sonic '06) および MarathonRecomp MOD・コード互換",
+  creditsRepoSAModManager: 'mod.ini・configschema.xml・config.ini 規格および 1-Click プロトコル (shthrmm: / sonic06mm: / hedgemm:)',
   creditsRepoITorrent: 'バックグラウンド継続処理およびリアルタイム Dynamic Island 更新の設計着想',
-  creditsRepoGameBanana: 'ShadowRecomp (26416) ライブカタログ、スクリーンショットプレビュー、直接ダウンロード',
+  creditsRepoGameBanana: "ShadowRecomp (26416)・MarathonRecomp (23176)・Sonic '06 (6836) ライブカタログ",
   creditsLibrariesTitle: '使用ライブラリ・技術',
   creditsLibPlzma: 'iOS 向けネイティブ .7z (LZMA / LZMA2) 解凍ライブラリ',
   creditsLibUnrar: 'iOS 向けネイティブ .rar (RAR4 / RAR5) 解凍（展開専用）',
@@ -776,10 +806,12 @@ const ZH: WebTranslations = {
     'ChaosLoaderiOS 是使用 SwiftUI 和 Swift 5.9 开发的原生 iOS 应用，通过 XcodeGen 与 GitHub Actions 为 Feather 和 LiveContainer 构建。支持后台下载 (URLSession)、灵动岛实时活动 (ActivityKit/WidgetKit)、GameBanana 一键安装 (shthrmm:) 及原生 configschema.xml 配置。',
   creditsReposTitle: '参考仓库与项目',
   creditsRepoEdgyiOS: '由 hiperema 打造的 Shadow The Hedgehog 原生 iOS 移植版（ChaosLoaderiOS 配套应用）',
+  creditsRepoKronosiOS: '由 hiperema 打造的 Sonic the Hedgehog (2006) 原生 iOS 移植版（ChaosLoaderiOS 配套应用）',
   creditsRepoShadowRecomp: 'EdgyiOS 引擎与 ShadowRecomp 配置文件格式 (profiles.json、Default.json、ModsConfig.toml)',
-  creditsRepoSAModManager: 'mod.ini、configschema.xml、config.ini 标准与 shthrmm: 一键协议',
+  creditsRepoMarathonRecomp: "KronosiOS 引擎 (Sonic '06) 与 MarathonRecomp 原生 MOD/代码兼容",
+  creditsRepoSAModManager: 'mod.ini、configschema.xml、config.ini 标准与一键协议 (shthrmm: / sonic06mm: / hedgemm:)',
   creditsRepoITorrent: '后台下载保活与灵动岛实时进度更新架构灵感来源',
-  creditsRepoGameBanana: 'ShadowRecomp (26416) 实时目录、截图预览与直链下载',
+  creditsRepoGameBanana: "ShadowRecomp (26416)、MarathonRecomp (23176) 与 Sonic '06 (6836) 实时目录",
   creditsLibrariesTitle: '使用的开源库与技术',
   creditsLibPlzma: 'iOS 原生 .7z (LZMA / LZMA2) 压缩包解压',
   creditsLibUnrar: 'iOS 原生 .rar (RAR4 / RAR5) 压缩包解压（仅限解压）',
@@ -837,10 +869,12 @@ const KO: WebTranslations = {
     'ChaosLoaderiOS는 SwiftUI와 Swift 5.9로 제작된 네이티브 iOS 앱으로, XcodeGen과 GitHub Actions를 통해 Feather 및 LiveContainer용으로 빌드됩니다. 백그라운드 다운로드(URLSession), Dynamic Island(ActivityKit/WidgetKit), GameBanana 1-Click(shthrmm:), 네이티브 configschema.xml 설정을 지원합니다.',
   creditsReposTitle: '저장소 및 참조 프로젝트',
   creditsRepoEdgyiOS: 'hiperema가 제작한 Shadow The Hedgehog 네이티브 iOS 포트 (ChaosLoaderiOS 연동 앱)',
+  creditsRepoKronosiOS: 'hiperema가 제작한 Sonic the Hedgehog (2006) 네이티브 iOS 포트 (ChaosLoaderiOS 연동 앱)',
   creditsRepoShadowRecomp: 'EdgyiOS 엔진 및 ShadowRecomp 프로필 형식 (profiles.json, Default.json, ModsConfig.toml)',
-  creditsRepoSAModManager: 'mod.ini, configschema.xml, config.ini 표준 및 shthrmm: 1-Click 프로토콜',
+  creditsRepoMarathonRecomp: "KronosiOS 엔진 (Sonic '06) 및 MarathonRecomp 모드·치트 호환성",
+  creditsRepoSAModManager: 'mod.ini, configschema.xml, config.ini 표준 및 1-Click 프로토콜 (shthrmm:, sonic06mm:, hedgemm:)',
   creditsRepoITorrent: '백그라운드 다운로드 유지 및 실시간 Dynamic Island 업데이트 아키텍처 영감',
-  creditsRepoGameBanana: 'ShadowRecomp (26416) 실시간 카탈로그, 스크린샷 미리보기 및 직접 다운로드',
+  creditsRepoGameBanana: "ShadowRecomp (26416), MarathonRecomp (23176), Sonic '06 (6836) 실시간 카탈로그",
   creditsLibrariesTitle: '사용된 라이브러리 및 기술',
   creditsLibPlzma: 'iOS 네이티브 .7z (LZMA / LZMA2) 압축 해제',
   creditsLibUnrar: 'iOS 네이티브 .rar (RAR4 / RAR5) 압축 해제 (압축 해제 전용)',
@@ -898,10 +932,12 @@ const RU: WebTranslations = {
     'ChaosLoaderiOS — нативное iOS-приложение на SwiftUI и Swift 5.9, сгенерированное с помощью XcodeGen и собранное через GitHub Actions для Feather и LiveContainer. Поддерживает фоновую загрузку (URLSession), Dynamic Island (ActivityKit/WidgetKit), 1-Click GameBanana (shthrmm:) и редактор configschema.xml.',
   creditsReposTitle: 'Репозитории и базовые проекты',
   creditsRepoEdgyiOS: 'Нативный iOS-порт Shadow The Hedgehog от hiperema (основное приложение для ChaosLoaderiOS)',
+  creditsRepoKronosiOS: 'Нативный iOS-порт Sonic the Hedgehog (2006) от hiperema (приложение-компаньон для ChaosLoaderiOS)',
   creditsRepoShadowRecomp: 'Движок EdgyiOS и формат профилей ShadowRecomp (profiles.json, Default.json, ModsConfig.toml)',
-  creditsRepoSAModManager: 'Стандарты mod.ini, configschema.xml, config.ini и протокол 1-Click shthrmm:',
+  creditsRepoMarathonRecomp: "Движок KronosiOS (Sonic '06) и совместимость модов и читов MarathonRecomp",
+  creditsRepoSAModManager: 'Стандарты mod.ini, configschema.xml, config.ini и протоколы 1-Click (shthrmm:, sonic06mm:, hedgemm:)',
   creditsRepoITorrent: 'Архитектурная идея фонового keep-alive и обновлений Dynamic Island в реальном времени',
-  creditsRepoGameBanana: 'Онлайн-каталог ShadowRecomp (26416), скриншоты и прямые загрузки',
+  creditsRepoGameBanana: "Онлайн-каталоги ShadowRecomp (26416), MarathonRecomp (23176) и Sonic '06 (6836)",
   creditsLibrariesTitle: 'Использованные библиотеки и технологии',
   creditsLibPlzma: 'Нативная распаковка архивов .7z (LZMA / LZMA2) на iOS',
   creditsLibUnrar: 'Нативная распаковка .rar (RAR4 / RAR5) на iOS (только распаковка)',

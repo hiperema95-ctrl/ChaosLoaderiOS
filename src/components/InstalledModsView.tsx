@@ -23,9 +23,10 @@ import {
   sanitizeFolderName,
   serializeModIni,
 } from '../core/modManagerEngine';
-import type {InstalledMod, ShadowRecompCode} from '../core/types';
+import type {GameProfile, InstalledMod, ShadowRecompCode} from '../core/types';
 
 interface InstalledModsViewProps {
+  activeGame: GameProfile;
   mods: InstalledMod[];
   codes: ShadowRecompCode[];
   isConnected: boolean;
@@ -40,6 +41,7 @@ interface InstalledModsViewProps {
 }
 
 export function InstalledModsView({
+  activeGame,
   mods,
   codes,
   isConnected,
@@ -135,7 +137,7 @@ export function InstalledModsView({
           name: inspected.parsedIni.name,
           author: inspected.parsedIni.author,
           version: inspected.parsedIni.version,
-          description: inspected.parsedIni.description || 'Archivio ZIP importato per EdgyiOS.',
+          description: inspected.parsedIni.description || `Archivio ZIP importato per ${activeGame.title}.`,
           category: inspected.parsedIni.category,
           modId: inspected.parsedIni.modId,
           enabled: true,
@@ -267,7 +269,7 @@ export function InstalledModsView({
         <div className="s06-panel-subtle grid grid-cols-1 gap-4 rounded-xl p-5 lg:grid-cols-2">
           <div>
             <h3 className="font-mono text-xs font-semibold text-sky-300">
-              ShadowRecomp/mods/.modloader/profiles/Default.json
+              {activeGame.defaultFolderName}/mods/.modloader/profiles/Default.json
             </h3>
             <pre className="mt-2 max-h-56 overflow-auto rounded-lg bg-[#020a1e] p-3 font-mono text-xs text-sky-100">
               {generatedPreview.defaultProfileJson}
@@ -275,7 +277,7 @@ export function InstalledModsView({
           </div>
           <div>
             <h3 className="font-mono text-xs font-semibold text-sky-300">
-              ShadowRecomp/ModsConfig.toml
+              {activeGame.defaultFolderName}/ModsConfig.toml
             </h3>
             <pre className="mt-2 max-h-56 overflow-auto rounded-lg bg-[#020a1e] p-3 font-mono text-xs text-sky-100">
               {generatedPreview.modsConfigToml}
@@ -384,7 +386,7 @@ export function InstalledModsView({
                         <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-amber-300">
                           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                           <span>
-                            Contiene .dll Windows: su iOS arm64 EdgyiOS carica comunque asset (game/, replace.ini) e le patch native integrate.
+                            Contiene .dll Windows: su iOS arm64 {activeGame.title} carica comunque asset e patch native integrate.
                           </span>
                         </p>
                       )}
@@ -441,7 +443,7 @@ export function InstalledModsView({
               <p className="font-display text-xs font-extrabold tracking-[0.1em] text-white">
                 {t.codesHeader(enabledCodesCount)}
               </p>
-              <p className="text-xs text-sky-200/75">{t.codesSubtitle}</p>
+              <p className="text-xs text-sky-200/75">{t.codesSubtitleFor(activeGame.title)}</p>
             </div>
           </div>
           {showCodesSection ? (

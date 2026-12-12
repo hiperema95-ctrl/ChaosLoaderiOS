@@ -8,7 +8,7 @@ import {MobileBottomNav} from './components/MobileBottomNav';
 import {SA1GameSelect} from './components/SA1GameSelect';
 import {SA1TopBar} from './components/SA1TopBar';
 import {SaveConfirmModal} from './components/SaveConfirmModal';
-import {COVER_IMAGES, getGameProfile} from './core/games';
+import {getGameProfile} from './core/games';
 import {
   getAppLanguage,
   getLanguagePreference,
@@ -27,46 +27,80 @@ import {
   toggleMod,
 } from './core/modManagerEngine';
 import {sa1Audio} from './core/sa1Audio';
-import type {ActiveTab, AppFlowStep, GameProfile, InstalledMod, WorkspaceState} from './core/types';
+import type {ActiveTab, AppFlowStep, GameId, GameProfile, InstalledMod, WorkspaceState} from './core/types';
 import {useOnlineStatus} from './hooks/usePWAInstall';
 
-const STORAGE_KEY = 'sonic_ios_mod_manager_state_v3';
+const LEGACY_STORAGE_KEY = 'sonic_ios_mod_manager_state_v3';
+const STORAGE_KEY = 'chaosloader_workspaces_v4';
 
-function createPersistentWorkspace(): WorkspaceState {
-  const base = createInitialDisconnectedState();
+function createPersistentWorkspace(gameId: GameId): WorkspaceState {
+  const profile = getGameProfile(gameId);
+  const base = createInitialDisconnectedState(gameId);
   return {
     ...base,
     directory: {
       ...base.directory,
       connected: true,
       mode: 'folder',
-      folderLabel: 'Area Persistente EdgyiOS',
-      resolvedSubpath: 'ShadowRecomp',
-      containerPathHint: 'Area Persistente (Feather & LiveContainer)',
+      folderLabel: `Area Persistente ${profile.title}`,
+      resolvedSubpath: profile.defaultFolderName,
+      containerPathHint: profile.liveContainerHint,
       confidence: 'high',
     },
   };
 }
 
-function loadPersistedState(): WorkspaceState | null {
+function hydrateWorkspace(raw: Partial<WorkspaceState> | undefined, gameId: GameId): WorkspaceState {
+  const fallback = createPersistentWorkspace(gameId);
+  if (!raw || !raw.directory || !Array.isArray(raw.mods) || !Array.isArray(raw.codes)) {
+    return fallback;
+  }
+  return {
+    ...fallback,
+    ...raw,
+    activeGameId: gameId,
+    directory: {
+      ...fallback.directory,
+      ...raw.directory,
+      connected: true,
+      folderLabel: raw.directory.folderLabel || fallback.directory.folderLabel,
+    },
+  };
+}
+
+function loadInitialWorkspaces(): Record<GameId, WorkspaceState> {
+  const defaults: Record<GameId, WorkspaceState> = {
+    edgyios: createPersistentWorkspace('edgyios'),
+    kronosios: createPersistentWorkspace('kronosios'),
+  };
+
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as WorkspaceState;
-    if (parsed && parsed.directory && Array.isArray(parsed.mods) && Array.isArray(parsed.codes)) {
+    const rawV4 = localStorage.getItem(STORAGE_KEY);
+    if (rawV4) {
+      const parsed = JSON.parse(rawV4) as Partial<Record<GameId, WorkspaceState>>;
       return {
-        ...parsed,
-        directory: {
-          ...parsed.directory,
-          connected: true,
-          folderLabel: parsed.directory.folderLabel || 'Area Persistente EdgyiOS',
-        },
+        edgyios: hydrateWorkspace(parsed.edgyios, 'edgyios'),
+        kronosios: hydrateWorkspace(parsed.kronosios, 'kronosios'),
       };
+    }
+
+    const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (legacyRaw) {
+      const parsedLegacy = JSON.parse(legacyRaw) as WorkspaceState;
+      defaults.edgyios = hydrateWorkspace(parsedLegacy, 'edgyios');
     }
   } catch {
     // Ignore storage read errors
   }
-  return null;
+
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1' && defaults.edgyios.mods.length === 0) {
+      defaults.edgyios = createDemoEdgyWorkspace();
+    }
+  }
+
+  return defaults;
 }
 
 export default function App() {
@@ -74,17 +108,16 @@ export default function App() {
   const stagedBlobsRef = useRef<Map<string, Blob>>(new Map());
   const touchStartRef = useRef<{x: number; y: number} | null>(null);
 
-  const [workspace, setWorkspace] = useState<WorkspaceState>(() => {
-    const saved = loadPersistedState();
-    if (saved) return saved;
+  const [workspacesByGame, setWorkspacesByGame] = useState<Record<GameId, WorkspaceState>>(loadInitialWorkspaces);
+  const [activeGameId, setActiveGameId] = useState<GameId>(() => {
     if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('autostart') === '1') return createDemoEdgyWorkspace();
+      const g = new URLSearchParams(window.location.search).get('game')?.toLowerCase();
+      if (g === 'kronosios') return 'kronosios';
     }
-    return createPersistentWorkspace();
+    return 'edgyios';
   });
 
-  const committedWorkspaceRef = useRef<WorkspaceState>(workspace);
+  const committedWorkspacesRef = useRef<Record<GameId, WorkspaceState>>(workspacesByGame);
 
   const [flowStep, setFlowStep] = useState<AppFlowStep>(() => {
     if (typeof window !== 'undefined') {
@@ -100,7 +133,8 @@ export default function App() {
   const [languageModalOpen, setLanguageModalOpen] = useState(false);
   const [langPref, setLangPref] = useState<LanguagePreference>(() => getLanguagePreference());
 
-  const activeGame = getGameProfile(workspace.activeGameId);
+  const activeGame = getGameProfile(activeGameId);
+  const workspace = workspacesByGame[activeGameId];
   const activeTab: ActiveTab = flowStep === 'catalog' ? 'catalog' : 'mods';
   const activeLang = langPref === 'auto' ? getAppLanguage() : langPref;
   const t = getTranslations(activeLang);
@@ -108,6 +142,13 @@ export default function App() {
   useEffect(() => {
     sa1Audio.initBackgroundMusic();
   }, []);
+
+  const updateActiveWorkspace = (updater: (prev: WorkspaceState) => WorkspaceState) => {
+    setWorkspacesByGame((all) => ({
+      ...all,
+      [activeGameId]: updater(all[activeGameId]),
+    }));
+  };
 
   const handleSelectLanguage = (pref: LanguagePreference) => {
     setLanguagePreference(pref);
@@ -121,29 +162,23 @@ export default function App() {
     if (!next) sa1Audio.play('move');
   };
 
-  // Game Select -> Directly into EdgyiOS Mod Manager (no intermediate Hub menu)
-  const handleSelectGame = (_game: GameProfile) => {
-    setWorkspace((prev) =>
-      prev.directory.connected
-        ? prev
-        : {
-            ...prev,
-            directory: {
-              ...prev.directory,
-              connected: true,
-              mode: 'folder',
-              folderLabel: 'Area Persistente EdgyiOS',
-              resolvedSubpath: 'ShadowRecomp',
-              confidence: 'high',
-            },
-          },
-    );
+  // Game Select -> Directly into chosen game's Mod Manager (EdgyiOS or KronosiOS)
+  const handleSelectGame = (game: GameProfile) => {
+    setActiveGameId(game.id);
+    setWorkspacesByGame((all) => {
+      const current = all[game.id];
+      if (current.directory.connected) return all;
+      return {
+        ...all,
+        [game.id]: createPersistentWorkspace(game.id),
+      };
+    });
     setFlowStep('mods');
   };
 
   const handleToggleMod = (id: string) => {
     sa1Audio.play('move');
-    setWorkspace((prev) => ({
+    updateActiveWorkspace((prev) => ({
       ...prev,
       mods: toggleMod(prev.mods, id),
       hasUnsavedChanges: true,
@@ -152,7 +187,7 @@ export default function App() {
 
   const handleReorderMod = (id: string, dir: 'up' | 'down') => {
     sa1Audio.play('move');
-    setWorkspace((prev) => ({
+    updateActiveWorkspace((prev) => ({
       ...prev,
       mods: reorderMod(prev.mods, id, dir),
       hasUnsavedChanges: true,
@@ -161,7 +196,7 @@ export default function App() {
 
   const handleRemoveMod = (id: string) => {
     sa1Audio.play('back');
-    setWorkspace((prev) => ({
+    updateActiveWorkspace((prev) => ({
       ...prev,
       mods: removeMod(prev.mods, id),
       hasUnsavedChanges: true,
@@ -170,10 +205,10 @@ export default function App() {
 
   const handleInstallOrImportMod = (mod: InstalledMod, archiveBlob?: Blob) => {
     if (archiveBlob) {
-      stagedBlobsRef.current.set(mod.folderName, archiveBlob);
+      stagedBlobsRef.current.set(`${activeGameId}:${mod.folderName}`, archiveBlob);
     }
     sa1Audio.play('confirm');
-    setWorkspace((prev) => ({
+    updateActiveWorkspace((prev) => ({
       ...prev,
       mods: stageInstallMod(prev.mods, mod),
       hasUnsavedChanges: true,
@@ -182,7 +217,7 @@ export default function App() {
 
   const handleToggleCode = (id: string) => {
     sa1Audio.play('move');
-    setWorkspace((prev) => ({
+    updateActiveWorkspace((prev) => ({
       ...prev,
       codes: toggleCode(prev.codes, id),
       hasUnsavedChanges: true,
@@ -191,7 +226,10 @@ export default function App() {
 
   const handleDiscardChanges = () => {
     sa1Audio.play('back');
-    setWorkspace(committedWorkspaceRef.current);
+    setWorkspacesByGame((all) => ({
+      ...all,
+      [activeGameId]: committedWorkspacesRef.current[activeGameId],
+    }));
   };
 
   const handleSaveChanges = async () => {
@@ -200,10 +238,14 @@ export default function App() {
       hasUnsavedChanges: false,
       lastSavedAt: new Date().toISOString(),
     };
-    setWorkspace(savedState);
-    committedWorkspaceRef.current = savedState;
+    const nextAll: Record<GameId, WorkspaceState> = {
+      ...workspacesByGame,
+      [activeGameId]: savedState,
+    };
+    setWorkspacesByGame(nextAll);
+    committedWorkspacesRef.current = nextAll;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(savedState));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(nextAll));
     } catch {
       // Ignore quota exceeded
     }
@@ -221,7 +263,7 @@ export default function App() {
       zip.file('ModsConfig.toml', generated.modsConfigToml);
 
       for (const mod of workspace.mods) {
-        const blob = stagedBlobsRef.current.get(mod.folderName);
+        const blob = stagedBlobsRef.current.get(`${activeGameId}:${mod.folderName}`);
         if (blob) {
           try {
             const innerZip = await JSZip.loadAsync(blob);
@@ -243,7 +285,7 @@ export default function App() {
       const url = URL.createObjectURL(outBlob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'ShadowRecomp_EdgyiOS_ModApply.zip';
+      a.download = activeGame.exportZipName;
       a.click();
       URL.revokeObjectURL(url);
     } finally {
@@ -251,7 +293,7 @@ export default function App() {
     }
   };
 
-  // Screen 1: Game Select
+  // Screen 1: Game Select (EdgyiOS & KronosiOS)
   if (flowStep === 'game-select') {
     return (
       <>
@@ -271,7 +313,7 @@ export default function App() {
     );
   }
 
-  // Direct EdgyiOS Mod Manager (Mod Installate | Catalogo Mod) — Swipe Left-to-Right returns to Game Select
+  // Direct Game Mod Manager (Mod Installate | Catalogo Mod) — Swipe Left-to-Right returns to Game Select
   return (
     <div
       className="s06-workspace-bg relative min-h-screen w-full overflow-x-hidden pb-20 text-slate-100 md:pb-12"
@@ -297,6 +339,7 @@ export default function App() {
       }}
     >
       <SA1TopBar
+        activeGame={activeGame}
         activeTab={activeTab}
         onSelectTab={(tab) => {
           sa1Audio.play('move');
@@ -315,8 +358,8 @@ export default function App() {
         <div className="flex items-start justify-between gap-3 border-b border-sky-300/25 pb-4 sm:items-center">
           <div className="flex min-w-0 items-center gap-3.5">
             <img
-              src={COVER_IMAGES.edgyiosLogoLocal}
-              alt="Logo ufficiale EdgyiOS"
+              src={activeGame.coverImage}
+              alt={`Logo ufficiale ${activeGame.title}`}
               referrerPolicy="no-referrer"
               className="h-12 w-12 shrink-0 rounded-lg border border-slate-200/50 object-cover shadow-md"
             />
@@ -357,9 +400,10 @@ export default function App() {
           </div>
         </div>
 
-        <div key={activeTab} className="sa1-panel-enter">
+        <div key={`${activeGameId}-${activeTab}`} className="sa1-panel-enter">
           {activeTab === 'mods' ? (
             <InstalledModsView
+              activeGame={activeGame}
               mods={workspace.mods}
               codes={workspace.codes}
               isConnected={workspace.directory.connected}
@@ -377,6 +421,7 @@ export default function App() {
             />
           ) : (
             <GameBananaBrowser
+              activeGame={activeGame}
               installedMods={workspace.mods}
               isConnected={workspace.directory.connected}
               onInstallMod={handleInstallOrImportMod}
@@ -409,6 +454,7 @@ export default function App() {
 
       <SaveConfirmModal
         open={saveModalOpen}
+        activeGame={activeGame}
         onClose={() => setSaveModalOpen(false)}
         onDownloadBundleZip={handleDownloadBundleZip}
         enabledModsCount={workspace.mods.filter((m) => m.enabled).length}

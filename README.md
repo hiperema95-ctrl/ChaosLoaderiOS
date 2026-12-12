@@ -4,7 +4,7 @@
 
 # ChaosLoaderiOS
 
-### *Native iOS Mod Manager Companion for EdgyiOS*
+### *Native iOS Mod Manager Companion for EdgyiOS & KronosiOS*
 
 **Native iOS & iPadOS mod manager (SwiftUI · ActivityKit · Dynamic Island · Multi-Download Queue) developed by hiperema with Google AI Studio**
 
@@ -31,9 +31,9 @@
 
 ## Overview
 
-**ChaosLoaderiOS** is the dedicated native iOS and iPadOS Mod Manager created by **hiperema** as the official companion app to **[EdgyiOS](https://github.com/hiperema95-ctrl/edgyios)** (*Shadow The Hedgehog Recompiled for iOS*, powered by [FoxWorkshop/ShadowRecomp](https://github.com/FoxWorkshop/ShadowRecomp)).
+**ChaosLoaderiOS** is the dedicated native iOS and iPadOS Mod Manager created by **hiperema** as the official companion app to **[EdgyiOS](https://github.com/hiperema95-ctrl/edgyios)** (*Shadow The Hedgehog Recompiled for iOS*, powered by [FoxWorkshop/ShadowRecomp](https://github.com/FoxWorkshop/ShadowRecomp)) and **[KronosiOS](https://github.com/hiperema95-ctrl/KronosiOS)** (*Sonic '06 Recompiled for iOS*, powered by [sonicnext-dev/MarathonRecomp](https://github.com/sonicnext-dev/MarathonRecomp)).
 
-Built in pure **Swift 5.9 / SwiftUI** with a dedicated **WidgetKit / ActivityKit** extension, ChaosLoaderiOS lets you browse the live **GameBanana** ShadowRecomp mod catalog, trigger **1-Click `shthrmm:`** downloads directly from Safari, queue multiple downloads simultaneously with real-time **Dynamic Island** progress updates in the background, natively decompress `.zip`, `.7z`, and `.rar` (RAR4/RAR5) archives on-device, customize per-mod `configschema.xml` options, toggle ShadowRecomp built-in cheats, and export a ready-to-play `mods/` folder straight into **EdgyiOS** — without needing a Mac or PC.
+Built in pure **Swift 5.9 / SwiftUI** with a dedicated **WidgetKit / ActivityKit** extension, ChaosLoaderiOS lets you switch seamlessly between **EdgyiOS** and **KronosiOS**, browse live **GameBanana** mod catalogs (`26416` for ShadowRecomp; `23176` + `6836` merged for MarathonRecomp / Sonic '06), trigger **1-Click `shthrmm:`, `sonic06mm:`, and `hedgemm:`** downloads directly from Safari, queue multiple downloads simultaneously with real-time **Dynamic Island** progress updates in the background, natively decompress `.zip`, `.7z`, and `.rar` (RAR4/RAR5) archives on-device, customize per-mod `configschema.xml` options, toggle built-in ShadowRecomp & MarathonRecomp cheats, and export ready-to-play `mods/` folders straight into **EdgyiOS** or **KronosiOS** — without needing a Mac or PC.
 
 > **Important — Zero Copyrighted Assets:** Neither this repository nor the generated `.ipa` contains any copyrighted game files, SEGA/Sonic Team audio, textures, ROMs, ISOs, or third-party mod binaries. The menu soundtrack was composed specifically using **Google Flow Music**, and all icons and UI graphics are original. Mods are downloaded directly by the user from **GameBanana** and remain the property of their respective creators. See [LEGAL.md](LEGAL.md) for the complete legal & licensing audit.
 
@@ -41,12 +41,13 @@ Built in pure **Swift 5.9 / SwiftUI** with a dedicated **WidgetKit / ActivityKit
 
 ## iOS Exclusive Features
 
-### 1. Live GameBanana Catalog & 1-Click Safari Install (`shthrmm:`)
-- **Integrated GameBanana API v11 Browser:** Browse, sort (Most Downloaded, Most Liked, Newest, Latest Updated), filter by category, preview full screenshot galleries, or paste a direct GameBanana URL or Mod ID (e.g. `741459`) for instant lookup.
-- **Native `shthrmm:` URL Scheme Handler:** Tap any **1-Click Install (SA Mod Manager / ShadowRecomp)** button in Safari on iPhone or iPad to launch ChaosLoaderiOS and start downloading the package automatically.
+### 1. Multi-Game Hub (EdgyiOS & KronosiOS) + Live GameBanana Catalog & 1-Click Safari Install
+- **Two Dedicated Workspaces:** Independent mod lists, load orders, cheats, and export bundles for **EdgyiOS** (`Documents/EdgyiOS_Workspace/ShadowRecomp`) and **KronosiOS** (`Documents/KronosiOS_Workspace/MarathonRecomp`).
+- **Integrated GameBanana API v11 Browser:** Browse, sort (Most Downloaded, Most Liked, Newest), preview full screenshot galleries, or paste a direct GameBanana URL or Mod ID (e.g. `741459`) for instant lookup across **ShadowRecomp (`26416`)** and **MarathonRecomp / Sonic '06 (`23176` + `6836`)**.
+- **Native 1-Click URL Scheme Handler (`shthrmm:`, `sonic06mm:`, `hedgemm:`):** Tap any GameBanana 1-Click Install button in Safari on iPhone or iPad to launch ChaosLoaderiOS, automatically select **EdgyiOS** or **KronosiOS**, and enqueue the download.
 
 ### 2. Multi-Download Queue & Real-Time Dynamic Island Live Activity
-- **Multi-Download Queue Management:** Tap multiple mods to queue them cleanly without interrupting the active transfer. Pause any active download via `URLSessionDownloadTask.cancel(byProducingResumeData:)`, resume later, immediately promote a queued mod to the front, or remove individual items from the queue.
+- **Multi-Download Queue Management:** Tap multiple mods to queue them cleanly without interrupting the active transfer (even across EdgyiOS and KronosiOS). Pause any active download via `URLSessionDownloadTask.cancel(byProducingResumeData:)`, resume later, immediately promote a queued mod to the front, or remove individual items from the queue.
 - **Real-Time Dynamic Island & Lock Screen Updates:** Displays live aggregate percentage across all queued/active downloads, transfer speed (`MB/s` / `KB/s`), active/total counter, and completion/failure status via `ChaosLoaderiOSWidgets.appex`.
 - **Reliable Background Keep-Alive (`iTorrent`-Inspired Pulse Engine):** Uses a clean-room Swift 10-second `AVAudioSession` (`.mixWithOthers`) silent-pulse + `UIBackgroundTask` renewal loop paired with 4-second `ActivityKit` updates so background downloads and Dynamic Island percentages stay live without stalling or interrupting your music/podcasts.
 
@@ -55,13 +56,15 @@ Built in pure **Swift 5.9 / SwiftUI** with a dedicated **WidgetKit / ActivityKit
   - **`.zip`:** Pure Swift extractor powered by Apple's `Compression` framework (`COMPRESSION_ZLIB`).
   - **`.7z` (LZMA / LZMA2):** Powered by [OlehKulykov/PLzmaSDK](https://github.com/OlehKulykov/PLzmaSDK) (`v1.5.0`).
   - **`.rar` / RAR5:** Powered by [mtgto/Unrar.swift](https://github.com/mtgto/Unrar.swift) (`v0.5.4`, decompression-only via RARLAB UnRAR).
-- **Smart `mod.ini` Detection & Safe Path Sanitization:** Automatically unwraps nested mod folders, blocks path-traversal entries (`..`), writes atomically via `NSFileCoordinator`, and verifies installed files on disk.
+- **Smart `mod.ini` Detection & Safe Path Sanitization:** Automatically unwraps nested mod folders, detects ShadowRecomp (`game/`, `replace.ini`) and MarathonRecomp (`xenon/`, `disk/`, `work/`, `.arc`, `.xma`, `.wmv`) assets, blocks path-traversal entries (`..`), writes atomically via `NSFileCoordinator`, and verifies installed files on disk.
 
-### 4. Full ShadowRecomp & EdgyiOS Mod Configuration
+### 4. Full ShadowRecomp (EdgyiOS) & MarathonRecomp (KronosiOS) Mod Configuration
 - **Load Order & Priority Management:** Reorder installed mods, toggle mods ON/OFF, filter by active/disabled state, and delete mods cleanly.
-- **Native `configschema.xml` Editor:** Parses SA Mod Manager / ShadowRecomp `configschema.xml` schemas into interactive SwiftUI controls (toggles, pickers, sliders, text inputs) and writes standard `config.ini` files.
-- **Built-In ShadowRecomp Cheats:** Toggle official ShadowRecomp codes (`QuickBoot`, `InfiniteLives`, `InfiniteAmmo`, `AllStagesUnlocked`, `EasyLastStoryUnlock`, `FillChaosControlGaugeOnInput`, `FillChaosBlastGaugeOnInput`, `AllPartnersCanHomingAttack`) saved straight into `Default.json` and `ModsConfig.toml`.
-- **One-Tap Export to EdgyiOS:** Exports the complete `mods/` directory (including `mods/.modloader/profiles/Default.json`, `profiles.json`, and `ModsConfig.toml`) directly into **On My iPhone → EdgyiOS → ShadowRecomp** via the native iOS Files picker.
+- **Native `configschema.xml` Editor:** Parses SA Mod Manager / HMM `configschema.xml` schemas into interactive SwiftUI controls (toggles, pickers, sliders, text inputs) and writes standard `config.ini` files.
+- **Built-In Engine Cheats:**
+  - **EdgyiOS (ShadowRecomp):** `QuickBoot`, `InfiniteLives`, `InfiniteAmmo`, `AllStagesUnlocked`, `EasyLastStoryUnlock`, `FillChaosControlGaugeOnInput`, `FillChaosBlastGaugeOnInput`, `AllPartnersCanHomingAttack`.
+  - **KronosiOS (MarathonRecomp):** `BootDirectlyToTitle`, `DisableLives`, `AlwaysHaveInvincibility`, `AlwaysHaveHighSpeed`, `RestoreSonicActionGauge`, `RestoreHomingSpam`, `MidairControlForMachSpeed`, `UnlockSnowboardControl`, `IncreasedChaosBlastRange`, `RestoreContextualHUDColors`, `DisableTitleInputDelay`, `EnableDebugMode`.
+- **One-Tap Export to EdgyiOS or KronosiOS:** Exports the complete `mods/` directory (including `mods/.modloader/profiles/Default.json`, `profiles.json`, and `ModsConfig.toml`) directly into **On My iPhone → EdgyiOS → ShadowRecomp** or **On My iPhone → KronosiOS → MarathonRecomp** via the native iOS Files picker.
 
 ### 5. 10-Language Localization, Diagnostic Logs & Original BGM
 - **10 Languages with Automatic System Detection:** English, Italian, Spanish, French, German, Portuguese, Japanese, Chinese (Simplified), Korean, and Russian — with automatic iOS device detection plus an in-app language switcher.
@@ -94,7 +97,7 @@ Minimum OS Requirement: **iOS 17.0+ / iPadOS 17.0+** · **arm64** (Apple Silicon
 
 ## How It Was Developed
 
-**ChaosLoaderiOS** was designed, architected, and tested on real iOS hardware by **hiperema** (creator of **[EdgyiOS](https://github.com/hiperema95-ctrl/edgyios)**) in collaboration with **Google AI Studio**, using an automated **GitHub Actions macOS-15** cloud pipeline so no physical Mac is ever required to build or package the `.ipa`. The menu background music (`ios/Resources/bgm_menu.mp3`) was generated specifically for this app via **Google Flow Music**.
+**ChaosLoaderiOS** was designed, architected, and tested on real iOS hardware by **hiperema** (creator of **[EdgyiOS](https://github.com/hiperema95-ctrl/edgyios)** and **[KronosiOS](https://github.com/hiperema95-ctrl/KronosiOS)**) in collaboration with **Google AI Studio**, using an automated **GitHub Actions macOS-15** cloud pipeline so no physical Mac is ever required to build or package the `.ipa`. The menu background music (`ios/Resources/bgm_menu.mp3`) was generated specifically for this app via **Google Flow Music**.
 
 ### Technical Architecture
 
@@ -103,12 +106,12 @@ GitHub Actions (macos-15 arm64 Runner)
  ├── Fetch Swift Packages (PLzmaSDK v1.5.0 + Unrar.swift v0.5.4)
  ├── XcodeGen (ios/project.yml → ChaosLoaderiOS.xcodeproj)
  │     ├── Target 1: ChaosLoaderiOS.app (com.hiperema.chaosloader.ios)
- │     │     ├── SwiftUI Interface & 10-Language Localization
- │     │     ├── GameBanana API v11 Client & shthrmm: 1-Click Handler
- │     │     ├── Background URLSession Multi-Download Queue
+ │     │     ├── SwiftUI Interface (EdgyiOS + KronosiOS) & 10-Language Localization
+ │     │     ├── GameBanana API v11 Client (26416 / 23176+6836) & 1-Click Handler (shthrmm:, sonic06mm:, hedgemm:)
+ │     │     ├── Background URLSession Multi-Download Queue (per-game isolated workspaces)
  │     │     ├── BackgroundDownloadKeepAlive (10s Silent-Pulse Renewal Loop)
  │     │     ├── Native Archive Installer (.zip + PLzmaSDK .7z + Unrar .rar)
- │     │     ├── ShadowRecomp Profile & configschema.xml / config.ini Engine
+ │     │     ├── ShadowRecomp & MarathonRecomp Profile + configschema.xml / config.ini Engine
  │     │     ├── AppDiagnosticLogger (Documents/ChaosLoaderiOS_debug.log)
  │     │     └── Original Google Flow Music BGM (bgm_menu.mp3)
  │     └── Target 2: ChaosLoaderiOSWidgets.appex (com.hiperema.chaosloader.ios.widgets)
@@ -117,7 +120,7 @@ GitHub Actions (macos-15 arm64 Runner)
  └── ldid Ad-Hoc Sign → ChaosLoaderiOS-iOS-v1.0.0-Unsigned.ipa (Feather & LiveContainer Ready)
 ```
 
-> **Bonus Web / PWA Companion:** This repository also includes a Vite + React + TypeScript PWA preview (`npm run dev` / `npm run build`) sharing the same ShadowRecomp profile logic, multi-download queue model, and automated `node:test` verification suite.
+> **Bonus Web / PWA Companion:** This repository also includes a Vite + React + TypeScript PWA preview (`npm run dev` / `npm run build`) sharing the same ShadowRecomp & MarathonRecomp profile logic, multi-download queue model, and automated `node:test` verification suite.
 
 ---
 
@@ -127,15 +130,17 @@ ChaosLoaderiOS builds on open-source standards, native decompression libraries, 
 
 | Project / Resource | Author / Organization | Role in ChaosLoaderiOS | License |
 | :--- | :--- | :--- | :--- |
-| **[EdgyiOS](https://github.com/hiperema95-ctrl/edgyios)** | **hiperema** (`hiperema95-ctrl`) | Target iOS game port, custom icon, and companion ecosystem designed alongside ChaosLoaderiOS | GPL-3.0 |
-| **[ShadowRecomp](https://github.com/FoxWorkshop/ShadowRecomp)** | FoxWorkshop | Upstream recompilation engine & mod profile specification (`profiles.json`, `Default.json`, `ModsConfig.toml`) | GPL-3.0 (interoperability only; no code linked) |
-| **[SA-Mod-Manager](https://github.com/X-Hax/SA-Mod-Manager)** | X-Hax | Standard `mod.ini`, `configschema.xml`, `config.ini` schema & `shthrmm:` 1-Click protocol convention | MIT |
+| **[EdgyiOS](https://github.com/hiperema95-ctrl/edgyios)** | **hiperema** (`hiperema95-ctrl`) | Target iOS Shadow The Hedgehog port, custom icon, and companion ecosystem designed alongside ChaosLoaderiOS | GPL-3.0 |
+| **[KronosiOS](https://github.com/hiperema95-ctrl/KronosiOS)** | **hiperema** (`hiperema95-ctrl`) | Target iOS Sonic '06 (MarathonRecomp) port, custom icon, and native ChaosLoaderiOS mod bridge | GPL-3.0 |
+| **[ShadowRecomp](https://github.com/FoxWorkshop/ShadowRecomp)** | FoxWorkshop | Upstream ShadowRecomp engine & mod profile specification (`profiles.json`, `Default.json`, `ModsConfig.toml`) | GPL-3.0 (interoperability only; no code linked) |
+| **[MarathonRecomp](https://github.com/sonicnext-dev/MarathonRecomp)** | sonicnext-dev | Upstream Sonic '06 recompilation engine, mod loader conventions & native cheat keys (`config_def.h`) | GPL-3.0 (interoperability only; no code linked) |
+| **[SA-Mod-Manager](https://github.com/X-Hax/SA-Mod-Manager)** | X-Hax | Standard `mod.ini`, `configschema.xml`, `config.ini` schema & 1-Click protocol conventions (`shthrmm:`, `sonic06mm:`, `hedgemm:`) | MIT |
 | **[iTorrent](https://github.com/XITRIX/iTorrent)** | XITRIX | Architectural inspiration for the clean-room 10s silent-pulse `UIBackgroundTask` + real-time Live Activity keep-alive pattern | MIT (clean-room Swift implementation) |
 | **[PLzmaSDK](https://github.com/OlehKulykov/PLzmaSDK)** (`v1.5.0`) | Oleh Kulykov & Igor Pavlov | Native on-device `.7z` (LZMA / LZMA2) archive decompression on iOS arm64 | MIT + LZMA SDK (Public Domain) |
 | **[Unrar.swift](https://github.com/mtgto/Unrar.swift)** (`v0.5.4`) | mtgto & RARLAB (Alexander Roshal) | Native on-device `.rar` / RAR5 archive decompression on iOS arm64 (decompression-only) | MIT (Swift wrapper) + RARLAB Freeware UnRAR License |
-| **[GameBanana API v11](https://gamebanana.com/)** | GameBanana | Public ShadowRecomp (`26416`) mod catalog, screenshots, metadata & user-initiated downloads | Third-Party Public API |
+| **[GameBanana API v11](https://gamebanana.com/)** | GameBanana | Public ShadowRecomp (`26416`) & MarathonRecomp / Sonic '06 (`23176`, `6836`) mod catalogs, screenshots & user-initiated downloads | Third-Party Public API |
 | **[XcodeGen](https://github.com/yonaskolb/XcodeGen)** | Yonas Kolb | Reproducible Xcode project generation from `ios/project.yml` in GitHub Actions | MIT |
-| **[Feather](https://github.com/khcrysalis/Feather)** | khcrysalis | Recommended standalone iOS sideloading signer (enables Dynamic Island + Safari `shthrmm:` 1-Click) | GPL-3.0 (external tool) |
+| **[Feather](https://github.com/khcrysalis/Feather)** | khcrysalis | Recommended standalone iOS sideloading signer (enables Dynamic Island + Safari 1-Click schemes) | GPL-3.0 (external tool) |
 | **[LiveContainer](https://github.com/LiveContainer/LiveContainer)** | LiveContainer Team | Supported containerized iOS execution environment | AGPL-3.0 (external tool) |
 | **Google AI Studio** | Google | AI-assisted co-development platform used by **hiperema** to engineer & test ChaosLoaderiOS | Development Tool |
 | **Google Flow Music** | Google | Original ambient menu background track (`bgm_menu.mp3` / *Cyber Menu Ambient Beat*) | Original Generated Audio |
@@ -165,13 +170,17 @@ You can build a fresh unsigned `.ipa` directly from GitHub in ~3–5 minutes usi
 1. Download `ChaosLoaderiOS-iOS-v1.0.0-Unsigned.ipa` from Releases or GitHub Actions Artifacts.
 2. Import the `.ipa` into **[Feather](https://github.com/khcrysalis/Feather)** on your iPhone or iPad.
 3. Sign and install the app (ensure the embedded **`ChaosLoaderiOSWidgets.appex`** extension is signed alongside the main app so **Dynamic Island** works).
-4. Open **ChaosLoaderiOS**, download & configure your mods from the **Mod Catalog** or Safari (`shthrmm:` 1-Click), tap **Save**, and export the `mods/` folder to **On My iPhone → EdgyiOS → ShadowRecomp**.
+4. Open **ChaosLoaderiOS**, select **EdgyiOS** or **KronosiOS**, download & configure your mods from the **Mod Catalog** or Safari (`shthrmm:`, `sonic06mm:`, `hedgemm:`), tap **Save**, and export the `mods/` folder to:
+   - **EdgyiOS:** `On My iPhone → EdgyiOS → ShadowRecomp`
+   - **KronosiOS:** `On My iPhone → KronosiOS → MarathonRecomp`
 
 ### Option B — Running inside LiveContainer
 1. Download `ChaosLoaderiOS-iOS-v1.0.0-Unsigned.ipa` on your iPhone or iPad.
 2. Open **[LiveContainer](https://github.com/LiveContainer/LiveContainer)** → tap **`+`** → select the `.ipa` file to import **ChaosLoaderiOS**.
-3. Launch **ChaosLoaderiOS**, download & configure your mods, then export the `mods/` folder into your **EdgyiOS** container (`LiveContainer / Data / Application / <EdgyiOS-UUID> / Documents / ShadowRecomp`).
-4. Note: Due to iOS extension sandboxing inside containers, Live Activities (`ChaosLoaderiOSWidgets.appex`) and custom URL schemes (`shthrmm:`) require standalone signing (Option A).
+3. Launch **ChaosLoaderiOS**, select your game, download & configure your mods, then export the `mods/` folder into the corresponding container:
+   - **EdgyiOS:** `LiveContainer / Data / Application / <EdgyiOS-UUID> / Documents / ShadowRecomp`
+   - **KronosiOS:** `LiveContainer / Data / Application / <KronosiOS-UUID> / Documents / MarathonRecomp`
+4. Note: Due to iOS extension sandboxing inside containers, Live Activities (`ChaosLoaderiOSWidgets.appex`) and custom URL schemes (`shthrmm:`, `sonic06mm:`, `hedgemm:`) require standalone signing (Option A).
 
 ---
 
@@ -189,6 +198,6 @@ Please read **[LEGAL.md](LEGAL.md)** in full before using, distributing, or cont
 
 <div align="center">
 
-**Made with ❤️ for the EdgyiOS & ShadowRecomp community by hiperema**
+**Made with ❤️ for the EdgyiOS & KronosiOS community by hiperema**
 
 </div>

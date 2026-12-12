@@ -418,7 +418,16 @@ enum ModArchiveInstaller {
 
                     let lowerRel = item.relativePath.lowercased()
                     if lowerRel == "mod.ini" { foundModIni = true }
-                    if lowerRel.hasPrefix("game/") || lowerRel == "replace.ini" || lowerRel == "colors.ini" || lowerRel == "config.ini" {
+                    if lowerRel.hasPrefix("game/")
+                        || lowerRel.hasPrefix("xenon/")
+                        || lowerRel.hasPrefix("disk/")
+                        || lowerRel.hasPrefix("work/")
+                        || lowerRel == "replace.ini"
+                        || lowerRel == "colors.ini"
+                        || lowerRel == "config.ini"
+                        || lowerRel.hasSuffix(".arc")
+                        || lowerRel.hasSuffix(".xma")
+                        || lowerRel.hasSuffix(".wmv") {
                         foundAssets = true
                     }
 

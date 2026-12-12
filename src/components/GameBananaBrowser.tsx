@@ -28,15 +28,16 @@ import {
 } from '../core/downloadQueue';
 import {getTranslations} from '../core/i18n';
 import {
-  FALLBACK_GAMEBANANA_MODS,
   formatBytes,
+  getFallbackCatalogForGame,
   inspectArchiveEntries,
   sanitizeFolderName,
   serializeModIni,
 } from '../core/modManagerEngine';
-import type {GameBananaMod, GameBananaModDetail, InstalledMod} from '../core/types';
+import type {GameBananaMod, GameBananaModDetail, GameProfile, InstalledMod} from '../core/types';
 
 interface GameBananaBrowserProps {
+  activeGame: GameProfile;
   installedMods: InstalledMod[];
   isConnected: boolean;
   onInstallMod: (mod: InstalledMod, archiveBlob?: Blob) => void;
@@ -46,6 +47,7 @@ interface GameBananaBrowserProps {
 type SortMode = 'popular' | 'newest' | 'liked' | 'updated';
 
 export function GameBananaBrowser({
+  activeGame,
   installedMods,
   isConnected,
   onInstallMod,
@@ -58,7 +60,7 @@ export function GameBananaBrowser({
     {id: 'newest', label: t.sortNewest},
     {id: 'updated', label: t.sortUpdated},
   ];
-  const SHADOW_RECOMP_GAME_ID = 26416;
+  const catalogIdsKey = activeGame.gameBananaCatalogIds.join(',');
   const [sort, setSort] = useState<SortMode>('popular');
   const [page, setPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
@@ -156,13 +158,22 @@ export function GameBananaBrowser({
   );
 
   const fetchCatalog = useCallback(
-    async (targetGameId: number, query: string, sortMode: SortMode, targetPage: number, append = false) => {
+    async (
+      targetGameIdsKey: string,
+      targetPrimaryId: number,
+      query: string,
+      sortMode: SortMode,
+      targetPage: number,
+      append = false,
+    ) => {
       if (append) setLoadingMore(true);
       else setLoading(true);
       setErrorMsg(null);
+      const fallbackMods = getFallbackCatalogForGame(activeGame.id);
       try {
         const params = new URLSearchParams({
-          gameId: String(targetGameId),
+          gameId: String(targetPrimaryId),
+          gameIds: targetGameIdsKey,
           perPage: '50',
           page: String(targetPage),
           sort: sortMode,
@@ -193,8 +204,8 @@ export function GameBananaBrowser({
           setIsComplete(true);
           setUsingFallback(false);
         } else if (!append) {
-          setMods(FALLBACK_GAMEBANANA_MODS);
-          setTotalCount(FALLBACK_GAMEBANANA_MODS.length);
+          setMods(fallbackMods);
+          setTotalCount(fallbackMods.length);
           setIsComplete(true);
           setUsingFallback(true);
         }
@@ -202,41 +213,57 @@ export function GameBananaBrowser({
         if (!append) {
           const qLower = query.trim().toLowerCase();
           const filteredFallback = qLower
-            ? FALLBACK_GAMEBANANA_MODS.filter(
+            ? fallbackMods.filter(
                 (m) => m.name.toLowerCase().includes(qLower) || String(m.id) === qLower,
               )
-            : FALLBACK_GAMEBANANA_MODS;
+            : fallbackMods;
           setMods(filteredFallback);
           setTotalCount(filteredFallback.length);
           setIsComplete(true);
           setUsingFallback(true);
-          setErrorMsg('Connessione diretta a GameBanana non disponibile: mostrato il catalogo locale ShadowRecomp.');
+          setErrorMsg(
+            `Connessione diretta a GameBanana non disponibile: mostrato il catalogo locale ${activeGame.defaultFolderName}.`,
+          );
         }
       } finally {
         setLoading(false);
         setLoadingMore(false);
       }
     },
-    [],
+    [activeGame.defaultFolderName, activeGame.id],
   );
 
   useEffect(() => {
     setPage(1);
     setCategory('__ALL__');
-    fetchCatalog(SHADOW_RECOMP_GAME_ID, activeQuery, sort, 1, false);
-  }, [activeQuery, sort, fetchCatalog]);
+    fetchCatalog(catalogIdsKey, activeGame.gameBananaId, activeQuery, sort, 1, false);
+  }, [catalogIdsKey, activeGame.gameBananaId, activeQuery, sort, fetchCatalog]);
 
   const availableCategories = useMemo(() => {
-    const set = new Set<string>();
+    const byKey = new Map<string, string>();
     for (const m of mods) {
-      if (m.category && m.category.trim()) set.add(m.category.trim());
+      const trimmed = m.category?.trim();
+      if (!trimmed) continue;
+      const key = trimmed.toLowerCase();
+      const existing = byKey.get(key);
+      if (!existing) {
+        byKey.set(key, trimmed);
+      } else {
+        // Prefer variants with more uppercase initials (e.g. "Game Files" over "Game files")
+        const existingCaps = (existing.match(/[A-Z]/g) ?? []).length;
+        const candidateCaps = (trimmed.match(/[A-Z]/g) ?? []).length;
+        if (candidateCaps > existingCaps) {
+          byKey.set(key, trimmed);
+        }
+      }
     }
-    return ['__ALL__', ...Array.from(set).sort((a, b) => a.localeCompare(b))];
+    return ['__ALL__', ...Array.from(byKey.values()).sort((a, b) => a.localeCompare(b))];
   }, [mods]);
 
   const filteredMods = useMemo(() => {
     if (category === '__ALL__') return mods;
-    return mods.filter((m) => m.category === category);
+    const target = category.trim().toLowerCase();
+    return mods.filter((m) => (m.category?.trim().toLowerCase() ?? '') === target);
   }, [mods, category]);
 
   const openModDetail = async (mod: GameBananaMod) => {
@@ -252,7 +279,7 @@ export function GameBananaBrowser({
     } catch {
       setDetail({
         ...mod,
-        description: 'Mod compatibile con ShadowRecomp / EdgyiOS nel formato SA Mod Manager (mod.ini).',
+        description: `Mod compatibile con ${activeGame.defaultFolderName} / ${activeGame.title} (mod.ini).`,
         screenshots: mod.thumbnailUrl ? [mod.thumbnailUrl] : [],
         files: [],
       });
@@ -424,12 +451,13 @@ export function GameBananaBrowser({
         let sizeBytes = filesize || 3_500_000;
         let hasDll = Boolean(filename?.toLowerCase().includes('dll'));
         let hasPlayableAssets = false;
-        let modIdAttr: string | undefined = mod.id === 741459 ? 'shthr.reloaded' : undefined;
+        let modIdAttr: string | undefined =
+          activeGame.id === 'edgyios' && mod.id === 741459 ? 'shthr.reloaded' : undefined;
         let modIniRaw = serializeModIni({
           name: mod.name,
           author: mod.author,
           version: mod.version,
-          description: `GameBanana (ID ${mod.id}) · EdgyiOS.`,
+          description: `GameBanana (ID ${mod.id}) · ${activeGame.title}.`,
           category: mod.category,
           modId: modIdAttr,
           gameBananaItemId: mod.id,
@@ -501,7 +529,7 @@ export function GameBananaBrowser({
           description:
             currentDetail?.id === mod.id && currentDetail.description
               ? currentDetail.description.slice(0, 220)
-              : `Mod GameBanana per ShadowRecomp / EdgyiOS (${mod.category}).`,
+              : `Mod GameBanana per ${activeGame.defaultFolderName} / ${activeGame.title} (${mod.category}).`,
           category: mod.category,
           modId: modIdAttr,
           enabled: true,
@@ -530,13 +558,13 @@ export function GameBananaBrowser({
           loadedBytes: sizeBytes,
           totalBytes: sizeBytes,
           bytesPerSecond: 0,
-          message: `"${mod.name}" pronta! Premi SALVA per scriverla in EdgyiOS.`,
+          message: `"${mod.name}" pronta! Premi SALVA per scriverla in ${activeGame.title}.`,
         }));
 
         setInstallNotice(
           isSevenZip
-            ? `"${mod.name}" scaricata (${formatBytes(sizeBytes)}). Su iOS nativo l’archivio .7z viene estratto automaticamente con PLzmaSDK in mods/${folderName}/ (incluso ModID e file game/). Premi SALVA per applicare.`
-            : `"${mod.name}" scaricata ed estratta (${fileCount} file). Premi SALVA in alto per applicarla a EdgyiOS.`,
+            ? `"${mod.name}" scaricata (${formatBytes(sizeBytes)}). Su iOS nativo l’archivio .7z viene estratto automaticamente con PLzmaSDK in mods/${folderName}/. Premi SALVA per applicare.`
+            : `"${mod.name}" scaricata ed estratta (${fileCount} file). Premi SALVA in alto per applicarla a ${activeGame.title}.`,
         );
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
@@ -612,7 +640,7 @@ export function GameBananaBrowser({
   const handleLoadMore = () => {
     const nextPage = page + 1;
     setPage(nextPage);
-    fetchCatalog(SHADOW_RECOMP_GAME_ID, activeQuery, sort, nextPage, true);
+    fetchCatalog(catalogIdsKey, activeGame.gameBananaId, activeQuery, sort, nextPage, true);
   };
 
   return (
@@ -845,7 +873,7 @@ export function GameBananaBrowser({
               setSearchInput('');
               setActiveQuery('');
               setPage(1);
-              fetchCatalog(SHADOW_RECOMP_GAME_ID, '', sort, 1, false);
+              fetchCatalog(catalogIdsKey, activeGame.gameBananaId, '', sort, 1, false);
             }}
             aria-label={t.refreshBtn}
             className="flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-sky-400/30 bg-[#061b4c] px-4 py-2 text-sm font-medium text-sky-100 hover:border-sky-300/70 hover:text-white whitespace-nowrap shrink-0"
@@ -901,7 +929,7 @@ export function GameBananaBrowser({
       {!isConnected && (
         <div className="flex items-center gap-2.5 rounded-lg border border-sky-400/35 bg-[#051a4a]/80 px-4 py-3 text-sm text-sky-100">
           <AlertTriangle className="h-4 w-4 shrink-0 text-sky-300" />
-          <span>Collega prima la cartella di EdgyiOS per salvare le mod scaricate.</span>
+          <span>Collega prima la cartella di {activeGame.title} per salvare le mod scaricate.</span>
         </div>
       )}
 

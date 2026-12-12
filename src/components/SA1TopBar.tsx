@@ -1,9 +1,9 @@
 import {Save} from 'lucide-react';
-import {COVER_IMAGES} from '../core/games';
 import {getTranslations} from '../core/i18n';
-import type {ActiveTab} from '../core/types';
+import type {ActiveTab, GameProfile} from '../core/types';
 
 interface SA1TopBarProps {
+  activeGame: GameProfile;
   activeTab: ActiveTab;
   onSelectTab: (tab: ActiveTab) => void;
   onReturnToHub: () => void;
@@ -13,6 +13,7 @@ interface SA1TopBarProps {
 }
 
 export function SA1TopBar({
+  activeGame,
   activeTab,
   onSelectTab,
   onReturnToHub,
@@ -34,23 +35,23 @@ export function SA1TopBar({
       {/* Sonic '06 Metallic Crimson Top Bar */}
       <div className="s06-crimson-strip border-b border-slate-300/35">
         <div className="mx-auto flex h-13 max-w-7xl items-center justify-between gap-3 px-4 sm:h-15 sm:px-6 md:gap-8">
-          {/* Zone 1: Clean EdgyiOS Brand Mark */}
+          {/* Zone 1: Active Game Brand Mark */}
           <button
             type="button"
             onClick={onReturnToHub}
             className="flex items-center gap-2.5 font-display text-sm font-extrabold tracking-[0.14em] text-white drop-shadow-[0_2px_3px_rgba(0,0,0,0.7)] transition-colors hover:text-sky-200 whitespace-nowrap shrink-0 sm:text-base"
-            title="EdgyiOS"
+            title={activeGame.title}
           >
             <img
-              src={COVER_IMAGES.edgyiosLogoLocal}
-              alt="EdgyiOS"
+              src={activeGame.coverImage}
+              alt={activeGame.title}
               className="h-7 w-7 rounded-md border border-slate-200/60 object-cover shadow"
             />
-            <span>EDGYIOS</span>
+            <span>{activeGame.title.toUpperCase()}</span>
           </button>
 
           {/* Zone 2: Strictly 2 main workspace sections */}
-          <nav className="hidden h-full items-center gap-8 md:flex" aria-label="Navigazione EdgyiOS">
+          <nav className="hidden h-full items-center gap-8 md:flex" aria-label={`Navigazione ${activeGame.title}`}>
             {navItems.map((item) => {
               const active = activeTab === item.id;
               return (

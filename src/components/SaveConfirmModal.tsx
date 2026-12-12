@@ -1,8 +1,10 @@
 import {CheckCircle2, Download, Info, ShieldCheck, X} from 'lucide-react';
 import {getTranslations} from '../core/i18n';
+import type {GameProfile} from '../core/types';
 
 interface SaveConfirmModalProps {
   open: boolean;
+  activeGame: GameProfile;
   onClose: () => void;
   onDownloadBundleZip: () => Promise<void>;
   enabledModsCount: number;
@@ -13,6 +15,7 @@ interface SaveConfirmModalProps {
 
 export function SaveConfirmModal({
   open,
+  activeGame,
   onClose,
   onDownloadBundleZip,
   enabledModsCount,
@@ -35,7 +38,7 @@ export function SaveConfirmModal({
             <CheckCircle2 className="h-7 w-7 shrink-0 text-emerald-400" />
             <div>
               <h3 id="save-confirm-title" className="font-display text-xl font-extrabold tracking-wide text-white">
-                {t.savedTitle}
+                {t.savedTitleFor(activeGame.title)}
               </h3>
               <p className="text-xs text-sky-200/80 tabular-nums">
                 {t.savedStats(enabledModsCount, enabledCodesCount)}
@@ -56,9 +59,9 @@ export function SaveConfirmModal({
           <div className="flex items-start gap-2.5 rounded-lg border border-sky-400/25 bg-[#031032] p-3.5">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-sky-300" />
             <div>
-              <p className="font-semibold text-white">{t.profileUpdated}</p>
+              <p className="font-semibold text-white">{t.profileUpdatedFor(activeGame.defaultFolderName)}</p>
               <p className="mt-0.5 font-mono text-xs text-sky-200/80">
-                mods/.modloader/profiles/profiles.json · Default.json · ModsConfig.toml
+                {activeGame.defaultFolderName}/mods/.modloader/profiles/Default.json · ModsConfig.toml
               </p>
             </div>
           </div>
@@ -66,7 +69,7 @@ export function SaveConfirmModal({
           <div className="flex items-start gap-2.5 rounded-lg border border-sky-300/35 bg-[#051a4a]/65 p-3.5 text-sky-100">
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-300" />
             <p className="text-xs leading-relaxed">
-              <strong>{t.manualLaunchTitle}</strong> {t.manualLaunchBody}
+              <strong>{t.manualLaunchTitle}</strong> {t.manualLaunchBodyFor(activeGame.title)}
             </p>
           </div>
         </div>

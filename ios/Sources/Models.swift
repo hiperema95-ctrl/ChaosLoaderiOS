@@ -6,8 +6,84 @@ enum AppFlowStep: Equatable {
     case catalog
 }
 
+enum ManagedGameID: String, CaseIterable, Identifiable, Codable {
+    case edgyios
+    case kronosios
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .edgyios: return "EdgyiOS"
+        case .kronosios: return "KronosiOS"
+        }
+    }
+
+    var uppercaseTitle: String {
+        title.uppercased()
+    }
+
+    var subtitle: String {
+        switch self {
+        case .edgyios: return "Shadow The Hedgehog Recompiled · iOS"
+        case .kronosios: return "Sonic '06 Recompiled (MarathonRecomp) · iOS"
+        }
+    }
+
+    var engine: String {
+        switch self {
+        case .edgyios: return "FoxWorkshop/ShadowRecomp · SA Mod Manager"
+        case .kronosios: return "sonicnext-dev/MarathonRecomp · Mod Loader"
+        }
+    }
+
+    /// Persistent workspace folder inside Documents/. EdgyiOS keeps its legacy path for backwards compatibility.
+    var workspaceSubpath: String {
+        switch self {
+        case .edgyios: return "EdgyiOS_Workspace/ShadowRecomp"
+        case .kronosios: return "KronosiOS_Workspace/MarathonRecomp"
+        }
+    }
+
+    var exportFolderPath: String {
+        switch self {
+        case .edgyios: return "EdgyiOS → ShadowRecomp"
+        case .kronosios: return "KronosiOS → MarathonRecomp"
+        }
+    }
+
+    /// GameBanana catalog IDs fetched for this game (KronosiOS merges MarathonRecomp 23176 + Sonic '06 6836).
+    var catalogGameIds: [Int] {
+        switch self {
+        case .edgyios: return [26416]
+        case .kronosios: return [23176, 6836]
+        }
+    }
+
+    var primaryGameBananaId: Int {
+        catalogGameIds.first ?? 26416
+    }
+
+    var logoURL: URL? {
+        switch self {
+        case .edgyios:
+            return URL(string: "https://raw.githubusercontent.com/hiperema95-ctrl/edgyios/main/ios/AppIcon.jpg")
+        case .kronosios:
+            return URL(string: "https://raw.githubusercontent.com/hiperema95-ctrl/KronosiOS/main/ios/AppIcon.jpg")
+        }
+    }
+
+    var fallbackSystemIcon: String {
+        switch self {
+        case .edgyios: return "bolt.shield.fill"
+        case .kronosios: return "clock.arrow.circlepath"
+        }
+    }
+}
+
 struct GamePortInfo: Identifiable, Equatable {
     let id: String
+    let gameId: ManagedGameID
     let title: String
     let subtitle: String
     let engine: String
@@ -78,6 +154,7 @@ enum DownloadTaskStatus: String, Equatable {
 
 struct DownloadQueueItem: Identifiable, Equatable {
     let id: UUID
+    let targetGame: ManagedGameID
     let summary: GBModSummary
     let file: GBModFile
     var status: DownloadTaskStatus
@@ -328,20 +405,37 @@ struct OneClickModLink: Equatable {
     let fileId: Int?
     let itemType: String
     let itemId: Int?
+    let targetGame: ManagedGameID
 }
 
 enum OneClickInstallParser {
-    /// Parses GameBanana SA Mod Manager 1-Click URLs such as:
-    /// `shthrmm:https://gamebanana.com/mmdl/1900841,gb_itemtype:Mod,gb_itemid:741459`
+    /// Parses GameBanana 1-Click URLs for EdgyiOS (`shthrmm:`) and KronosiOS (`sonic06mm:`, `hedgemm:`), e.g.:
+    /// - `shthrmm:https://gamebanana.com/mmdl/1900841,gb_itemtype:Mod,gb_itemid:741459`
+    /// - `sonic06mm://https://gamebanana.com/mmdl/1870843,Mod,616041`
+    /// - `hedgemm:https://gamebanana.com/mmdl/1870843,Mod,616041`
     static func parse(_ rawInput: String) -> OneClickModLink? {
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
         let decoded = trimmed.removingPercentEncoding ?? trimmed
         let lower = decoded.lowercased()
-        guard lower.hasPrefix("shthrmm:") else { return nil }
 
-        var payload = String(decoded.dropFirst("shthrmm:".count))
+        let matchedPrefix: String
+        let targetGame: ManagedGameID
+        if lower.hasPrefix("shthrmm:") {
+            matchedPrefix = "shthrmm:"
+            targetGame = .edgyios
+        } else if lower.hasPrefix("sonic06mm:") {
+            matchedPrefix = "sonic06mm:"
+            targetGame = .kronosios
+        } else if lower.hasPrefix("hedgemm:") {
+            matchedPrefix = "hedgemm:"
+            targetGame = .kronosios
+        } else {
+            return nil
+        }
+
+        var payload = String(decoded.dropFirst(matchedPrefix.count))
         if payload.lowercased().hasPrefix("//http://") || payload.lowercased().hasPrefix("//https://") {
             payload = String(payload.dropFirst(2))
         }
@@ -403,7 +497,8 @@ enum OneClickInstallParser {
             downloadUrl: parsedUrl.absoluteString,
             fileId: fileId,
             itemType: itemType,
-            itemId: itemId
+            itemId: itemId,
+            targetGame: targetGame
         )
     }
 }

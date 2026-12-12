@@ -6,7 +6,7 @@ import {createServer as createViteServer} from 'vite';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const ALLOWED_GAME_IDS = new Set([26416, 6218]);
+const ALLOWED_GAME_IDS = new Set([26416, 6218, 23176, 6836]);
 
 interface GbImage {
   _sBaseUrl?: string;
@@ -62,10 +62,16 @@ async function startServer() {
 
   app.use(express.json({limit: '2mb'}));
 
-  // GameBanana v11 Mod Index & Direct Lookup Proxy (returns full Mod catalog including 741459)
+  // GameBanana v11 Mod Index & Direct Lookup Proxy (supports EdgyiOS 26416 & KronosiOS 23176+6836)
   app.get('/api/gamebanana/mods', async (req, res) => {
+    const rawGameIdsParam = typeof req.query.gameIds === 'string' ? req.query.gameIds : '';
+    const parsedGameIds = rawGameIdsParam
+      .split(',')
+      .map((v) => Number(v.trim()))
+      .filter((n) => ALLOWED_GAME_IDS.has(n));
     const rawGameId = Number(req.query.gameId ?? 26416);
-    const gameId = ALLOWED_GAME_IDS.has(rawGameId) ? rawGameId : 26416;
+    const primaryGameId = ALLOWED_GAME_IDS.has(rawGameId) ? rawGameId : 26416;
+    const gameIds = parsedGameIds.length > 0 ? Array.from(new Set(parsedGameIds)) : [primaryGameId];
     const page = Math.max(1, Math.min(20, Number(req.query.page ?? 1) || 1));
     const perPage = Math.max(10, Math.min(50, Number(req.query.perPage ?? 50) || 50));
     const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 140) : '';
@@ -80,6 +86,55 @@ async function startServer() {
     };
     const gbSort = sortMap[sortParam] ?? 'Generic_MostDownloaded';
 
+    const fetchSingleCatalog = async (gid: number, targetPage: number) => {
+      let apiUrl: string;
+      if (search.length >= 2) {
+        const params = new URLSearchParams({
+          _sSearchString: search,
+          _idGameRow: String(gid),
+          _nPage: String(targetPage),
+          _nPerpage: String(perPage),
+          _sModelName: 'Mod',
+        });
+        apiUrl = `https://gamebanana.com/apiv11/Util/Search/Results?${params.toString()}`;
+      } else {
+        const params = new URLSearchParams({
+          _nPage: String(targetPage),
+          _nPerpage: String(perPage),
+          _sSort: gbSort,
+        });
+        params.set('_aFilters[Generic_Game]', String(gid));
+        apiUrl = `https://gamebanana.com/apiv11/Mod/Index?${params.toString()}`;
+      }
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 10000);
+      const upstream = await fetch(apiUrl, {
+        headers: {'User-Agent': 'ChaosLoaderiOS/1.0 (+EdgyiOS +KronosiOS)'},
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+
+      if (!upstream.ok) {
+        throw new Error(`HTTP ${upstream.status}`);
+      }
+
+      const data = (await upstream.json()) as {
+        _aRecords?: GbRawRecord[];
+        _aMetadata?: {_nRecordCount?: number; _bIsComplete?: boolean};
+      };
+
+      const records = (data._aRecords ?? [])
+        .filter((r) => r._sModelName === 'Mod' || r._sModelName === 'Sound' || !r._sModelName)
+        .map(normalizeGbRecord);
+
+      return {
+        records,
+        totalCount: data._aMetadata?._nRecordCount ?? records.length,
+        isComplete: data._aMetadata?._bIsComplete ?? true,
+      };
+    };
+
     try {
       // Direct GameBanana URL or numeric Mod ID lookup (e.g. "741459" or "https://gamebanana.com/mods/741459")
       const directIdMatch = search.match(/^(?:https?:\/\/(?:www\.)?gamebanana\.com\/(?:mods|sounds)\/)?(\d+)(?:\/.*)?$/i);
@@ -90,7 +145,7 @@ async function startServer() {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 9000);
         const upstream = await fetch(`https://gamebanana.com/apiv11/${model}/${directId}/ProfilePage`, {
-          headers: {'User-Agent': 'SonicIOSModManager/1.1 (+EdgyiOS LiveContainer)'},
+          headers: {'User-Agent': 'ChaosLoaderiOS/1.0 (+EdgyiOS +KronosiOS)'},
           signal: controller.signal,
         });
         clearTimeout(timeout);
@@ -104,7 +159,7 @@ async function startServer() {
             _aRootCategory: raw._aRootCategory ?? raw._aCategory,
           });
           res.json({
-            gameId,
+            gameId: gameIds[0],
             page: 1,
             totalCount: 1,
             isComplete: true,
@@ -114,54 +169,42 @@ async function startServer() {
         }
       }
 
-      let apiUrl: string;
-      if (search.length >= 2) {
-        const params = new URLSearchParams({
-          _sSearchString: search,
-          _idGameRow: String(gameId),
-          _nPage: String(page),
-          _nPerpage: String(perPage),
-          _sModelName: 'Mod',
-        });
-        apiUrl = `https://gamebanana.com/apiv11/Util/Search/Results?${params.toString()}`;
-      } else {
-        const params = new URLSearchParams({
-          _nPage: String(page),
-          _nPerpage: String(perPage),
-          _sSort: gbSort,
-        });
-        params.set('_aFilters[Generic_Game]', String(gameId));
-        apiUrl = `https://gamebanana.com/apiv11/Mod/Index?${params.toString()}`;
-      }
+      // On page 1 (or search), query all configured catalogs in parallel & deduplicate;
+      // on page 2+, paginate the larger primary/secondary catalog(s) cleanly.
+      const targets = page === 1 || search.length >= 2 ? gameIds : [gameIds[gameIds.length - 1]];
+      const settled = await Promise.allSettled(targets.map((gid) => fetchSingleCatalog(gid, page)));
+      const fulfilled = settled
+        .filter((r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof fetchSingleCatalog>>> => r.status === 'fulfilled')
+        .map((r) => r.value);
 
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 10000);
-      const upstream = await fetch(apiUrl, {
-        headers: {'User-Agent': 'SonicIOSModManager/1.1 (+EdgyiOS LiveContainer)'},
-        signal: controller.signal,
-      });
-      clearTimeout(timeout);
-
-      if (!upstream.ok) {
-        res.status(502).json({error: `GameBanana ha risposto con stato ${upstream.status}`});
+      if (fulfilled.length === 0) {
+        res.status(502).json({error: 'GameBanana non raggiungibile in questo momento.'});
         return;
       }
 
-      const data = (await upstream.json()) as {
-        _aRecords?: GbRawRecord[];
-        _aMetadata?: {_nRecordCount?: number; _bIsComplete?: boolean};
-      };
+      const seenIds = new Set<number>();
+      const mergedRecords: ReturnType<typeof normalizeGbRecord>[] = [];
+      let totalCount = 0;
+      let isComplete = true;
 
-      const records = (data._aRecords ?? [])
-        .filter((r) => r._sModelName === 'Mod' || r._sModelName === 'Sound' || !r._sModelName)
-        .map(normalizeGbRecord);
+      for (const batch of fulfilled) {
+        totalCount += batch.totalCount;
+        if (!batch.isComplete) isComplete = false;
+        for (const rec of batch.records) {
+          if (!seenIds.has(rec.id)) {
+            seenIds.add(rec.id);
+            mergedRecords.push(rec);
+          }
+        }
+      }
 
       res.json({
-        gameId,
+        gameId: gameIds[0],
+        gameIds,
         page,
-        totalCount: data._aMetadata?._nRecordCount ?? records.length,
-        isComplete: data._aMetadata?._bIsComplete ?? true,
-        records,
+        totalCount: Math.max(totalCount, mergedRecords.length),
+        isComplete,
+        records: mergedRecords,
       });
     } catch (err) {
       res.status(502).json({
@@ -356,6 +399,42 @@ async function startServer() {
       res.json({
         repo: 'hiperema95-ctrl/edgyios',
         url: 'https://github.com/hiperema95-ctrl/edgyios',
+        status: 'cached',
+      });
+    }
+  });
+
+  // KronosiOS GitHub metadata check
+  app.get('/api/kronosios/info', async (_req, res) => {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      const upstream = await fetch('https://api.github.com/repos/hiperema95-ctrl/KronosiOS', {
+        headers: {'User-Agent': 'ChaosLoaderiOS/1.0'},
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (!upstream.ok) {
+        res.json({repo: 'hiperema95-ctrl/KronosiOS', url: 'https://github.com/hiperema95-ctrl/KronosiOS', status: 'cached'});
+        return;
+      }
+      const data = (await upstream.json()) as {
+        full_name?: string;
+        stargazers_count?: number;
+        updated_at?: string;
+        html_url?: string;
+      };
+      res.json({
+        repo: data.full_name ?? 'hiperema95-ctrl/KronosiOS',
+        stars: data.stargazers_count ?? 0,
+        updatedAt: data.updated_at ?? null,
+        url: data.html_url ?? 'https://github.com/hiperema95-ctrl/KronosiOS',
+        status: 'live',
+      });
+    } catch {
+      res.json({
+        repo: 'hiperema95-ctrl/KronosiOS',
+        url: 'https://github.com/hiperema95-ctrl/KronosiOS',
         status: 'cached',
       });
     }

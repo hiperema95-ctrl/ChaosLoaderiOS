@@ -1,6 +1,6 @@
 import {Globe, Volume2, VolumeX} from 'lucide-react';
 import {useEffect, useState} from 'react';
-import {COVER_IMAGES, SUPPORTED_GAMES} from '../core/games';
+import {SUPPORTED_GAMES} from '../core/games';
 import {getTranslations} from '../core/i18n';
 import {sa1Audio} from '../core/sa1Audio';
 import type {GameProfile} from '../core/types';
@@ -29,23 +29,31 @@ export function SA1GameSelect({
   onSelectGame,
 }: SA1GameSelectProps) {
   const t = getTranslations();
-  const edgyGame = SUPPORTED_GAMES[0];
-  const [logoSrc, setLogoSrc] = useState<string>(COVER_IMAGES.edgyiosLogoLocal);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [fallbackLogos, setFallbackLogos] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Enter') {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        sa1Audio.play('move');
+        setSelectedIndex((prev) => (prev + 1) % SUPPORTED_GAMES.length);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        sa1Audio.play('move');
+        setSelectedIndex((prev) => (prev - 1 + SUPPORTED_GAMES.length) % SUPPORTED_GAMES.length);
+      } else if (e.key === 'Enter') {
         const tag = (document.activeElement?.tagName || '').toLowerCase();
         if (tag !== 'button' && tag !== 'a') {
           e.preventDefault();
           sa1Audio.play('confirm');
-          onSelectGame(edgyGame);
+          onSelectGame(SUPPORTED_GAMES[selectedIndex] ?? SUPPORTED_GAMES[0]);
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [edgyGame, onSelectGame]);
+  }, [selectedIndex, onSelectGame]);
 
   return (
     <div className="flex min-h-screen w-full flex-col overflow-x-hidden bg-[#020818] text-white select-none">
@@ -105,36 +113,54 @@ export function SA1GameSelect({
               </p>
             </div>
 
-            <nav className="space-y-2.5" aria-label="Opzioni menu">
-              <button
-                type="button"
-                onClick={() => {
-                  sa1Audio.play('confirm');
-                  onSelectGame(edgyGame);
-                }}
-                className="s06-menu-active group relative flex min-h-[60px] w-full translate-x-1 items-center gap-3.5 py-3.5 pl-5 pr-8 text-left text-white transition-transform duration-150"
-              >
-                <Sonic06Chevrons />
-                <img
-                  src={logoSrc}
-                  alt="Icona ufficiale EdgyiOS"
-                  referrerPolicy="no-referrer"
-                  onError={() => {
-                    if (logoSrc !== COVER_IMAGES.edgyiosLogoGithub) {
-                      setLogoSrc(COVER_IMAGES.edgyiosLogoGithub);
-                    }
-                  }}
-                  className="h-12 w-12 shrink-0 rounded-lg border border-slate-200/55 object-cover shadow-md"
-                />
-                <div className="min-w-0">
-                  <span className="block font-display text-sm font-bold tracking-[0.12em] drop-shadow-[0_2px_3px_rgba(0,0,0,0.75)] sm:text-base">
-                    EDGYIOS
-                  </span>
-                  <span className="mt-0.5 block text-xs font-medium text-sky-200/80">
-                    Shadow The Hedgehog Recompiled · iOS
-                  </span>
-                </div>
-              </button>
+            <nav className="space-y-3" aria-label="Opzioni menu">
+              {SUPPORTED_GAMES.map((game, idx) => {
+                const isSelected = idx === selectedIndex;
+                const imgSrc = fallbackLogos[game.id] ? game.coverImageFallback : game.coverImage;
+                return (
+                  <button
+                    key={game.id}
+                    type="button"
+                    data-testid={`game-select-${game.id}`}
+                    onMouseEnter={() => {
+                      if (selectedIndex !== idx) {
+                        setSelectedIndex(idx);
+                      }
+                    }}
+                    onFocus={() => setSelectedIndex(idx)}
+                    onClick={() => {
+                      sa1Audio.play('confirm');
+                      onSelectGame(game);
+                    }}
+                    className={`group relative flex min-h-[68px] w-full items-center gap-3.5 py-3.5 pl-5 pr-8 text-left text-white transition-all duration-150 ${
+                      isSelected
+                        ? 's06-menu-active translate-x-1'
+                        : 'rounded-lg border border-sky-300/25 bg-[#030e2c]/80 hover:border-sky-300/60 hover:bg-[#051845]/90'
+                    }`}
+                  >
+                    <Sonic06Chevrons />
+                    <img
+                      src={imgSrc}
+                      alt={`Icona ufficiale ${game.title}`}
+                      referrerPolicy="no-referrer"
+                      onError={() => {
+                        if (!fallbackLogos[game.id]) {
+                          setFallbackLogos((prev) => ({...prev, [game.id]: true}));
+                        }
+                      }}
+                      className="h-12 w-12 shrink-0 rounded-lg border border-slate-200/55 object-cover shadow-md"
+                    />
+                    <div className="min-w-0">
+                      <span className="block font-display text-sm font-bold tracking-[0.12em] drop-shadow-[0_2px_3px_rgba(0,0,0,0.75)] sm:text-base">
+                        {game.title.toUpperCase()}
+                      </span>
+                      <span className="mt-0.5 block text-xs font-medium text-sky-200/80">
+                        {game.subtitle}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
             </nav>
           </section>
         </div>

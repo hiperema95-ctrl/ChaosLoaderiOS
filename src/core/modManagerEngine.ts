@@ -1,8 +1,9 @@
-import {DEFAULT_SHADOW_RECOMP_CODES} from './games';
+import {getDefaultCodesForGame, getGameProfile} from './games';
 import type {
   BackupSnapshot,
   DirectoryDetectionResult,
   GameBananaMod,
+  GameId,
   GeneratedConfigFiles,
   InstalledMod,
   ModIniData,
@@ -205,13 +206,24 @@ export function inspectArchiveEntries(
       return (
         low.startsWith('game/') ||
         low.includes('/game/') ||
+        low.startsWith('xenon/') ||
+        low.includes('/xenon/') ||
+        low.startsWith('disk/') ||
+        low.includes('/disk/') ||
+        low.startsWith('work/') ||
+        low.includes('/work/') ||
         low === 'replace.ini' ||
         low.endsWith('/replace.ini') ||
         low === 'colors.ini' ||
         low.endsWith('/colors.ini') ||
+        low === 'config.ini' ||
+        low.endsWith('/config.ini') ||
         low.endsWith('.one') ||
         low.endsWith('.afs') ||
-        low.endsWith('.txd')
+        low.endsWith('.txd') ||
+        low.endsWith('.arc') ||
+        low.endsWith('.xma') ||
+        low.endsWith('.wmv')
       );
     });
 
@@ -626,15 +638,97 @@ export const FALLBACK_GAMEBANANA_MODS: GameBananaMod[] = [
   },
 ];
 
-export function createInitialDisconnectedState(): WorkspaceState {
+/**
+ * Deterministic fallback catalog based on real GameBanana Marathon Recompiled (23176) & Sonic '06 (6836) mods
+ * in case upstream GameBanana is unreachable or offline.
+ */
+export const FALLBACK_KRONOS_GAMEBANANA_MODS: GameBananaMod[] = [
+  {
+    id: 50076,
+    modelName: 'Mod',
+    name: 'Sonic 2006 Legacy of Solaris',
+    author: 'Legacy of Solaris Team',
+    category: 'Overhauls',
+    version: '1.3',
+    likes: 842,
+    views: 198400,
+    dateAdded: '2026-08-15T12:00:00.000Z',
+    thumbnailUrl: '',
+    profileUrl: 'https://gamebanana.com/mods/50076',
+    hasFiles: true,
+  },
+  {
+    id: 416640,
+    modelName: 'Mod',
+    name: 'Complete Physics Overhaul',
+    author: 'Sonic06Modding',
+    category: 'Gameplay',
+    version: '2.0',
+    likes: 410,
+    views: 64200,
+    dateAdded: '2026-09-10T10:00:00.000Z',
+    thumbnailUrl: '',
+    profileUrl: 'https://gamebanana.com/mods/416640',
+    hasFiles: true,
+  },
+  {
+    id: 616041,
+    modelName: 'Mod',
+    name: 'Higher Quality FMVs (MarathonRecomp)',
+    author: 'MarathonCommunity',
+    category: 'Cutscenes',
+    version: '1.0',
+    likes: 128,
+    views: 12450,
+    dateAdded: '2026-10-02T14:00:00.000Z',
+    thumbnailUrl: '',
+    profileUrl: 'https://gamebanana.com/mods/616041',
+    hasFiles: true,
+  },
+  {
+    id: 458821,
+    modelName: 'Mod',
+    name: 'Khronos - Modding Helper',
+    author: 'Brianuuu',
+    category: 'Tools/Libraries',
+    version: '1.5',
+    likes: 265,
+    views: 48300,
+    dateAdded: '2026-09-22T09:00:00.000Z',
+    thumbnailUrl: '',
+    profileUrl: 'https://gamebanana.com/mods/458821',
+    hasFiles: true,
+  },
+  {
+    id: 493899,
+    modelName: 'Mod',
+    name: 'Reimagined Lighting',
+    author: 'SoleannaVisuals',
+    category: 'Effects/Graphics',
+    version: '1.4',
+    likes: 319,
+    views: 51200,
+    dateAdded: '2026-09-30T16:30:00.000Z',
+    thumbnailUrl: '',
+    profileUrl: 'https://gamebanana.com/mods/493899',
+    hasFiles: true,
+  },
+];
+
+export function getFallbackCatalogForGame(gameId: GameId): GameBananaMod[] {
+  return gameId === 'kronosios' ? FALLBACK_KRONOS_GAMEBANANA_MODS : FALLBACK_GAMEBANANA_MODS;
+}
+
+export function createInitialDisconnectedState(gameId: GameId = 'edgyios'): WorkspaceState {
+  const profile = getGameProfile(gameId);
   return {
-    activeGameId: 'edgyios',
+    activeGameId: profile.id,
     directory: {
       connected: false,
       mode: 'none',
       folderLabel: '',
       resolvedSubpath: '',
-      containerPathHint: 'Feather (Su iPhone / EdgyiOS) oppure LiveContainer / Documents / ShadowRecomp',
+      containerPathHint: profile.liveContainerHint,
       detectedSentinels: [],
       missingCoreAssets: [],
       confidence: 'low',
@@ -643,7 +737,7 @@ export function createInitialDisconnectedState(): WorkspaceState {
       detectedModFolders: [],
     },
     mods: [],
-    codes: DEFAULT_SHADOW_RECOMP_CODES.map((c) => ({...c})),
+    codes: getDefaultCodesForGame(profile.id),
     baseBackup: null,
     originalConfigToml: DEFAULT_CONFIG_TOML,
     hasUnsavedChanges: false,
@@ -713,7 +807,7 @@ export function createDemoEdgyWorkspace(): WorkspaceState {
     },
   ];
 
-  const demoCodes = DEFAULT_SHADOW_RECOMP_CODES.map((c) => ({...c}));
+  const demoCodes = getDefaultCodesForGame('edgyios');
   const baseBackup = createBaseBackupSnapshot(DEFAULT_CONFIG_TOML, '2026-11-26T18:00:00.000Z');
 
   return {
@@ -747,15 +841,23 @@ export function createDemoEdgyWorkspace(): WorkspaceState {
 }
 
 export interface OneClickModLink {
+  targetGameId: GameId;
   downloadUrl: string;
   fileId: number | null;
   itemType: string;
   itemId: number | null;
 }
 
+const ONE_CLICK_SCHEME_MAP: ReadonlyArray<{prefix: string; gameId: GameId}> = [
+  {prefix: 'shthrmm:', gameId: 'edgyios'},
+  {prefix: 'sonic06mm:', gameId: 'kronosios'},
+  {prefix: 'hedgemm:', gameId: 'kronosios'},
+];
+
 /**
- * Parses GameBanana SA Mod Manager 1-Click URLs such as:
- * `shthrmm:https://gamebanana.com/mmdl/1900841,gb_itemtype:Mod,gb_itemid:741459`
+ * Parses GameBanana 1-Click Install URLs for both EdgyiOS and KronosiOS:
+ * - EdgyiOS: `shthrmm:https://gamebanana.com/mmdl/1900841,gb_itemtype:Mod,gb_itemid:741459`
+ * - KronosiOS: `sonic06mm://https://gamebanana.com/mmdl/1870843,Mod,616041` or `hedgemm:...`
  */
 export function parseOneClickModUrl(rawInput: string): OneClickModLink | null {
   const trimmed = rawInput.trim();
@@ -768,9 +870,11 @@ export function parseOneClickModUrl(rawInput: string): OneClickModLink | null {
     decoded = trimmed;
   }
 
-  if (!decoded.toLowerCase().startsWith('shthrmm:')) return null;
+  const lowerDecoded = decoded.toLowerCase();
+  const matchedScheme = ONE_CLICK_SCHEME_MAP.find((entry) => lowerDecoded.startsWith(entry.prefix));
+  if (!matchedScheme) return null;
 
-  let payload = decoded.slice('shthrmm:'.length);
+  let payload = decoded.slice(matchedScheme.prefix.length);
   if (payload.toLowerCase().startsWith('//http://') || payload.toLowerCase().startsWith('//https://')) {
     payload = payload.slice(2);
   }
@@ -830,6 +934,7 @@ export function parseOneClickModUrl(rawInput: string): OneClickModLink | null {
   }
 
   return {
+    targetGameId: matchedScheme.gameId,
     downloadUrl: parsedUrl.toString(),
     fileId,
     itemType,

@@ -173,7 +173,38 @@ test('region-based localization resolves IT, EN, ES, FR, DE, PT, JA and multi-li
   assert.equal(getTranslations('it').downloadBtn, 'Scarica');
 });
 
-test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, region L10n, BGM MP3, silent save, and ONLY EdgyiOS', async () => {
+test('KronosiOS / MarathonRecomp codes, xenon/disk archive detection, and fallback catalog work cleanly', async () => {
+  const {DEFAULT_MARATHON_RECOMP_CODES, getDefaultCodesForGame} = await import('./games');
+  const {FALLBACK_KRONOS_GAMEBANANA_MODS, getFallbackCatalogForGame, createInitialDisconnectedState} = await import('./modManagerEngine');
+
+  assert.equal(DEFAULT_MARATHON_RECOMP_CODES.length, 12);
+  assert.ok(DEFAULT_MARATHON_RECOMP_CODES.some((c) => c.id === 'BootDirectlyToTitle'));
+  assert.ok(DEFAULT_MARATHON_RECOMP_CODES.some((c) => c.id === 'DisableLives'));
+  assert.ok(DEFAULT_MARATHON_RECOMP_CODES.some((c) => c.id === 'MidairControlForMachSpeed'));
+  assert.deepEqual(
+    getDefaultCodesForGame('kronosios').map((c) => c.id),
+    DEFAULT_MARATHON_RECOMP_CODES.map((c) => c.id),
+  );
+
+  const kronosState = createInitialDisconnectedState('kronosios');
+  assert.equal(kronosState.codes.length, 12);
+  assert.ok(kronosState.codes.some((c) => c.id === 'BootDirectlyToTitle'));
+
+  const marathonArchive = inspectArchiveEntries(
+    ['P06_Moveset/mod.ini', 'P06_Moveset/xenon/archives/player.arc', 'P06_Moveset/disk/config.ini'],
+    '[Desc]\nTitle="P-06 Moveset Port"\nAuthor="Community"\nVersion="2.0"',
+    'p06_moveset.7z',
+  );
+  assert.equal(marathonArchive.suggestedFolderName, 'P06_Moveset');
+  assert.equal(marathonArchive.hasPlayableAssets, true);
+  assert.equal(marathonArchive.hasDll, false);
+  assert.equal(marathonArchive.parsedIni.name, 'P-06 Moveset Port');
+
+  assert.ok(FALLBACK_KRONOS_GAMEBANANA_MODS.length >= 2);
+  assert.deepEqual(getFallbackCatalogForGame('kronosios'), FALLBACK_KRONOS_GAMEBANANA_MODS);
+});
+
+test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, region L10n, BGM MP3, silent save, and EdgyiOS + KronosiOS', async () => {
   const fs = await import('node:fs');
   const required = [
     '.github/workflows/build-ios-ipa.yml',
@@ -248,6 +279,8 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   const infoPlist = fs.readFileSync('ios/Info.plist', 'utf8');
   assert.ok(infoPlist.includes('CFBundleURLTypes'), 'Info.plist must declare CFBundleURLTypes');
   assert.ok(infoPlist.includes('<string>shthrmm</string>'), 'Info.plist must register shthrmm URL scheme');
+  assert.ok(infoPlist.includes('<string>sonic06mm</string>'), 'Info.plist must register sonic06mm URL scheme for KronosiOS');
+  assert.ok(infoPlist.includes('<string>hedgemm</string>'), 'Info.plist must register hedgemm URL scheme for KronosiOS');
   assert.ok(infoPlist.includes('NSSupportsLiveActivities'), 'Info.plist must enable Dynamic Island Live Activities');
 
   const storeSwift = fs.readFileSync('ios/Sources/ModManagerStore.swift', 'utf8');
@@ -262,15 +295,18 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   assert.ok(storeSwift.includes('NSURLSessionDownloadTaskResumeData'), 'iOS downloader must auto-resume interrupted downloads');
   assert.ok(storeSwift.includes('URLSessionDownloadDelegate'), 'iOS downloader must stream with real progress %');
   assert.ok(storeSwift.includes('connectLocalExportWorkspace'), 'iOS store must auto-activate persistent workspace');
+  assert.ok(storeSwift.includes('selectGame(_ game: ManagedGameID)'), 'iOS store must support switching between EdgyiOS and KronosiOS');
   assert.ok(storeSwift.includes('enterEdgyiOSHub'), 'iOS store must navigate straight from Game Select to Hub');
   assert.ok(storeSwift.includes('extractPreviewImages'), 'iOS store must parse GameBanana preview screenshots');
   assert.ok(storeSwift.includes('apiv11/Mod/Index'));
-  assert.ok(storeSwift.includes('let catalogGameId: Int = 26416'), 'iOS catalog must be locked to ShadowRecomp (26416)');
+  assert.ok(modelsSwift.includes('case .edgyios: return [26416]'), 'EdgyiOS catalog must map to GameBanana 26416');
+  assert.ok(modelsSwift.includes('case .kronosios: return [23176, 6836]'), 'KronosiOS catalog must merge GameBanana 23176 + 6836');
+  assert.ok(modelsSwift.includes('KronosiOS_Workspace/MarathonRecomp'), 'KronosiOS must use its isolated MarathonRecomp workspace');
   assert.ok(storeSwift.includes('pendingDeletedFolders'), 'iOS store must defer folder deletion until SALVA');
   assert.ok(storeSwift.includes('discardUnsavedChanges'), 'iOS store must allow undoing unsaved deletions/edits');
-  assert.ok(storeSwift.includes('handleIncomingOneClickURL'), 'iOS store must handle incoming shthrmm: 1-Click links');
+  assert.ok(storeSwift.includes('handleIncomingOneClickURL'), 'iOS store must handle incoming shthrmm/sonic06mm/hedgemm 1-Click links');
   assert.ok(storeSwift.includes('ModConfigSchemaIO.saveConfigValues'), 'iOS store must commit mod configschema values on SALVA');
-  const installedInitMatch = storeSwift.match(/InstalledModRecord\(([\s\S]*?)\)/);
+  const installedInitMatch = storeSwift.match(/InstalledModRecord\(([\s\S]*?\n\s*\))/);
   assert.ok(installedInitMatch, 'ModManagerStore must construct InstalledModRecord');
   const initArgs = installedInitMatch[1];
   assert.ok(
@@ -349,23 +385,26 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   }
 
   const sa1AudioTs = fs.readFileSync('src/core/sa1Audio.ts', 'utf8');
-  assert.ok(sa1AudioTs.includes('Cyber_Menu_Ambient_Beat_91bb735b.mp3'), 'Web BGM must use the new Cyber Menu Ambient Beat track');
+  assert.ok(sa1AudioTs.includes('/assets/bgm_menu.mp3'), 'Web BGM must use the bundled /assets/bgm_menu.mp3 track');
 
   const {SUPPORTED_GAMES} = await import('./games');
-  assert.equal(SUPPORTED_GAMES.length, 1);
+  assert.equal(SUPPORTED_GAMES.length, 2);
   assert.equal(SUPPORTED_GAMES[0].id, 'edgyios');
+  assert.equal(SUPPORTED_GAMES[1].id, 'kronosios');
+  assert.deepEqual(SUPPORTED_GAMES[1].gameBananaCatalogIds, [23176, 6836]);
 
   const {FALLBACK_GAMEBANANA_MODS} = await import('./modManagerEngine');
   assert.ok(FALLBACK_GAMEBANANA_MODS.some((m) => m.id === 741459));
 });
 
-test('parseOneClickModUrl parses GameBanana shthrmm: 1-Click Install links and rejects non-GameBanana hosts', () => {
+test('parseOneClickModUrl parses shthrmm:, sonic06mm:, and hedgemm: 1-Click Install links and rejects non-GameBanana hosts', () => {
   const exact = parseOneClickModUrl('shthrmm:https://gamebanana.com/mmdl/1900841,gb_itemtype:Mod,gb_itemid:741459');
   assert.deepEqual(exact, {
     downloadUrl: 'https://gamebanana.com/mmdl/1900841',
     fileId: 1900841,
     itemType: 'Mod',
     itemId: 741459,
+    targetGameId: 'edgyios',
   });
 
   const doubleSlash = parseOneClickModUrl('shthrmm://https://gamebanana.com/mmdl/1900841,Mod,741459');
@@ -374,6 +413,7 @@ test('parseOneClickModUrl parses GameBanana shthrmm: 1-Click Install links and r
     fileId: 1900841,
     itemType: 'Mod',
     itemId: 741459,
+    targetGameId: 'edgyios',
   });
 
   const encoded = parseOneClickModUrl(
@@ -384,6 +424,25 @@ test('parseOneClickModUrl parses GameBanana shthrmm: 1-Click Install links and r
     fileId: 1900841,
     itemType: 'Mod',
     itemId: 741459,
+    targetGameId: 'edgyios',
+  });
+
+  const sonic06 = parseOneClickModUrl('sonic06mm://https://gamebanana.com/mmdl/1870843,Mod,616041');
+  assert.deepEqual(sonic06, {
+    downloadUrl: 'https://gamebanana.com/mmdl/1870843',
+    fileId: 1870843,
+    itemType: 'Mod',
+    itemId: 616041,
+    targetGameId: 'kronosios',
+  });
+
+  const hedge = parseOneClickModUrl('hedgemm:https://gamebanana.com/mmdl/1870843,gb_itemtype:Mod,gb_itemid:616041');
+  assert.deepEqual(hedge, {
+    downloadUrl: 'https://gamebanana.com/mmdl/1870843',
+    fileId: 1870843,
+    itemType: 'Mod',
+    itemId: 616041,
+    targetGameId: 'kronosios',
   });
 
   assert.equal(parseOneClickModUrl('shthrmm:https://evil.example.com/mmdl/123,gb_itemtype:Mod,gb_itemid:1'), null);
@@ -599,6 +658,8 @@ test('GitHub README.md, LEGAL.md, .gitignore, asset hygiene, and complete credit
   const readme = fs.readFileSync('README.md', 'utf8');
   assert.ok(readme.includes('ios/AppIcon.jpg'), 'README must feature the ChaosLoaderiOS icon');
   assert.ok(readme.includes('hiperema95-ctrl/edgyios'), 'README must link and credit hiperema/EdgyiOS');
+  assert.ok(readme.includes('hiperema95-ctrl/KronosiOS'), 'README must link and credit hiperema/KronosiOS');
+  assert.ok(readme.includes('sonicnext-dev/MarathonRecomp'), 'README must link and credit sonicnext-dev/MarathonRecomp');
   assert.ok(readme.includes('XITRIX/iTorrent'), 'README must credit XITRIX/iTorrent');
   assert.ok(readme.includes('Google Flow Music'), 'README must disclose Google Flow Music BGM');
   assert.ok(readme.includes('Google AI Studio'), 'README must disclose Google AI Studio co-development');
@@ -612,31 +673,36 @@ test('GitHub README.md, LEGAL.md, .gitignore, asset hygiene, and complete credit
   assert.ok(legal.includes('RARLAB Freeware UnRAR License'), 'LEGAL.md must include mandatory RARLAB UnRAR decompression-only notice');
   assert.ok(legal.includes('must NOT be used to re-create the RAR compression algorithm'), 'LEGAL.md must state RARLAB non-compression clause');
   assert.ok(legal.includes('hiperema95-ctrl/edgyios'), 'LEGAL.md must credit hiperema/EdgyiOS');
+  assert.ok(legal.includes('hiperema95-ctrl/KronosiOS'), 'LEGAL.md must credit hiperema/KronosiOS');
+  assert.ok(legal.includes('sonicnext-dev/MarathonRecomp'), 'LEGAL.md must document MarathonRecomp interoperability');
   assert.ok(legal.includes('XITRIX/iTorrent'), 'LEGAL.md must credit XITRIX/iTorrent clean-room inspiration');
-
   assert.ok(legal.includes('acts solely as an independent client'), 'LEGAL.md must clarify ChaosLoaderiOS acts as a direct client for GameBanana downloads');
 
-  // Verify ios/Resources/bgm_menu.mp3 matches Google Flow Music track & no legacy Suno MP3 is shipped
-  const aistudioMp3s = fs.readdirSync('public/assets/aistudio').filter((f) => f.toLowerCase().endsWith('.mp3'));
-  assert.deepEqual(aistudioMp3s, ['Cyber_Menu_Ambient_Beat_91bb735b.mp3'], 'Only the active Google Flow Music MP3 should be present in public/assets/aistudio');
+  // Verify ios/Resources/bgm_menu.mp3 matches public/assets/bgm_menu.mp3 & KronosiOS logo asset exists
+  assert.equal(fs.existsSync('public/assets/bgm_menu.mp3'), true, 'Web Google Flow Music BGM must exist at public/assets/bgm_menu.mp3');
+  assert.equal(fs.existsSync('public/assets/kronosios-logo.jpg'), true, 'KronosiOS logo asset must exist at public/assets/kronosios-logo.jpg');
   const iosBgmHash = crypto.createHash('sha256').update(fs.readFileSync('ios/Resources/bgm_menu.mp3')).digest('hex');
-  const webBgmHash = crypto.createHash('sha256').update(fs.readFileSync('public/assets/aistudio/Cyber_Menu_Ambient_Beat_91bb735b.mp3')).digest('hex');
-  assert.equal(iosBgmHash, webBgmHash, 'iOS bgm_menu.mp3 must match Google Flow Music Cyber_Menu_Ambient_Beat track');
+  const webBgmHash = crypto.createHash('sha256').update(fs.readFileSync('public/assets/bgm_menu.mp3')).digest('hex');
+  assert.equal(iosBgmHash, webBgmHash, 'iOS bgm_menu.mp3 must match Web public/assets/bgm_menu.mp3 Google Flow Music track');
 
   // Verify .gitignore blocks copyrighted game/mod extensions, vendored packages, and temporary chat uploads
   const gitignore = fs.readFileSync('.gitignore', 'utf8');
-  for (const rule of ['*.xbe', '*.iso', '*.xiso', '*.7z', '*.rar', '*.zip', 'ios/Vendor/', '*.ipa', 'public/assets/aistudio/*', '!public/assets/aistudio/Cyber_Menu_Ambient_Beat_91bb735b.mp3']) {
+  for (const rule of ['*.xbe', '*.xex', '*.iso', '*.xiso', '*.arc', '*.xma', '*.wmv', '*.7z', '*.rar', '*.zip', 'ios/Vendor/', '*.ipa', 'public/assets/aistudio/*']) {
     assert.ok(gitignore.includes(rule), `.gitignore must block/allow ${rule}`);
   }
 
-  // Verify in-app credits on both iOS and Web credit hiperema/EdgyiOS, XITRIX/iTorrent, and Google Flow Music
+  // Verify in-app credits on both iOS and Web credit hiperema/EdgyiOS, hiperema/KronosiOS, MarathonRecomp, XITRIX/iTorrent, and Google Flow Music
   const viewsSwift = fs.readFileSync('ios/Sources/SA1Views.swift', 'utf8');
   assert.ok(viewsSwift.includes('hiperema / EdgyiOS'), 'iOS credits must include hiperema / EdgyiOS');
+  assert.ok(viewsSwift.includes('hiperema / KronosiOS'), 'iOS credits must include hiperema / KronosiOS');
+  assert.ok(viewsSwift.includes('sonicnext-dev / MarathonRecomp'), 'iOS credits must include sonicnext-dev / MarathonRecomp');
   assert.ok(viewsSwift.includes('XITRIX / iTorrent'), 'iOS credits must include XITRIX / iTorrent');
   assert.ok(viewsSwift.includes('Google Flow Music'), 'iOS credits must include Google Flow Music');
 
   const webModal = fs.readFileSync('src/components/LanguageCreditsModal.tsx', 'utf8');
   assert.ok(webModal.includes('hiperema / EdgyiOS'), 'Web credits must include hiperema / EdgyiOS');
+  assert.ok(webModal.includes('hiperema / KronosiOS'), 'Web credits must include hiperema / KronosiOS');
+  assert.ok(webModal.includes('sonicnext-dev / MarathonRecomp'), 'Web credits must include sonicnext-dev / MarathonRecomp');
   assert.ok(webModal.includes('XITRIX / iTorrent'), 'Web credits must include XITRIX / iTorrent');
   assert.ok(webModal.includes('Google Flow Music'), 'Web credits must include Google Flow Music');
 });

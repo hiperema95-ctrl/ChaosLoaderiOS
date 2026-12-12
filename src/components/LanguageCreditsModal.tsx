@@ -238,8 +238,16 @@ export function LanguageCreditsModal({
                   <p className="text-xs text-sky-100/75">{t.creditsRepoEdgyiOS}</p>
                 </div>
                 <div>
+                  <p className="font-mono text-xs font-bold text-sky-300">hiperema / KronosiOS</p>
+                  <p className="text-xs text-sky-100/75">{t.creditsRepoKronosiOS}</p>
+                </div>
+                <div>
                   <p className="font-mono text-xs font-bold text-sky-300">FoxWorkshop / ShadowRecomp</p>
                   <p className="text-xs text-sky-100/75">{t.creditsRepoShadowRecomp}</p>
+                </div>
+                <div>
+                  <p className="font-mono text-xs font-bold text-sky-300">sonicnext-dev / MarathonRecomp</p>
+                  <p className="text-xs text-sky-100/75">{t.creditsRepoMarathonRecomp}</p>
                 </div>
                 <div>
                   <p className="font-mono text-xs font-bold text-sky-300">X-Hax / SA-Mod-Manager</p>

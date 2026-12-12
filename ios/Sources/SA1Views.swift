@@ -72,7 +72,7 @@ struct SA1RootContainerView: View {
             LanguageAndCreditsSheet()
         }
         .alert(L10n.savedAlertTitle, isPresented: $store.showSaveConfirmation) {
-            Button(L10n.exportToEdgyiOS) {
+            Button(L10n.exportToGame(store.activeGame)) {
                 store.exportModsFolderNow()
             }
             Button(L10n.ok, role: .cancel) {}
@@ -107,12 +107,13 @@ private struct Sonic06ChromeFooter: View {
 
 
 
-private struct EdgyLogoImage: View {
+private struct GameLogoImage: View {
+    let game: ManagedGameID
     let size: CGFloat
     let cornerRadius: CGFloat
 
     var body: some View {
-        AsyncImage(url: ModManagerStore.edgyLogoURL) { phase in
+        AsyncImage(url: game.logoURL) { phase in
             switch phase {
             case .success(let image):
                 image
@@ -121,7 +122,7 @@ private struct EdgyLogoImage: View {
             default:
                 ZStack {
                     SA1Palette.panelTop
-                    Image(systemName: "bolt.shield.fill")
+                    Image(systemName: game.fallbackSystemIcon)
                         .font(.title2)
                         .foregroundColor(SA1Palette.crimsonLight)
                 }
@@ -137,7 +138,7 @@ private struct EdgyLogoImage: View {
     }
 }
 
-// MARK: - STEP 1: GAME SELECT (Jumps directly into EdgyiOS Mod Manager)
+// MARK: - STEP 1: GAME SELECT (EdgyiOS & KronosiOS)
 
 struct Sonic06GameSelectScreen: View {
     @EnvironmentObject var store: ModManagerStore
@@ -148,55 +149,58 @@ struct Sonic06GameSelectScreen: View {
             Sonic06HeaderChrome(title: L10n.gameSelectHeader, onOpenLanguage: onOpenLanguage)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 16) {
                     Text(L10n.chooseGame)
                         .font(.system(.title3, design: .rounded).weight(.black))
                         .tracking(1.6)
                         .foregroundColor(.white)
                         .padding(.top, 10)
 
-                    Button {
-                        store.enterEdgyiOSHub()
-                    } label: {
-                        HStack(spacing: 14) {
-                            Text(">>>")
-                                .font(.system(.callout, design: .monospaced).weight(.black))
-                                .foregroundColor(SA1Palette.cyanGlow)
+                    ForEach(ModManagerStore.supportedGames) { game in
+                        Button {
+                            store.selectGame(game.gameId)
+                        } label: {
+                            HStack(spacing: 14) {
+                                Text(">>>")
+                                    .font(.system(.callout, design: .monospaced).weight(.black))
+                                    .foregroundColor(SA1Palette.cyanGlow)
 
-                            EdgyLogoImage(size: 54, cornerRadius: 12)
+                                GameLogoImage(game: game.gameId, size: 54, cornerRadius: 12)
 
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("EDGYIOS")
-                                    .font(.system(.headline, design: .rounded).weight(.black))
-                                    .tracking(1.4)
-                                    .foregroundColor(.white)
-                                Text("Shadow The Hedgehog Recompiled · iOS")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundColor(SA1Palette.mutedSky)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(game.gameId.uppercaseTitle)
+                                        .font(.system(.headline, design: .rounded).weight(.black))
+                                        .tracking(1.4)
+                                        .foregroundColor(.white)
+                                    Text(game.subtitle)
+                                        .font(.caption.weight(.medium))
+                                        .foregroundColor(SA1Palette.mutedSky)
+                                        .lineLimit(2)
+                                }
+
+                                Spacer()
+
+                                Image(systemName: "chevron.right")
+                                    .font(.callout.weight(.bold))
+                                    .foregroundColor(SA1Palette.cyanGlow)
                             }
-
-                            Spacer()
-
-                            Image(systemName: "chevron.right")
-                                .font(.callout.weight(.bold))
-                                .foregroundColor(SA1Palette.cyanGlow)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 14)
-                        .background(
-                            LinearGradient(
-                                colors: [Color.black.opacity(0.92), SA1Palette.abyss.opacity(0.88), SA1Palette.deepCobalt.opacity(0.55)],
-                                startPoint: .leading,
-                                endPoint: .trailing
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 14)
+                            .background(
+                                LinearGradient(
+                                    colors: [Color.black.opacity(0.92), SA1Palette.abyss.opacity(0.88), SA1Palette.deepCobalt.opacity(0.55)],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
                             )
-                        )
-                        .clipShape(SA1BevelShape(slant: 10))
-                        .overlay(
-                            SA1BevelShape(slant: 10)
-                                .stroke(SA1Palette.cyanGlow.opacity(0.6), lineWidth: 1.2)
-                        )
+                            .clipShape(SA1BevelShape(slant: 10))
+                            .overlay(
+                                SA1BevelShape(slant: 10)
+                                    .stroke(SA1Palette.cyanGlow.opacity(0.6), lineWidth: 1.2)
+                            )
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
                 .padding(20)
             }
@@ -209,6 +213,7 @@ struct Sonic06GameSelectScreen: View {
 // MARK: - Shared Crimson Navigation Strip (Brand + Language + Audio + Save)
 
 private struct Sonic06SubNavBar: View {
+    let activeGame: ManagedGameID
     let hasUnsavedChanges: Bool
     let onBrandTap: () -> Void
     let onOpenLanguage: () -> Void
@@ -227,8 +232,8 @@ private struct Sonic06SubNavBar: View {
             HStack(spacing: 8) {
                 Button(action: onBrandTap) {
                     HStack(spacing: 8) {
-                        EdgyLogoImage(size: 28, cornerRadius: 7)
-                        Text("EDGYIOS")
+                        GameLogoImage(game: activeGame, size: 28, cornerRadius: 7)
+                        Text(activeGame.uppercaseTitle)
                             .font(.system(.headline, design: .rounded).weight(.black))
                             .tracking(1.4)
                             .foregroundColor(.white)
@@ -365,6 +370,7 @@ struct InstalledModsScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             Sonic06SubNavBar(
+                activeGame: store.activeGame,
                 hasUnsavedChanges: store.hasUnsavedChanges,
                 onBrandTap: {
                     SA1Feedback.move()
@@ -825,6 +831,7 @@ struct GameBananaScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             Sonic06SubNavBar(
+                activeGame: store.activeGame,
                 hasUnsavedChanges: store.hasUnsavedChanges,
                 onBrandTap: {
                     SA1Feedback.move()
@@ -862,7 +869,7 @@ struct GameBananaScreen: View {
                 store.flowStep = next
             }
         }
-        .task {
+        .task(id: store.activeGame) {
             if store.catalogMods.isEmpty {
                 await store.fetchGameBananaCatalog(page: 1, append: false)
             }
@@ -1229,7 +1236,7 @@ private struct GameBananaDownloadQueueBanner: View {
                 .foregroundColor(.red)
                 .lineLimit(1)
         } else if item.status == .completed {
-            Text(L10n.readySaveExportBanner)
+            Text(L10n.readySaveExportBanner(for: item.targetGame))
                 .font(.caption2.weight(.semibold))
                 .foregroundColor(SA1Palette.emerald)
                 .lineLimit(1)
@@ -1774,7 +1781,9 @@ private struct ProjectCreditsView: View {
                         .font(.headline.weight(.bold))
                         .foregroundColor(.white)
                     creditItem(title: "hiperema / EdgyiOS", detail: L10n.creditsRepoEdgyiOS)
+                    creditItem(title: "hiperema / KronosiOS", detail: L10n.creditsRepoKronosiOS)
                     creditItem(title: "FoxWorkshop / ShadowRecomp", detail: L10n.creditsRepoShadowRecomp)
+                    creditItem(title: "sonicnext-dev / MarathonRecomp", detail: L10n.creditsRepoMarathonRecomp)
                     creditItem(title: "X-Hax / SA-Mod-Manager", detail: L10n.creditsRepoSAModManager)
                     creditItem(title: "XITRIX / iTorrent", detail: L10n.creditsRepoITorrent)
                     creditItem(title: "GameBanana API v11", detail: L10n.creditsRepoGameBanana)

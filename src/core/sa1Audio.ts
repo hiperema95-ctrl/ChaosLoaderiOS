@@ -1,6 +1,6 @@
 type SA1SoundType = 'move' | 'confirm' | 'back' | 'save' | 'error';
 
-export const BGM_TRACK_URL = '/assets/aistudio/Cyber_Menu_Ambient_Beat_91bb735b.mp3';
+export const BGM_TRACK_URL = '/assets/bgm_menu.mp3';
 
 class SA1AudioEngine {
   private ctx: AudioContext | null = null;
