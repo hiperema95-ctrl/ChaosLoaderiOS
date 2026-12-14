@@ -621,6 +621,14 @@ test('iOS diagnostic logger and web diagnostic log utilities capture Dynamic Isl
   assert.ok(liveManager.includes('throttleDuration: CFTimeInterval = 4.0'), 'Must push real-time Dynamic Island updates every 4s (matching iTorrent 5s throttle)');
   assert.ok(liveManager.includes('relevanceScore: relevanceScore'), 'Must provide explicit relevanceScore on ActivityContent');
   assert.ok(liveManager.includes('endingActivityIds'), 'Must deduplicate activity.end calls during cancel');
+  assert.ok(liveManager.includes('isLiveActivityUnsupportedForSession'), 'LiveActivity manager must latch unsupportedTarget (e.g. LiveContainer) to prevent 3s XPC freezes');
+  assert.ok(liveManager.includes('requestRetryCooldown'), 'LiveActivity manager must enforce cooldown backoff on failed Activity.request calls');
+  assert.ok(liveManager.includes('guard appState == .active else { return }'), 'Activity.request must only run in foreground-active state');
+  assert.ok(liveManager.includes('isBackground && isLiveActivitySupported'), 'Silent-pulse keep-alive must only activate in background when Live Activities are supported');
+
+  const zipHelperSwift = fs.readFileSync('ios/Sources/ZipHelper.swift', 'utf8');
+  assert.ok(zipHelperSwift.includes('lastEmitProgress'), 'SevenZipProgressBridge must throttle extraction progress callbacks');
+  assert.ok(zipHelperSwift.includes('try fm.moveItem(at: item.sourceURL, to: dstFile)'), 'ModArchiveInstaller must use zero-RAM moveItem instead of loading large mod files into Data');
 
   const attrsSwift = fs.readFileSync('ios/Shared/ModDownloadActivityAttributes.swift', 'utf8');
   assert.ok(attrsSwift.includes('var updatedAt: Date'), 'ContentState must include updatedAt timestamp for distinct ActivityKit updates');

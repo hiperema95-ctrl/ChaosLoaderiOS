@@ -494,7 +494,7 @@ final class ModManagerStore: ObservableObject {
             BackgroundDownloadKeepAlive.shared.deactivate()
             syncLiveActivity(force: false)
         case .background:
-            if isDownloadingOrExtracting {
+            if isDownloadingOrExtracting && DownloadLiveActivityManager.shared.isLiveActivitySupported {
                 BackgroundDownloadKeepAlive.shared.activate()
             }
             DownloadLiveActivityManager.shared.sync(queue: downloadQueue, force: false, isSceneTransition: true)
@@ -1332,11 +1332,13 @@ final class ModManagerStore: ObservableObject {
                         guard let self = self,
                               !self.cancelledItemIds.contains(id),
                               let idx = self.downloadQueue.firstIndex(where: { $0.id == id }) else { return }
-                        self.downloadQueue[idx].status = .extracting
-                        self.downloadQueue[idx].phase = extractPhaseLabel
                         // Map extraction to 92%..99% monotonically so Dynamic Island never moves backward
                         let mapped = 0.92 + (0.07 * max(0.0, min(1.0, extractFrac)))
-                        self.downloadQueue[idx].progress = max(self.downloadQueue[idx].progress, mapped)
+                        let current = self.downloadQueue[idx].progress
+                        guard mapped - current >= 0.005 || extractFrac >= 1.0 else { return }
+                        self.downloadQueue[idx].status = .extracting
+                        self.downloadQueue[idx].phase = extractPhaseLabel
+                        self.downloadQueue[idx].progress = max(current, mapped)
                         self.downloadQueue[idx].bytesPerSecond = 0
                         self.syncLiveActivity(force: false)
                     }

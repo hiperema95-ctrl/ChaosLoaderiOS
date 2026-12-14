@@ -286,6 +286,7 @@ final class DownloadLiveActivityManager {
     private static let throttleDuration: CFTimeInterval = 4.0
     private static let minSceneTransitionInterval: CFTimeInterval = 0.8
     private static let staleWindowSeconds: TimeInterval = 20.0
+    private static let requestRetryCooldown: CFTimeInterval = 30.0
 
     private var lastUpdateTime: CFAbsoluteTime = 0
     private var lastReportedPercent: Int = -1
@@ -297,7 +298,20 @@ final class DownloadLiveActivityManager {
     private var updateInFlight: Bool = false
     private var pendingForcedQueue: [DownloadQueueItem]?
     private var endingActivityIds: Set<String> = []
+    /// Latched true for the rest of the session if Activity.request fails with `unsupportedTarget`
+    /// (e.g. inside LiveContainer where the host container omits `NSSupportsLiveActivities`).
+    /// Prevents repeated synchronous XPC rate-limit stalls (3s main-thread freezes) and watchdog crashes.
+    private(set) var isLiveActivityUnsupportedForSession: Bool = false
+    private var lastRequestFailureTime: CFAbsoluteTime = 0
     #endif
+
+    var isLiveActivitySupported: Bool {
+        #if canImport(ActivityKit)
+        return !isLiveActivityUnsupportedForSession
+        #else
+        return false
+        #endif
+    }
 
     private var heartbeatTimer: Timer?
     private var lastSyncCallTime: CFAbsoluteTime = 0
@@ -315,9 +329,10 @@ final class DownloadLiveActivityManager {
         }
 
         let hasActiveTransfer = queue.contains { $0.status == .downloading || $0.status == .extracting }
-        let isForeground = UIApplication.shared.applicationState == .active
+        let appState = UIApplication.shared.applicationState
+        let isBackground = appState == .background
         if hasActiveTransfer {
-            if !isForeground {
+            if isBackground && isLiveActivitySupported {
                 BackgroundDownloadKeepAlive.shared.activate()
             }
             startHeartbeatIfNeeded()
@@ -327,6 +342,12 @@ final class DownloadLiveActivityManager {
         }
 
         #if canImport(ActivityKit)
+        // Circuit-breaker: once the host target reports unsupportedTarget/denied (e.g. LiveContainer),
+        // never hit ActivityKit XPC again during this session so the MainActor stays 100% responsive.
+        guard !isLiveActivityUnsupportedForSession else {
+            return
+        }
+
         let authInfo = ActivityAuthorizationInfo()
         guard authInfo.areActivitiesEnabled else {
             if force {
@@ -396,6 +417,14 @@ final class DownloadLiveActivityManager {
         }
 
         if activeActivities.isEmpty {
+            // Activity.request() is only permitted while the app is foreground-active; calling it in
+            // .inactive/.background always fails with .visibility and wastes synchronous XPC budget.
+            guard appState == .active else { return }
+            let now = CFAbsoluteTimeGetCurrent()
+            guard lastRequestFailureTime == 0 || (now - lastRequestFailureTime) >= Self.requestRetryCooldown else {
+                return
+            }
+
             let attributes = ModDownloadActivityAttributes(sessionId: UUID().uuidString)
             do {
                 let created = try Activity<ModDownloadActivityAttributes>.request(
@@ -407,6 +436,7 @@ final class DownloadLiveActivityManager {
                     ),
                     pushType: nil
                 )
+                lastRequestFailureTime = 0
                 recordSnapshot(summary: summary)
                 AppDiagnosticLogger.shared.log(
                     "ACTIVITY",
@@ -414,10 +444,25 @@ final class DownloadLiveActivityManager {
                 )
                 return
             } catch {
-                AppDiagnosticLogger.shared.log(
-                    "ACTIVITY",
-                    "request FAILED err=\(error.localizedDescription) detail=\(String(describing: error))"
-                )
+                let detail = String(describing: error)
+                let localized = error.localizedDescription
+                lastRequestFailureTime = now
+                if detail.contains("unsupportedTarget")
+                    || localized.contains("NSSupportsLiveActivities")
+                    || detail.contains("denied")
+                    || detail.contains("unsupported") {
+                    isLiveActivityUnsupportedForSession = true
+                    BackgroundDownloadKeepAlive.shared.deactivate()
+                    AppDiagnosticLogger.shared.log(
+                        "ACTIVITY",
+                        "request DISABLED for session (host does not support Live Activities, e.g. LiveContainer) detail=\(detail)"
+                    )
+                } else {
+                    AppDiagnosticLogger.shared.log(
+                        "ACTIVITY",
+                        "request FAILED (cooldown \(Int(Self.requestRetryCooldown))s) err=\(localized) detail=\(detail)"
+                    )
+                }
                 return
             }
         }
@@ -579,11 +624,15 @@ final class DownloadLiveActivityManager {
 
         var actDesc = "unavailable"
         #if canImport(ActivityKit)
-        let acts = Activity<ModDownloadActivityAttributes>.activities
-        let actId = acts.first?.id ?? "none"
-        let actState = acts.first.map { AppDiagnosticLogger.activityStateLabel($0.activityState) } ?? "nil"
-        let updAge = lastUpdateTime > 0 ? String(format: "%.1fs", now - lastUpdateTime) : "never"
-        actDesc = "id=\(actId) state=\(actState) count=\(acts.count) lastPct=\(lastReportedPercent)% updAge=\(updAge)"
+        if isLiveActivityUnsupportedForSession {
+            actDesc = "unsupportedTarget(disabled)"
+        } else {
+            let acts = Activity<ModDownloadActivityAttributes>.activities
+            let actId = acts.first?.id ?? "none"
+            let actState = acts.first.map { AppDiagnosticLogger.activityStateLabel($0.activityState) } ?? "nil"
+            let updAge = lastUpdateTime > 0 ? String(format: "%.1fs", now - lastUpdateTime) : "never"
+            actDesc = "id=\(actId) state=\(actState) count=\(acts.count) lastPct=\(lastReportedPercent)% updAge=\(updAge)"
+        }
         #endif
 
         AppDiagnosticLogger.shared.log(

@@ -199,13 +199,30 @@ enum PureSwiftZipExtractor {
 #if canImport(PLzmaSDK)
 private final class SevenZipProgressBridge: PLzmaSDK.DecoderDelegate {
     let onProgress: (Double) -> Void
+    private let lock = NSLock()
+    private var lastEmitTime: CFAbsoluteTime = 0
+    private var lastEmitProgress: Double = -1.0
 
     init(onProgress: @escaping (Double) -> Void) {
         self.onProgress = onProgress
     }
 
     func decoder(decoder: PLzmaSDK.Decoder, path: String, progress: Double) {
-        onProgress(max(0.0, min(1.0, progress)))
+        let clamped = max(0.0, min(1.0, progress))
+        let now = CFAbsoluteTimeGetCurrent()
+        lock.lock()
+        let shouldEmit = lastEmitProgress < 0
+            || clamped >= 1.0
+            || abs(clamped - lastEmitProgress) >= 0.02
+            || (now - lastEmitTime) >= 0.25
+        if shouldEmit {
+            lastEmitTime = now
+            lastEmitProgress = clamped
+        }
+        lock.unlock()
+        if shouldEmit {
+            onProgress(clamped)
+        }
     }
 }
 #endif
@@ -412,8 +429,15 @@ enum ModArchiveInstaller {
                 for (idx, item) in filesToCopy.enumerated() {
                     let dstFile = finalDest.appendingPathComponent(item.relativePath)
                     try fm.createDirectory(at: dstFile.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    let fileBytes = try Data(contentsOf: item.sourceURL, options: .mappedIfSafe)
-                    try fileBytes.write(to: dstFile, options: .atomic)
+                    if fm.fileExists(atPath: dstFile.path) {
+                        try fm.removeItem(at: dstFile)
+                    }
+                    // Prefer zero-RAM APFS moveItem from temporary stagingDir; fall back to streaming copyItem across volumes.
+                    do {
+                        try fm.moveItem(at: item.sourceURL, to: dstFile)
+                    } catch {
+                        try fm.copyItem(at: item.sourceURL, to: dstFile)
+                    }
                     copiedCount += 1
 
                     let lowerRel = item.relativePath.lowercased()
