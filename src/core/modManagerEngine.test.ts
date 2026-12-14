@@ -234,7 +234,7 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   const yml = fs.readFileSync('.github/workflows/build-ios-ipa.yml', 'utf8');
   assert.ok(yml.includes('APP_NAME: "ChaosLoaderiOS"'), 'Workflow must build ChaosLoaderiOS');
   assert.ok(yml.includes('BUNDLE_ID: "com.hiperema.chaosloader.ios"'), 'Workflow must use com.hiperema.chaosloader.ios');
-  assert.ok(yml.includes('APP_VERSION: "1.0.0"'), 'Workflow must be reset to version 1.0.0');
+  assert.ok(yml.includes('APP_VERSION: "1.1.0"'), 'Workflow must be updated to version 1.1.0');
   assert.ok(yml.includes('PLzmaSDK'), 'Workflow must fetch PLzmaSDK for native .7z extraction');
   assert.ok(yml.includes('Unrar.swift'), 'Workflow must fetch Unrar.swift for native .rar extraction');
   assert.ok(yml.includes('bgm_menu.mp3'), 'Workflow must ensure bgm_menu.mp3 is bundled');
@@ -245,7 +245,9 @@ test('repository contains native iOS PLzmaSDK .7z + Unrar .rar extractors, regio
   const projectYml = fs.readFileSync('ios/project.yml', 'utf8');
   assert.ok(projectYml.includes('PRODUCT_NAME: ChaosLoaderiOS'));
   assert.ok(projectYml.includes('PRODUCT_BUNDLE_IDENTIFIER: com.hiperema.chaosloader.ios'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "1.0.0"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "1.1.0"'));
+  assert.ok(fs.readFileSync('ios/Info.plist', 'utf8').includes('<string>1.1.0</string>'));
+  assert.ok(fs.readFileSync('ios/WidgetExtension/Info.plist', 'utf8').includes('<string>1.1.0</string>'));
   assert.ok(projectYml.includes('ChaosLoaderiOSWidgets'), 'project.yml must include Dynamic Island widget extension');
   assert.ok(projectYml.includes('PLzmaSDK'));
   assert.ok(projectYml.includes('Unrar'));
@@ -641,11 +643,13 @@ test('iOS diagnostic logger and web diagnostic log utilities capture Dynamic Isl
   assert.ok(viewsSwift.includes('DiagnosticLogsView'), 'SA1Views must provide in-app DiagnosticLogsView');
   assert.ok(viewsSwift.includes('ShareLink(item: AppDiagnosticLogger.shared.logFileURL)'), 'DiagnosticLogsView must offer 1-tap ShareLink export of ChaosLoaderiOS_debug.log');
   assert.equal(viewsSwift.includes('L10n.diagnosticLogsSubtitle'), false, 'Diagnostic Logs button/header must not display distracting subtitle text');
-  assert.equal(viewsSwift.includes('ChaosLoaderiOS v1.0.0 · hiperema'), false, 'Project Credits button must not display redundant subtitle text');
+  assert.equal(viewsSwift.includes('ChaosLoaderiOS v1.1.0 · hiperema'), false, 'Project Credits button must not display redundant subtitle text');
+  assert.ok(viewsSwift.includes('v1.1.0 · com.hiperema.chaosloader.ios'), 'iOS Project Credits must display v1.1.0');
 
   const webModal = fs.readFileSync('src/components/LanguageCreditsModal.tsx', 'utf8');
   assert.equal(webModal.includes('t.diagnosticLogsSubtitle'), false, 'Web Diagnostic Logs button/header must not display distracting subtitle text');
-  assert.equal(webModal.includes('ChaosLoaderiOS v1.0.0 · hiperema'), false, 'Web Project Credits button must not display redundant subtitle text');
+  assert.equal(webModal.includes('ChaosLoaderiOS v1.1.0 · hiperema'), false, 'Web Project Credits button must not display redundant subtitle text');
+  assert.ok(webModal.includes('v1.1.0 · com.hiperema.chaosloader.ios'), 'Web Project Credits must display v1.1.0');
 });
 
 test('GitHub README.md, LEGAL.md, .gitignore, asset hygiene, and complete credits pass legal & attribution checks', async () => {

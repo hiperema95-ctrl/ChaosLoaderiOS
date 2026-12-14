@@ -1756,7 +1756,7 @@ private struct ProjectCreditsView: View {
                     Text("ChaosLoaderiOS")
                         .font(.system(.title2, design: .rounded).weight(.black))
                         .foregroundColor(.white)
-                    Text("v1.0.0 · com.hiperema.chaosloader.ios")
+                    Text("v1.1.0 · com.hiperema.chaosloader.ios")
                         .font(.system(.caption, design: .monospaced))
                         .foregroundColor(SA1Palette.cyanGlow)
                 }

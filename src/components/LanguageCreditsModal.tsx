@@ -223,7 +223,7 @@ export function LanguageCreditsModal({
                 <h3 className="mt-3 font-display text-lg font-black tracking-[0.1em] text-white">
                   ChaosLoaderiOS
                 </h3>
-                <p className="font-mono text-xs text-sky-300">v1.0.0 · com.hiperema.chaosloader.ios</p>
+                <p className="font-mono text-xs text-sky-300">v1.1.0 · com.hiperema.chaosloader.ios</p>
               </div>
 
               <div className="rounded-xl border border-sky-300/20 bg-[#041133] p-4">

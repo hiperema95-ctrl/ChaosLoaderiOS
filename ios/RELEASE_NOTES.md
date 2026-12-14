@@ -1,4 +1,4 @@
-## ChaosLoaderiOS v1.0.0 — Native iOS Mod Manager for EdgyiOS & KronosiOS
+## ChaosLoaderiOS v1.1.0 — Native iOS Mod Manager for EdgyiOS & KronosiOS
 
 Native iOS & iPadOS Mod Manager designed by **hiperema** for **[EdgyiOS](https://github.com/hiperema95-ctrl/edgyios)** (`FoxWorkshop/ShadowRecomp`) and **[KronosiOS](https://github.com/hiperema95-ctrl/KronosiOS)** (`sonicnext-dev/MarathonRecomp`) on **Feather** and **LiveContainer**.
 

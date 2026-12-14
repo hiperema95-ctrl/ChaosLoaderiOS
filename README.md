@@ -21,7 +21,7 @@
   <a href="#github-resources--credits">GitHub Resources &amp; Credits</a> •
   <a href="#cloud-build-no-mac-required">No-Mac Cloud Build</a> •
   <a href="#installation-on-iphone--ipad">Installation</a> •
-  <a href="ios/RELEASE_NOTES.md">Release v1.0.0</a> •
+  <a href="ios/RELEASE_NOTES.md">Release v1.1.0</a> •
   <a href="LEGAL.md">Legal &amp; Licensing</a>
 </p>
 
@@ -117,7 +117,7 @@ GitHub Actions (macos-15 arm64 Runner)
  │     └── Target 2: ChaosLoaderiOSWidgets.appex (com.hiperema.chaosloader.ios.widgets)
  │           └── ActivityKit / WidgetKit Dynamic Island & Lock Screen Live Activity
  ├── actool (Opaque iPhone & iPad AppIcon → Assets.car)
- └── ldid Ad-Hoc Sign → ChaosLoaderiOS-iOS-v1.0.0-Unsigned.ipa (Feather & LiveContainer Ready)
+ └── ldid Ad-Hoc Sign → ChaosLoaderiOS-iOS-v1.1.0-Unsigned.ipa (Feather & LiveContainer Ready)
 ```
 
 > **Bonus Web / PWA Companion:** This repository also includes a Vite + React + TypeScript PWA preview (`npm run dev` / `npm run build`) sharing the same ShadowRecomp & MarathonRecomp profile logic, multi-download queue model, and automated `node:test` verification suite.
@@ -157,8 +157,8 @@ You can build a fresh unsigned `.ipa` directly from GitHub in ~3–5 minutes usi
    - **`build_configuration`:** `Release` (default) or `Debug`
    - **`publish_release`:** Toggle `true` if you also want the workflow to create a GitHub Release automatically.
 4. Once the `macos-15` job finishes, download the **`ChaosLoaderiOS-iOS-Unsigned-IPA`** artifact containing:
-   - `ChaosLoaderiOS-iOS-v1.0.0-Unsigned.ipa`
-   - `ChaosLoaderiOS-iOS-v1.0.0-Unsigned.ipa.sha256`
+   - `ChaosLoaderiOS-iOS-v1.1.0-Unsigned.ipa`
+   - `ChaosLoaderiOS-iOS-v1.1.0-Unsigned.ipa.sha256`
 
 ---
 
@@ -167,7 +167,7 @@ You can build a fresh unsigned `.ipa` directly from GitHub in ~3–5 minutes usi
 > **Tip:** Both **Feather** and **LiveContainer** are supported. For full **Dynamic Island Live Activities** and **Safari `shthrmm:` 1-Click Install**, standalone installation with **Feather** (or another iOS signer that signs embedded `.appex` extensions) is recommended.
 
 ### Option A — Standalone Install with Feather (Recommended)
-1. Download `ChaosLoaderiOS-iOS-v1.0.0-Unsigned.ipa` from Releases or GitHub Actions Artifacts.
+1. Download `ChaosLoaderiOS-iOS-v1.1.0-Unsigned.ipa` from Releases or GitHub Actions Artifacts.
 2. Import the `.ipa` into **[Feather](https://github.com/khcrysalis/Feather)** on your iPhone or iPad.
 3. Sign and install the app (ensure the embedded **`ChaosLoaderiOSWidgets.appex`** extension is signed alongside the main app so **Dynamic Island** works).
 4. Open **ChaosLoaderiOS**, select **EdgyiOS** or **KronosiOS**, download & configure your mods from the **Mod Catalog** or Safari (`shthrmm:`, `sonic06mm:`, `hedgemm:`), tap **Save**, and export the `mods/` folder to:
@@ -175,7 +175,7 @@ You can build a fresh unsigned `.ipa` directly from GitHub in ~3–5 minutes usi
    - **KronosiOS:** `On My iPhone → KronosiOS → MarathonRecomp`
 
 ### Option B — Running inside LiveContainer
-1. Download `ChaosLoaderiOS-iOS-v1.0.0-Unsigned.ipa` on your iPhone or iPad.
+1. Download `ChaosLoaderiOS-iOS-v1.1.0-Unsigned.ipa` on your iPhone or iPad.
 2. Open **[LiveContainer](https://github.com/LiveContainer/LiveContainer)** → tap **`+`** → select the `.ipa` file to import **ChaosLoaderiOS**.
 3. Launch **ChaosLoaderiOS**, select your game, download & configure your mods, then export the `mods/` folder into the corresponding container:
    - **EdgyiOS:** `LiveContainer / Data / Application / <EdgyiOS-UUID> / Documents / ShadowRecomp`

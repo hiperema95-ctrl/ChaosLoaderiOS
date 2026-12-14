@@ -43,8 +43,8 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: Info.plist
         CODE_SIGN_ENTITLEMENTS: Entitlements.plist
-        MARKETING_VERSION: "1.0.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "1.1.0"
+        CURRENT_PROJECT_VERSION: "2"
 
   ChaosLoaderiOSWidgets:
     type: app-extension
@@ -67,6 +67,6 @@ targets:
         ENABLE_BITCODE: NO
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: WidgetExtension/Info.plist
-        MARKETING_VERSION: "1.0.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "1.1.0"
+        CURRENT_PROJECT_VERSION: "2"
         SKIP_INSTALL: YES

@@ -3,7 +3,7 @@
 **Project:** ChaosLoaderiOS — Native iOS Mod Manager Companion for EdgyiOS & KronosiOS  
 **Creator & Maintainer:** hiperema (`hiperema95-ctrl`)  
 **Bundle Identifiers:** `com.hiperema.chaosloader.ios` · `com.hiperema.chaosloader.ios.widgets`  
-**Version:** v1.0.0  
+**Version:** v1.1.0  
 
 ---
 

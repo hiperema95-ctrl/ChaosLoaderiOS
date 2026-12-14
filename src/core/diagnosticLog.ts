@@ -29,7 +29,7 @@ class WebDiagnosticLogger {
   constructor() {
     this.loadFromStorage();
     if (this.lines.length === 0) {
-      this.log('SESSION', 'ChaosLoaderiOS v1.0.0 Web diagnostic log initialized');
+      this.log('SESSION', 'ChaosLoaderiOS v1.1.0 Web diagnostic log initialized');
     }
   }
 
