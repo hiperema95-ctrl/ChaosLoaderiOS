@@ -173,22 +173,26 @@ test('region-based localization resolves IT, EN, ES, FR, DE, PT, JA and multi-li
   assert.equal(getTranslations('it').downloadBtn, 'Scarica');
 });
 
-test('KronosiOS / MarathonRecomp codes, xenon/disk archive detection, and fallback catalog work cleanly', async () => {
-  const {DEFAULT_MARATHON_RECOMP_CODES, getDefaultCodesForGame} = await import('./games');
+test('KronosiOS / MarathonRecomp has no built-in cheats while keeping xenon/disk archive detection and fallback catalog', async () => {
+  const fs = await import('node:fs');
+  const {DEFAULT_SHADOW_RECOMP_CODES, getDefaultCodesForGame} = await import('./games');
   const {FALLBACK_KRONOS_GAMEBANANA_MODS, getFallbackCatalogForGame, createInitialDisconnectedState} = await import('./modManagerEngine');
 
-  assert.equal(DEFAULT_MARATHON_RECOMP_CODES.length, 12);
-  assert.ok(DEFAULT_MARATHON_RECOMP_CODES.some((c) => c.id === 'BootDirectlyToTitle'));
-  assert.ok(DEFAULT_MARATHON_RECOMP_CODES.some((c) => c.id === 'DisableLives'));
-  assert.ok(DEFAULT_MARATHON_RECOMP_CODES.some((c) => c.id === 'MidairControlForMachSpeed'));
-  assert.deepEqual(
-    getDefaultCodesForGame('kronosios').map((c) => c.id),
-    DEFAULT_MARATHON_RECOMP_CODES.map((c) => c.id),
-  );
+  assert.equal(getDefaultCodesForGame('kronosios').length, 0, 'KronosiOS must not have built-in cheats');
+  assert.equal(getDefaultCodesForGame('edgyios').length, DEFAULT_SHADOW_RECOMP_CODES.length, 'EdgyiOS must retain all built-in ShadowRecomp cheats');
 
   const kronosState = createInitialDisconnectedState('kronosios');
-  assert.equal(kronosState.codes.length, 12);
-  assert.ok(kronosState.codes.some((c) => c.id === 'BootDirectlyToTitle'));
+  assert.equal(kronosState.codes.length, 0);
+
+  const l10nSwift = fs.readFileSync('ios/Sources/Localization.swift', 'utf8');
+  assert.equal(l10nSwift.includes('defaultMarathonCodes'), false, 'iOS Localization must not define MarathonRecomp cheats');
+  assert.ok(l10nSwift.includes('case .kronosios: return []'), 'iOS defaultCodes(for: .kronosios) must return empty array');
+
+  const viewsSwift = fs.readFileSync('ios/Sources/SA1Views.swift', 'utf8');
+  assert.ok(viewsSwift.includes('if !store.codes.isEmpty {'), 'iOS InstalledModsScreen must hide codesSection when empty');
+
+  const installedTsx = fs.readFileSync('src/components/InstalledModsView.tsx', 'utf8');
+  assert.ok(installedTsx.includes('{codes.length > 0 && ('), 'Web InstalledModsView must hide cheats section when empty');
 
   const marathonArchive = inspectArchiveEntries(
     ['P06_Moveset/mod.ini', 'P06_Moveset/xenon/archives/player.arc', 'P06_Moveset/disk/config.ini'],

@@ -9,6 +9,7 @@ interface SaveConfirmModalProps {
   onDownloadBundleZip: () => Promise<void>;
   enabledModsCount: number;
   enabledCodesCount: number;
+  showCodes?: boolean;
   wroteDirectlyToDisk: boolean;
   downloadingZip: boolean;
 }
@@ -20,6 +21,7 @@ export function SaveConfirmModal({
   onDownloadBundleZip,
   enabledModsCount,
   enabledCodesCount,
+  showCodes = true,
   downloadingZip,
 }: SaveConfirmModalProps) {
   if (!open) return null;
@@ -41,7 +43,7 @@ export function SaveConfirmModal({
                 {t.savedTitleFor(activeGame.title)}
               </h3>
               <p className="text-xs text-sky-200/80 tabular-nums">
-                {t.savedStats(enabledModsCount, enabledCodesCount)}
+                {showCodes ? t.savedStats(enabledModsCount, enabledCodesCount) : t.savedModsOnly(enabledModsCount)}
               </p>
             </div>
           </div>

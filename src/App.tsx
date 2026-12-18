@@ -59,6 +59,7 @@ function hydrateWorkspace(raw: Partial<WorkspaceState> | undefined, gameId: Game
     ...fallback,
     ...raw,
     activeGameId: gameId,
+    codes: gameId === 'kronosios' ? [] : raw.codes,
     directory: {
       ...fallback.directory,
       ...raw.directory,
@@ -459,6 +460,7 @@ export default function App() {
         onDownloadBundleZip={handleDownloadBundleZip}
         enabledModsCount={workspace.mods.filter((m) => m.enabled).length}
         enabledCodesCount={workspace.codes.filter((c) => c.enabled).length}
+        showCodes={workspace.codes.length > 0}
         wroteDirectlyToDisk={false}
         downloadingZip={downloadingZip}
       />

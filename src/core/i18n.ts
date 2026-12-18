@@ -186,6 +186,7 @@ export interface WebTranslations {
   savedTitle: string;
   savedTitleFor: (gameTitle: string) => string;
   savedStats: (mods: number, codes: number) => string;
+  savedModsOnly: (mods: number) => string;
   profileUpdated: string;
   profileUpdatedFor: (folderName: string) => string;
   manualLaunchTitle: string;
@@ -295,6 +296,7 @@ const IT: WebTranslations = {
   savedTitle: 'MODIFICHE SALVATE SU EDGYIOS',
   savedTitleFor: (game) => `MODIFICHE SALVATE SU ${game.toUpperCase()}`,
   savedStats: (m, c) => `${m} mod attive · ${c} codici attivi`,
+  savedModsOnly: (m) => `${m} mod attive`,
   profileUpdated: 'Profilo ShadowRecomp aggiornato',
   profileUpdatedFor: (folder) => `Profilo ${folder} aggiornato`,
   manualLaunchTitle: 'Avvio manuale:',
@@ -406,6 +408,7 @@ const EN: WebTranslations = {
   savedTitle: 'CHANGES SAVED FOR EDGYIOS',
   savedTitleFor: (game) => `CHANGES SAVED FOR ${game.toUpperCase()}`,
   savedStats: (m, c) => `${m} active mods · ${c} active codes`,
+  savedModsOnly: (m) => `${m} active mods`,
   profileUpdated: 'ShadowRecomp profile updated',
   profileUpdatedFor: (folder) => `${folder} profile updated`,
   manualLaunchTitle: 'Manual launch:',

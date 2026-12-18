@@ -429,61 +429,63 @@ export function InstalledModsView({
         </div>
       )}
 
-      {/* Optional Collapsible Real ShadowRecomp Codes (config_def.h) */}
-      <section className="s06-panel-subtle overflow-hidden rounded-xl">
-        <button
-          type="button"
-          onClick={() => setShowCodesSection((v) => !v)}
-          aria-expanded={showCodesSection}
-          className="flex min-h-[52px] w-full items-center justify-between gap-4 px-5 py-3.5 text-left hover:bg-sky-900/25"
-        >
-          <div className="flex items-center gap-3">
-            <SlidersHorizontal className="h-4 w-4 text-sky-300" />
-            <div>
-              <p className="font-display text-xs font-extrabold tracking-[0.1em] text-white">
-                {t.codesHeader(enabledCodesCount)}
-              </p>
-              <p className="text-xs text-sky-200/75">{t.codesSubtitleFor(activeGame.title)}</p>
-            </div>
-          </div>
-          {showCodesSection ? (
-            <ChevronUp className="h-4 w-4 text-sky-300 shrink-0" />
-          ) : (
-            <ChevronDown className="h-4 w-4 text-sky-300 shrink-0" />
-          )}
-        </button>
-
-        {showCodesSection && (
-          <div className="grid grid-cols-1 gap-3 border-t border-sky-400/20 p-4 md:grid-cols-2">
-            {codes.map((code) => (
-              <div
-                key={code.id}
-                className="flex items-start justify-between gap-3 rounded-lg border border-sky-400/20 bg-[#031032]/85 p-3.5"
-              >
-                <div className="min-w-0">
-                  <h4 className="text-sm font-bold text-white">{code.name}</h4>
-                  <p className="mt-0.5 text-xs text-sky-100/75">{code.description}</p>
-                  <p className="mt-1 font-mono text-[11px] text-sky-300/80">{code.id}</p>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={code.enabled}
-                  aria-label={`${code.enabled ? 'Disattiva' : 'Attiva'} codice ${code.name}`}
-                  onClick={() => onToggleCode(code.id)}
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors ${
-                    code.enabled
-                      ? 'border-sky-300 bg-sky-400 text-slate-950'
-                      : 'border-sky-400/40 bg-[#020b24] text-transparent hover:border-sky-300'
-                  }`}
-                >
-                  <Check className="h-4 w-4 stroke-[3]" />
-                </button>
+      {/* Optional Collapsible Real ShadowRecomp Codes (EdgyiOS only) */}
+      {codes.length > 0 && (
+        <section className="s06-panel-subtle overflow-hidden rounded-xl" data-testid="cheats-section">
+          <button
+            type="button"
+            onClick={() => setShowCodesSection((v) => !v)}
+            aria-expanded={showCodesSection}
+            className="flex min-h-[52px] w-full items-center justify-between gap-4 px-5 py-3.5 text-left hover:bg-sky-900/25"
+          >
+            <div className="flex items-center gap-3">
+              <SlidersHorizontal className="h-4 w-4 text-sky-300" />
+              <div>
+                <p className="font-display text-xs font-extrabold tracking-[0.1em] text-white">
+                  {t.codesHeader(enabledCodesCount)}
+                </p>
+                <p className="text-xs text-sky-200/75">{t.codesSubtitleFor(activeGame.title)}</p>
               </div>
-            ))}
-          </div>
-        )}
-      </section>
+            </div>
+            {showCodesSection ? (
+              <ChevronUp className="h-4 w-4 text-sky-300 shrink-0" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-sky-300 shrink-0" />
+            )}
+          </button>
+
+          {showCodesSection && (
+            <div className="grid grid-cols-1 gap-3 border-t border-sky-400/20 p-4 md:grid-cols-2">
+              {codes.map((code) => (
+                <div
+                  key={code.id}
+                  className="flex items-start justify-between gap-3 rounded-lg border border-sky-400/20 bg-[#031032]/85 p-3.5"
+                >
+                  <div className="min-w-0">
+                    <h4 className="text-sm font-bold text-white">{code.name}</h4>
+                    <p className="mt-0.5 text-xs text-sky-100/75">{code.description}</p>
+                    <p className="mt-1 font-mono text-[11px] text-sky-300/80">{code.id}</p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={code.enabled}
+                    aria-label={`${code.enabled ? 'Disattiva' : 'Attiva'} codice ${code.name}`}
+                    onClick={() => onToggleCode(code.id)}
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                      code.enabled
+                        ? 'border-sky-300 bg-sky-400 text-slate-950'
+                        : 'border-sky-400/40 bg-[#020b24] text-transparent hover:border-sky-300'
+                    }`}
+                  >
+                    <Check className="h-4 w-4 stroke-[3]" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

@@ -427,7 +427,9 @@ struct InstalledModsScreen: View {
                 VStack(alignment: .leading, spacing: 14) {
                     headerSection
                     modsListSection
-                    codesSection
+                    if !store.codes.isEmpty {
+                        codesSection
+                    }
                 }
                 .padding(16)
             }

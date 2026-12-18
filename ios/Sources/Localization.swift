@@ -528,6 +528,20 @@ enum L10n {
     static func saveSummary(mods: Int, codes: Int, game: ManagedGameID = .edgyios) -> String {
         let name = game.title
         let path = game.exportFolderPath
+        if game == .kronosios {
+            return pick(
+                it: "Pacchetto mods/ pronto (\(mods) mod attive).\n\nTocca \"Esporta in \(name)\" e salva dentro:\nSu iPhone → \(path)\n(se chiede di sostituire \"mods\", accetta).",
+                en: "mods/ package ready (\(mods) active mods).\n\nTap \"Export to \(name)\" and save inside:\nOn My iPhone → \(path)\n(accept if asked to replace \"mods\").",
+                es: "Paquete mods/ listo (\(mods) mods activos).\n\nToca \"Exportar a \(name)\" y guarda en:\nEn mi iPhone → \(path)\n(acepta si pide reemplazar \"mods\").",
+                fr: "Paquet mods/ prêt (\(mods) mods actifs).\n\nTouchez « Exporter vers \(name) » et enregistrez dans :\nSur mon iPhone → \(path)\n(acceptez de remplacer « mods »).",
+                de: "mods/-Paket bereit (\(mods) aktive Mods).\n\nTippe auf „Nach \(name) exportieren“ und speichere in:\nAuf meinem iPhone → \(path)\n(Ersetzen von „mods“ bestätigen).",
+                pt: "Pacote mods/ pronto (\(mods) mods ativos).\n\nToque em \"Exportar para \(name)\" e salve em:\nNo Meu iPhone → \(path)\n(aceite se pedir para substituir \"mods\").",
+                ja: "mods/パッケージ準備完了（MOD \(mods)件）。\n\n「\(name)へ書き出す」をタップして保存先を選択:\nこのiPhone内 → \(path)\n（「mods」の置き換えを求められたら許可）。",
+                zh: "mods/ 包已就绪（\(mods) 个已启用 Mod）。\n\n点击“导出至 \(name)”并保存到：\n我的 iPhone → \(path)\n（如提示替换“mods”，请确认）。",
+                ko: "mods/ 패키지 준비 완료 (활성 모드 \(mods)개).\n\n\"\(name)(으)로 내보내기\"를 눌러 다음 위치에 저장하세요:\n나의 iPhone → \(path)\n(\"mods\" 덮어쓰기 안내가 나오면 허용).",
+                ru: "Пакет mods/ готов (активных модов: \(mods)).\n\nНажмите «Экспорт в \(name)» и сохраните в:\nНа iPhone → \(path)\n(подтвердите замену «mods» при запросе)."
+            )
+        }
         return pick(
             it: "Pacchetto mods/ pronto (\(mods) mod attive, \(codes) codici).\n\nTocca \"Esporta in \(name)\" e salva dentro:\nSu iPhone → \(path)\n(se chiede di sostituire \"mods\", accetta).",
             en: "mods/ package ready (\(mods) active mods, \(codes) codes).\n\nTap \"Export to \(name)\" and save inside:\nOn My iPhone → \(path)\n(accept if asked to replace \"mods\").",
@@ -1225,100 +1239,10 @@ enum L10n {
         ]
     }
 
-    // MARK: - MarathonRecomp (KronosiOS / Sonic '06) Built-in Codes from config_def.h
-    static func defaultMarathonCodes() -> [ShadowCodeRecord] {
-        [
-            ShadowCodeRecord(
-                id: "BootDirectlyToTitle",
-                name: pick(it: "Avvio Diretto al Titolo", en: "Boot Directly to Title", es: "Iniciar directo al Título", fr: "Démarrer directement au Titre", de: "Direkt zum Titelbildschirm", pt: "Iniciar direto no Título", ja: "タイトル画面へ直行", zh: "直接启动至标题画面", ko: "타이틀 화면으로 바로 시작", ru: "Сразу к титульному экрану"),
-                category: pick(it: "Qualità della vita", en: "Quality of Life", es: "Calidad de vida", fr: "Confort", de: "Komfort", pt: "Qualidade de vida", ja: "快適化"),
-                descriptionText: pick(it: "Salta i loghi iniziali e il filmato introduttivo all'avvio di Sonic '06.", en: "Skips startup logos and intro FMV straight to the Sonic '06 title screen.", es: "Omite los logos iniciales y el video introductorio de Sonic '06.", fr: "Passe les logos de démarrage et l'intro de Sonic '06.", de: "Überspringt Startlogos und Intro direkt zum Titelbildschirm.", pt: "Pula os logos iniciais e o vídeo de abertura de Sonic '06.", ja: "起動ロゴとイントロ映像をスキップします。"),
-                enabled: false
-            ),
-            ShadowCodeRecord(
-                id: "DisableLives",
-                name: pick(it: "Disattiva Vite (Vite Infinite)", en: "Disable Lives (Infinite Lives)", es: "Desactivar Vidas (Vidas Infinitas)", fr: "Désactiver les Vies (Vies Infinies)", de: "Leben deaktivieren (Unendlich Leben)", pt: "Desativar Vidas (Vidas Infinitas)", ja: "残機消費なし（残機無限）", zh: "禁用生命消耗（无限生命）", ko: "목숨 비활성화 (무한 목숨)", ru: "Отключить жизни (Бесконечные)"),
-                category: "Gameplay",
-                descriptionText: pick(it: "Rimuove il limite delle vite evitando Game Over durante gli stage.", en: "Disables the life counter so you never lose lives or hit Game Over.", es: "Desactiva el contador de vidas para evitar Game Over.", fr: "Désactive le compteur de vies pour éviter le Game Over.", de: "Deaktiviert den Lebenszähler für unbegrenzte Versuche.", pt: "Desativa o contador de vidas evitando Game Over.", ja: "残機が減らずゲームオーバーを防ぎます。"),
-                enabled: false
-            ),
-            ShadowCodeRecord(
-                id: "AlwaysHaveInvincibility",
-                name: pick(it: "Invincibilità Permanente", en: "Always Have Invincibility", es: "Invencibilidad Permanente", fr: "Invincibilité Permanente", de: "Dauerhafte Unverwundbarkeit", pt: "Invencibilidade Permanente", ja: "常時無敵"),
-                category: "Gameplay",
-                descriptionText: pick(it: "Mantiene attivo il power-up Invincibilità senza subire danni.", en: "Keeps the Invincibility power-up permanently active.", es: "Mantiene activo el potenciador de Invencibilidad.", fr: "Garde le bonus d'invincibilité actif en permanence.", de: "Hält das Unverwundbarkeits-Power-up dauerhaft aktiv.", pt: "Mantém o power-up de Invencibilidade sempre ativo.", ja: "無敵パワーアップを常時有効にします。"),
-                enabled: false
-            ),
-            ShadowCodeRecord(
-                id: "AlwaysHaveHighSpeed",
-                name: pick(it: "Speed Shoes Sempre Attive", en: "Always Have High Speed", es: "Velocidad Alta Permanente", fr: "Super Vitesse Permanente", de: "Dauerhafte Speed Shoes", pt: "Alta Velocidade Permanente", ja: "常時ハイスピード"),
-                category: "Gameplay",
-                descriptionText: pick(it: "Mantiene sempre attivo il boost di velocità delle Speed Shoes.", en: "Keeps the High Speed Shoes boost permanently active.", es: "Mantiene siempre activo el impulso de Speed Shoes.", fr: "Garde le boost de vitesse Speed Shoes actif.", de: "Hält den Speed-Shoes-Boost dauerhaft aktiv.", pt: "Mantém o bônus das Speed Shoes sempre ativo.", ja: "スピードシューズの加速を常時有効にします。"),
-                enabled: false
-            ),
-            ShadowCodeRecord(
-                id: "RestoreSonicActionGauge",
-                name: pick(it: "Ripristina Action Gauge di Sonic", en: "Restore Sonic Action Gauge", es: "Restaurar Barra de Acción de Sonic", fr: "Restaurer la Jauge d'Action de Sonic", de: "Sonics Aktionsleiste wiederherstellen", pt: "Restaurar Barra de Ação do Sonic", ja: "ソニックのアクションゲージ復元"),
-                category: "Gameplay",
-                descriptionText: pick(it: "Ripristina il comportamento originale della barra Action Gauge per le gemme di Sonic.", en: "Restores Sonic's original Action Gauge behavior for Chaos Gems.", es: "Restaura el comportamiento original de la barra de acción de Sonic.", fr: "Restaure le fonctionnement original de la jauge d'action de Sonic.", de: "Stellt Sonics ursprüngliche Aktionsleiste wieder her.", pt: "Restaura o comportamento original da barra de ação do Sonic.", ja: "ソニックのアクションゲージ仕様を復元します。"),
-                enabled: false
-            ),
-            ShadowCodeRecord(
-                id: "RestoreHomingSpam",
-                name: pick(it: "Ripristina Homing Attack Rapido", en: "Restore Homing Attack Spam", es: "Restaurar Homing Attack Rápido", fr: "Restaurer le Homing Attack Rapide", de: "Schnellen Homing Attack wiederherstellen", pt: "Restaurar Homing Attack Rápido", ja: "連続ホーミングアタック復元"),
-                category: "Gameplay",
-                descriptionText: pick(it: "Permette di concatenare rapidamente l'Homing Attack senza ritardo.", en: "Allows rapid consecutive Homing Attacks without cooldown.", es: "Permite encadenar Homing Attacks sin demora.", fr: "Permet d'enchaîner les Homing Attacks rapidement.", de: "Ermöglicht schnelle aufeinanderfolgende Homing Attacks.", pt: "Permite encadear Homing Attacks rapidamente.", ja: "ディレイなしで連続ホーミングアタック可能にします。"),
-                enabled: false
-            ),
-            ShadowCodeRecord(
-                id: "MidairControlForMachSpeed",
-                name: pick(it: "Controllo Aereo Mach Speed", en: "Midair Control for Mach Speed", es: "Control Aéreo en Mach Speed", fr: "Contrôle Aérien en Mach Speed", de: "Luftkontrolle im Mach Speed", pt: "Controle Aéreo no Mach Speed", ja: "マッハスピード空中制御"),
-                category: "Gameplay",
-                descriptionText: pick(it: "Consente di sterzare Sonic in aria durante le sezioni Mach Speed.", en: "Enables full midair steering during Sonic's Mach Speed sections.", es: "Permite maniobrar a Sonic en el aire durante Mach Speed.", fr: "Active le contrôle aérien pendant les sections Mach Speed.", de: "Ermöglicht volle Luftkontrolle in Mach-Speed-Abschnitten.", pt: "Permite controlar Sonic no ar durante seções Mach Speed.", ja: "マッハスピード区間での空中操作を有効にします。"),
-                enabled: false
-            ),
-            ShadowCodeRecord(
-                id: "UnlockSnowboardControl",
-                name: pick(it: "Controllo Snowboard Sbloccato", en: "Unlock Snowboard Control", es: "Desbloquear Control de Snowboard", fr: "Débloquer le Contrôle Snowboard", de: "Snowboard-Steuerung freischalten", pt: "Desbloquear Controle de Snowboard", ja: "スノーボード操作改善"),
-                category: "Gameplay",
-                descriptionText: pick(it: "Sblocca il controllo completo dello snowboard nelle discese di White Acropolis.", en: "Unlocks responsive full steering during snowboard segments.", es: "Desbloquea el control total durante las secciones de snowboard.", fr: "Débloque un contrôle complet en snowboard.", de: "Schaltet volle Kontrolle in Snowboard-Abschnitten frei.", pt: "Desbloqueia controle completo nos trechos de snowboard.", ja: "スノーボード区間の自由な操作を解放します。"),
-                enabled: false
-            ),
-            ShadowCodeRecord(
-                id: "IncreasedChaosBlastRange",
-                name: pick(it: "Raggio Chaos Blast Aumentato", en: "Increased Chaos Blast Range", es: "Mayor Alcance de Chaos Blast", fr: "Portée Chaos Blast Augmentée", de: "Erhöhte Chaos-Blast-Reichweite", pt: "Alcance do Chaos Blast Aumentado", ja: "カオスブラスト範囲拡大"),
-                category: "Gameplay",
-                descriptionText: pick(it: "Espande il raggio d'azione del Chaos Blast di Shadow contro i nemici.", en: "Expands Shadow's Chaos Blast radius against nearby enemies.", es: "Amplía el radio de explosión del Chaos Blast de Shadow.", fr: "Étend le rayon du Chaos Blast de Shadow.", de: "Vergrößert den Radius von Shadows Chaos Blast.", pt: "Aumenta o alcance do Chaos Blast do Shadow.", ja: "シャドウのカオスブラスト効果範囲を拡大します。"),
-                enabled: false
-            ),
-            ShadowCodeRecord(
-                id: "RestoreContextualHUDColors",
-                name: pick(it: "Colori HUD Contestuali", en: "Restore Contextual HUD Colors", es: "Restaurar Colores HUD Contextuales", fr: "Restaurer les Couleurs HUD Contextuelles", de: "Kontextuelle HUD-Farben wiederherstellen", pt: "Restaurar Cores Contextuais do HUD", ja: "HUDカラーの復元"),
-                category: pick(it: "Grafica & HUD", en: "Visual & HUD", es: "Gráficos y HUD", fr: "Visuel & HUD", de: "Grafik & HUD", pt: "Visual & HUD", ja: "表示・HUD"),
-                descriptionText: pick(it: "Ripristina i colori HUD dedicati per Sonic, Shadow e Silver.", en: "Restores character-specific HUD accent colors for Sonic, Shadow & Silver.", es: "Restaura los colores de HUD específicos por personaje.", fr: "Restaure les couleurs du HUD propres à chaque personnage.", de: "Stellt charakterspezifische HUD-Farben wieder her.", pt: "Restaura as cores do HUD para cada personagem.", ja: "キャラクター別のHUDカラーを復元します。"),
-                enabled: false
-            ),
-            ShadowCodeRecord(
-                id: "DisableTitleInputDelay",
-                name: pick(it: "Nessun Ritardo Schermata Titolo", en: "Disable Title Input Delay", es: "Sin Retraso en Pantalla de Título", fr: "Supprimer le Délai Écran Titre", de: "Titelbildschirm-Verzögerung deaktivieren", pt: "Remover Atraso na Tela de Título", ja: "タイトル入力遅延の無効化"),
-                category: pick(it: "Qualità della vita", en: "Quality of Life", es: "Calidad de vida", fr: "Confort", de: "Komfort", pt: "Qualidade de vida", ja: "快適化"),
-                descriptionText: pick(it: "Rimuove l'attesa forzata prima di poter premere Start nella schermata iniziale.", en: "Removes the forced wait before pressing Start on the title screen.", es: "Elimina la espera antes de poder pulsar Start.", fr: "Supprime l'attente avant d'appuyer sur Start.", de: "Entfernt die Wartezeit vor dem Drücken von Start.", pt: "Remove a espera antes de apertar Start na tela de título.", ja: "タイトル画面の入力待ち時間をなくします。"),
-                enabled: false
-            ),
-            ShadowCodeRecord(
-                id: "EnableDebugMode",
-                name: pick(it: "Modalità Debug (Stage Select)", en: "Enable Debug Mode", es: "Activar Modo Debug", fr: "Activer le Mode Debug", de: "Debug-Modus aktivieren", pt: "Ativar Modo Debug", ja: "デバッグモード有効化"),
-                category: "Debug",
-                descriptionText: pick(it: "Attiva i menu di debug e selezione rapida degli stage di MarathonRecomp.", en: "Enables MarathonRecomp developer debug overlays and stage tools.", es: "Activa las herramientas de depuración y selección de fases.", fr: "Active les menus de débogage et outils de stage.", de: "Aktiviert MarathonRecomp-Debug-Menüs und Stage-Tools.", pt: "Ativa menus de debug e seleção rápida de fases.", ja: "MarathonRecompのデバッグ機能を有効にします。"),
-                enabled: false
-            )
-        ]
-    }
-
     static func defaultCodes(for game: ManagedGameID) -> [ShadowCodeRecord] {
         switch game {
         case .edgyios: return defaultShadowCodes()
-        case .kronosios: return defaultMarathonCodes()
+        case .kronosios: return []
         }
     }
 }
